@@ -7,6 +7,7 @@ export {
   type FrameAlignmentCell,
 } from './document/alignment';
 export {
+  DEFAULT_STROKE_COLOR,
   addElement,
   createBlankDocument,
   createDefaultElement,
@@ -47,6 +48,7 @@ export {
   getPropertyValue,
   propertiesForElement,
   propertyDefinitionById,
+  propertyPatch,
   type PropertyDefinition,
   type PropertyGroupDefinition,
   type PropertyGroupId,

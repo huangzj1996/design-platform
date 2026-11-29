@@ -5,6 +5,7 @@ import {
   getPropertyValue,
   propertiesForElement,
   propertyDefinitionById,
+  propertyPatch,
 } from '../src/properties';
 
 const CONFIG_FIELDS = [
@@ -20,6 +21,7 @@ const CONFIG_FIELDS = [
 ].sort();
 
 const ALL_NODE_TYPES = ['frame', 'rectangle', 'ellipse', 'text', 'icon'];
+const STROKE_NODE_TYPES = ['frame', 'rectangle', 'ellipse', 'text'];
 
 describe('property configuration', () => {
   it('declares every shipped property with the fixed nine fields', () => {
@@ -29,6 +31,10 @@ describe('property configuration', () => {
       'rotation',
       'opacity',
       'cornerRadius',
+      'strokeColor',
+      'strokeWidth',
+      'strokeAlignment',
+      'strokeStyle',
     ]);
     expect(new Set(PROPERTY_CONFIG.map((property) => property.id)).size).toBe(
       PROPERTY_CONFIG.length,
@@ -36,8 +42,6 @@ describe('property configuration', () => {
 
     for (const property of PROPERTY_CONFIG) {
       expect(Object.keys(property).sort()).toEqual(CONFIG_FIELDS);
-      expect(property.nodeType).toEqual(ALL_NODE_TYPES);
-      expect(property.optional).toBe(true);
       expect(property.path.startsWith('.')).toBe(false);
       expect(property.path.startsWith('$')).toBe(false);
     }
@@ -78,16 +82,83 @@ describe('property configuration', () => {
       valueKind: 'number',
       unit: 'px',
     });
-    for (const property of PROPERTY_CONFIG) {
-      expect(property.enumValues).toBeUndefined();
+    for (const id of [
+      'x',
+      'y',
+      'rotation',
+      'opacity',
+      'cornerRadius',
+      'strokeColor',
+      'strokeWidth',
+    ]) {
+      expect(propertyDefinitionById(id)?.enumValues).toBeUndefined();
     }
   });
 
   it('filters the applicable properties by element type', () => {
-    for (const type of ALL_NODE_TYPES) {
-      expect(propertiesForElement(type).map((property) => property.id)).toEqual(
-        ['x', 'y', 'rotation', 'opacity', 'cornerRadius'],
+    expect(propertiesForElement('rectangle').map((property) => property.id)).toEqual(
+      [
+        'x',
+        'y',
+        'rotation',
+        'opacity',
+        'cornerRadius',
+        'strokeColor',
+        'strokeWidth',
+        'strokeAlignment',
+        'strokeStyle',
+      ],
+    );
+    for (const type of STROKE_NODE_TYPES) {
+      expect(propertiesForElement(type)).toEqual(
+        propertiesForElement('rectangle'),
       );
+    }
+    expect(propertiesForElement('icon').map((property) => property.id)).toEqual(
+      ['x', 'y', 'rotation', 'opacity', 'cornerRadius'],
+    );
+  });
+
+  it('declares the shape stroke fields and their stored enum values', () => {
+    expect(propertyDefinitionById('strokeColor')).toMatchObject({
+      group: 'shape',
+      path: 'stroke.fill',
+      valueKind: 'color',
+      unit: undefined,
+      optional: false,
+      enumValues: undefined,
+      nodeType: STROKE_NODE_TYPES,
+    });
+    expect(propertyDefinitionById('strokeWidth')).toMatchObject({
+      group: 'shape',
+      path: 'stroke.width',
+      valueKind: 'number',
+      unit: 'px',
+      optional: true,
+      enumValues: undefined,
+      nodeType: STROKE_NODE_TYPES,
+    });
+    expect(propertyDefinitionById('strokeAlignment')).toMatchObject({
+      group: 'shape',
+      path: 'stroke.alignment',
+      valueKind: 'enum',
+      unit: undefined,
+      optional: true,
+      enumValues: ['inner', 'center', 'outer'],
+      nodeType: STROKE_NODE_TYPES,
+    });
+    expect(propertyDefinitionById('strokeStyle')).toMatchObject({
+      group: 'shape',
+      path: 'stroke.style',
+      valueKind: 'enum',
+      unit: undefined,
+      optional: true,
+      enumValues: ['solid', 'dashed', 'dotted'],
+      nodeType: STROKE_NODE_TYPES,
+    });
+    for (const id of ['x', 'y', 'rotation', 'opacity', 'cornerRadius']) {
+      expect(propertyDefinitionById(id)?.nodeType).toEqual(ALL_NODE_TYPES);
+      expect(propertyDefinitionById(id)?.optional).toBe(true);
     }
   });
 
@@ -98,10 +169,23 @@ describe('property configuration', () => {
       width: 10,
       height: 10,
       textStyle: { content: '文案', fontSize: 14 },
+      stroke: { fill: [{ type: 'color' as const, color: '#123456' }], width: 2 },
     };
 
     expect(getPropertyValue(element, 'width')).toBe(10);
     expect(getPropertyValue(element, 'textStyle.fontSize')).toBe(14);
+    expect(getPropertyValue(element, 'stroke.width')).toBe(2);
     expect(getPropertyValue(element, 'rotation')).toBeUndefined();
+    expect(getPropertyValue(element, 'stroke.style')).toBeUndefined();
+  });
+
+  it('turns a dotted property path into a nested element patch', () => {
+    expect(propertyPatch('x', 12)).toEqual({ x: 12 });
+    expect(propertyPatch('stroke.width', 2)).toEqual({
+      stroke: { width: 2 },
+    });
+    expect(propertyPatch('stroke.width', undefined)).toEqual({
+      stroke: { width: undefined },
+    });
   });
 });

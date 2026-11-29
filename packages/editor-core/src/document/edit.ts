@@ -1,11 +1,15 @@
 import {
   DESIGN_DOCUMENT_VERSION,
+  isPlainObject,
   type DesignDocument,
   type DesignElement,
   type ElementType,
 } from '@design-ai/design-schema';
 
 export type ElementPatch = Record<string, unknown>;
+
+/** Stroke paint applied when an edit first gives an element a stroke. */
+export const DEFAULT_STROKE_COLOR = '#000000';
 
 const NUMERIC_SUFFIX = /^[0-9]+$/;
 
@@ -186,17 +190,56 @@ export function updateElement(
   };
 }
 
+/**
+ * Merges patch values into a plain JSON object. Nested patches combine with
+ * their declared object so sibling fields survive, while `undefined` removes
+ * the leaf and an object left without fields disappears.
+ */
+function mergePatch(
+  target: Record<string, unknown> | undefined,
+  patch: Record<string, unknown>,
+): Record<string, unknown> | undefined {
+  const next: Record<string, unknown> = { ...(target ?? {}) };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) {
+      delete next[key];
+      continue;
+    }
+    if (isPlainObject(value)) {
+      const merged = mergePatch(
+        isPlainObject(next[key]) ? next[key] : undefined,
+        value,
+      );
+      if (merged === undefined) {
+        delete next[key];
+      } else {
+        next[key] = merged;
+      }
+      continue;
+    }
+    next[key] = value;
+  }
+  return Object.keys(next).length === 0 ? undefined : next;
+}
+
 function applyElementPatch(
   element: DesignElement,
   patch: ElementPatch,
 ): DesignElement {
-  const next: Record<string, unknown> = { ...element };
-  for (const [key, value] of Object.entries(patch)) {
-    if (value === undefined) {
-      delete next[key];
-    } else {
-      next[key] = value;
-    }
+  const next =
+    mergePatch(element as unknown as Record<string, unknown>, patch) ??
+    (element as unknown as Record<string, unknown>);
+  if (
+    patch.stroke !== undefined &&
+    isPlainObject(next.stroke) &&
+    next.stroke.fill === undefined
+  ) {
+    // A stroke must declare paint, so first editing one of its other fields
+    // starts from the default black stroke.
+    next.stroke = {
+      fill: [{ type: 'color', color: DEFAULT_STROKE_COLOR }],
+      ...next.stroke,
+    };
   }
   return next as DesignElement;
 }

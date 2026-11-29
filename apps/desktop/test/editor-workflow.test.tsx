@@ -260,6 +260,24 @@ async function setInput(label: string, value: string): Promise<void> {
   });
 }
 
+async function selectOption(label: string, value: string): Promise<void> {
+  const select = container.querySelector<HTMLSelectElement>(
+    `[data-testid="property-panel"] select[aria-label="${label}"]`,
+  );
+  if (select === null) {
+    throw new Error(`Property select "${label}" not found`);
+  }
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(select) as object,
+      'value',
+    )?.set;
+    setter?.call(select, value);
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await settle(3);
+}
+
 async function requestClose(): Promise<void> {
   await act(async () => {
     for (const listener of closeListeners) {
@@ -877,9 +895,10 @@ describe('desktop editing workflow', () => {
     await setInput('填充透明度', '40');
     await setInput('不透明度', '80');
     await setInput('圆角', '12');
-    await click(control('stroke-section-add'));
     await setInput('描边颜色', '#112233');
     await setInput('描边宽度', '2');
+    await selectOption('描边位置', 'outer');
+    await selectOption('描边线型', 'dashed');
 
     await click(layerRow('overflow'));
     await setInput('填充透明度', '50');
@@ -899,6 +918,8 @@ describe('desktop editing workflow', () => {
       stroke: {
         fill: [{ type: 'color', color: '#112233' }],
         width: 2,
+        alignment: 'outer',
+        style: 'dashed',
       },
     });
     expect(
@@ -913,6 +934,10 @@ describe('desktop editing workflow', () => {
       overflow: 'hide',
       opacity: 0.8,
       cornerRadius: 12,
+      stroke: '#112233',
+      strokeWidth: 2,
+      strokeAlign: 'outside',
+      dashPattern: [4, 4],
     });
     expect(sceneNode('clipper').node.fill).toEqual({
       type: 'solid',

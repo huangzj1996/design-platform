@@ -173,6 +173,86 @@ describe('buildCanvasScene', () => {
     expect(collectCanvasIconKeys(document)).toEqual(['lucide/star']);
   });
 
+  it('maps stroke alignment and line style onto shape and text nodes', () => {
+    const document = documentFrom({
+      version: 2,
+      variables: {
+        'stroke-color': { type: 'color', value: '#3366ff' },
+      },
+      children: [
+        {
+          id: 'inner-dashed',
+          type: 'rectangle',
+          width: 40,
+          height: 20,
+          stroke: {
+            fill: [{ type: 'color', color: '$stroke-color' }],
+            width: 2,
+            alignment: 'inner',
+            style: 'dashed',
+          },
+        },
+        {
+          id: 'default-center',
+          type: 'ellipse',
+          width: 20,
+          height: 20,
+          stroke: { fill: [{ type: 'color', color: '#000000' }] },
+        },
+        {
+          id: 'outer-dotted',
+          type: 'rectangle',
+          width: 30,
+          height: 30,
+          stroke: {
+            fill: [{ type: 'color', color: '#ff0000' }],
+            width: 4,
+            alignment: 'outer',
+            style: 'dotted',
+          },
+        },
+        {
+          id: 'text-stroke',
+          type: 'text',
+          textStyle: { content: '描边文字' },
+          fill: [{ type: 'color', color: '#111111' }],
+          stroke: {
+            fill: [{ type: 'color', color: '#00aa00' }],
+            width: 1,
+            style: 'solid',
+          },
+        },
+      ],
+    });
+
+    const scene = buildCanvasScene(document);
+    expect(findSceneNode(scene, 'inner-dashed').node).toMatchObject({
+      stroke: '#3366ff',
+      strokeWidth: 2,
+      strokeAlign: 'inside',
+      dashPattern: [4, 4],
+    });
+    expect(findSceneNode(scene, 'inner-dashed').node.strokeCap).toBe('none');
+    expect(findSceneNode(scene, 'default-center').node).toMatchObject({
+      strokeWidth: 1,
+      strokeAlign: 'center',
+    });
+    expect(findSceneNode(scene, 'default-center').node.dashPattern).toBeFalsy();
+    expect(findSceneNode(scene, 'outer-dotted').node).toMatchObject({
+      strokeAlign: 'outside',
+      dashPattern: [1, 3],
+      strokeCap: 'round',
+    });
+    expect(findSceneNode(scene, 'text-stroke').node).toMatchObject({
+      stroke: '#00aa00',
+      strokeWidth: 1,
+      strokeAlign: 'center',
+    });
+    expect(
+      findSceneNode(scene, 'text-stroke').node.dashPattern,
+    ).toBeUndefined();
+  });
+
   it('resolves variable values for the scene while the document keeps references', () => {
     const document = documentFrom({
       version: 2,

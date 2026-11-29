@@ -246,8 +246,6 @@ export function createEditorSession(document: DesignDocument): EditorSession {
   let undoStack: DesignDocument[] = [];
   /** Documents superseded by undo, most recently undone last. */
   let redoStack: DesignDocument[] = [];
-  /** Merged patch behind the current preview; never part of history. */
-  let preview: { elementId: string; patch: ElementPatch } | null = null;
 
   function publish(next: EditorSnapshot): EditorCommandResult {
     snapshot = next;
@@ -296,17 +294,8 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     redoStack.length = 0;
   }
 
-  /**
-   * Drops the merged patch behind the preview without touching the committed
-   * document or the snapshot.
-   */
-  function clearPreviewPatch(): void {
-    preview = null;
-  }
-
   /** Publishes an edited or restored document, keeping valid selections. */
   function publishDocument(document: DesignDocument): EditorCommandResult {
-    clearPreviewPatch();
     const selectedElementIds = normalizeSelection(
       snapshot.selectedElementIds,
       document,
@@ -333,7 +322,6 @@ export function createEditorSession(document: DesignDocument): EditorSession {
       if (snapshot.previewDocument === null) {
         return noChange();
       }
-      clearPreviewPatch();
       return publish({ ...snapshot, previewDocument: null });
     }
     recordEdit();
@@ -456,9 +444,10 @@ export function createEditorSession(document: DesignDocument): EditorSession {
   }
 
   /**
-   * Builds an uncommitted document from the committed one. Preview publishes
-   * are view state: they never record history, clear redo or mark the
-   * document for saving.
+   * Builds an uncommitted document on top of the current preview, so separate
+   * fields and nested patches accumulate together. Preview publishes are view
+   * state: they never record history, clear redo or mark the document for
+   * saving.
    */
   function previewElementCommand(command: {
     elementId: string;
@@ -467,16 +456,15 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     if (findElement(snapshot.document, command.elementId) === undefined) {
       return elementNotFound(command.elementId, '预览');
     }
-    const patch =
-      preview?.elementId === command.elementId
-        ? { ...preview.patch, ...command.patch }
-        : { ...command.patch };
-    const document = updateElement(snapshot.document, command.elementId, patch);
+    const document = updateElement(
+      snapshot.previewDocument ?? snapshot.document,
+      command.elementId,
+      command.patch,
+    );
     const validation = validateDesignDocument(document);
     if (!validation.ok) {
       return invalid(validation.errors);
     }
-    preview = { elementId: command.elementId, patch };
     return publish({ ...snapshot, previewDocument: validation.document });
   }
 
@@ -493,10 +481,9 @@ export function createEditorSession(document: DesignDocument): EditorSession {
 
   /** Restores the committed document view and discards the preview. */
   function cancelPreviewCommand(): EditorCommandResult {
-    if (preview === null && snapshot.previewDocument === null) {
+    if (snapshot.previewDocument === null) {
       return noChange();
     }
-    clearPreviewPatch();
     return publish({ ...snapshot, previewDocument: null });
   }
 

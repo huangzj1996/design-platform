@@ -284,21 +284,6 @@ function withFillOpacity(
   return next;
 }
 
-function strokeColor(element: DesignElement): string | undefined {
-  return colorFill(element.stroke?.fill)?.color;
-}
-
-function withStrokeColor(
-  element: DesignElement,
-  color: string,
-): NonNullable<DesignElement['stroke']> {
-  const stroke = element.stroke;
-  if (stroke === undefined) {
-    return { fill: [{ type: 'color', color }] };
-  }
-  return { ...stroke, fill: withFillColor(stroke.fill, color) };
-}
-
 interface NumberFieldProps {
   label: string;
   prefix?: ReactNode;
@@ -1178,6 +1163,8 @@ function InspectorFields({
 
       <PropertyFields {...propertyFieldsProps} groupId="appearance" />
 
+      <PropertyFields {...propertyFieldsProps} groupId="shape" />
+
       <PaintSection
         title="填充"
         testId="fill-section"
@@ -1198,40 +1185,6 @@ function InspectorFields({
               value={numericOrUndefined(colorFill(element.fill)?.opacity)}
               onChange={(value) =>
                 onUpdate({ fill: withFillOpacity(element.fill, value) })
-              }
-            />
-          </>
-        )}
-      </PaintSection>
-
-      <PaintSection
-        title="描边"
-        testId="stroke-section"
-        onAdd={() =>
-          onUpdate({
-            stroke: { fill: [{ type: 'color', color: '#000000' }], width: 1 },
-          })
-        }
-        onRemove={() => onUpdate({ stroke: undefined })}
-      >
-        {element.stroke === undefined ? null : (
-          <>
-            <ColorField
-              label="描边颜色"
-              value={strokeColor(element)}
-              onChange={(value) =>
-                onUpdate({ stroke: withStrokeColor(element, value) })
-              }
-            />
-            <NumberField
-              label="描边宽度"
-              prefix={null}
-              value={numeric(element.stroke.width, 1)}
-              min={0}
-              onChange={(value) =>
-                onUpdate({
-                  stroke: { ...element.stroke, width: value },
-                })
               }
             />
           </>

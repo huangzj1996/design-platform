@@ -47,6 +47,14 @@ const ALL_ELEMENT_TYPES: readonly ElementType[] = [
   'icon',
 ];
 
+/** Shape appearances that share the same stroke contract; icons draw paints. */
+const STROKE_ELEMENT_TYPES: readonly ElementType[] = [
+  'frame',
+  'rectangle',
+  'ellipse',
+  'text',
+];
+
 /** Groups rendered in this order; groups without applicable fields hide. */
 export const PROPERTY_GROUPS: readonly PropertyGroupDefinition[] = [
   { id: 'position', label: '位置' },
@@ -117,6 +125,51 @@ export const PROPERTY_CONFIG: readonly PropertyDefinition[] = [
     optional: true,
     enumValues: undefined,
   },
+  {
+    id: 'strokeColor',
+    group: 'shape',
+    path: 'stroke.fill',
+    label: '描边颜色',
+    valueKind: 'color',
+    nodeType: STROKE_ELEMENT_TYPES,
+    unit: undefined,
+    // A stroke always declares paint; clearing it would remove the stroke.
+    optional: false,
+    enumValues: undefined,
+  },
+  {
+    id: 'strokeWidth',
+    group: 'shape',
+    path: 'stroke.width',
+    label: '描边宽度',
+    valueKind: 'number',
+    nodeType: STROKE_ELEMENT_TYPES,
+    unit: 'px',
+    optional: true,
+    enumValues: undefined,
+  },
+  {
+    id: 'strokeAlignment',
+    group: 'shape',
+    path: 'stroke.alignment',
+    label: '描边位置',
+    valueKind: 'enum',
+    nodeType: STROKE_ELEMENT_TYPES,
+    unit: undefined,
+    optional: true,
+    enumValues: ['inner', 'center', 'outer'],
+  },
+  {
+    id: 'strokeStyle',
+    group: 'shape',
+    path: 'stroke.style',
+    label: '描边线型',
+    valueKind: 'enum',
+    nodeType: STROKE_ELEMENT_TYPES,
+    unit: undefined,
+    optional: true,
+    enumValues: ['solid', 'dashed', 'dotted'],
+  },
 ];
 
 const byId = new Map(
@@ -148,4 +201,24 @@ export function getPropertyValue(element: object, path: string): unknown {
     current = (current as Record<string, unknown>)[segment];
   }
   return current;
+}
+
+/**
+ * Builds a nested element patch for one relative property path. A missing
+ * value removes the declared leaf, and the surrounding object is kept.
+ */
+export function propertyPatch(
+  path: string,
+  value: unknown,
+): Record<string, unknown> {
+  const segments = path.split('.');
+  const patch: Record<string, unknown> = {};
+  let target = patch;
+  for (const segment of segments.slice(0, -1)) {
+    const nested: Record<string, unknown> = {};
+    target[segment] = nested;
+    target = nested;
+  }
+  target[segments.at(-1) ?? ''] = value;
+  return patch;
 }

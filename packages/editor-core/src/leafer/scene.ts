@@ -137,20 +137,45 @@ function firstColor(
   return undefined;
 }
 
+/** Design stroke alignment mapped onto Leafer's stroke placement. */
+const STROKE_ALIGNMENTS = {
+  inner: 'inside',
+  center: 'center',
+  outer: 'outside',
+} as const;
+
+/** Dash lengths in design pixels for the non-solid line styles. */
+const DASHED_PATTERN = [4, 4];
+const DOTTED_PATTERN = [1, 3];
+
 function elementStroke(
   element: DesignElement,
   variables: Readonly<DesignVariables>,
 ): {
   stroke: Paint | Paint[] | undefined;
   strokeWidth: number | undefined;
+  strokeAlign: 'inside' | 'center' | 'outside' | undefined;
+  dashPattern: number[] | undefined;
+  strokeCap: 'round' | undefined;
 } {
   const stroke = element.stroke;
   if (stroke === undefined) {
-    return { stroke: undefined, strokeWidth: undefined };
+    return {
+      stroke: undefined,
+      strokeWidth: undefined,
+      strokeAlign: undefined,
+      dashPattern: undefined,
+      strokeCap: undefined,
+    };
   }
+  const style = stroke.style ?? 'solid';
   return {
     stroke: fillPaint(stroke.fill, variables),
     strokeWidth: resolvedNumber(stroke.width, variables) ?? 1,
+    strokeAlign: STROKE_ALIGNMENTS[stroke.alignment ?? 'center'],
+    dashPattern: style === 'dashed' ? DASHED_PATTERN : style === 'dotted' ? DOTTED_PATTERN : undefined,
+    // Dots need rounded caps; dashes keep the node's default cap.
+    strokeCap: style === 'dotted' ? 'round' : undefined,
   };
 }
 
@@ -191,12 +216,10 @@ function nodeInput(
   box: LayoutBox,
   variables: Readonly<DesignVariables>,
 ) {
-  const { stroke, strokeWidth } = elementStroke(element, variables);
   return {
     ...baseNodeInput(element, box, variables),
     fill: fillPaint(element.fill, variables),
-    stroke,
-    strokeWidth,
+    ...elementStroke(element, variables),
     cornerRadius: elementCornerRadius(element, variables),
   };
 }

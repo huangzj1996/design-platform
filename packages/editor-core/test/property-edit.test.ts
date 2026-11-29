@@ -230,6 +230,99 @@ describe('property edit commits', () => {
     expect(session.canUndo()).toBe(false);
   });
 
+  it('merges nested stroke previews and commits them as one undo step', () => {
+    const session = selectedSession();
+    session.dispatch({
+      type: 'preview-element',
+      elementId: 'item',
+      patch: { stroke: { fill: [{ type: 'color', color: '#ff0000' }] } },
+    });
+    session.dispatch({
+      type: 'preview-element',
+      elementId: 'item',
+      patch: { stroke: { width: 3 } },
+    });
+
+    expect(
+      findElement(session.getSnapshot().previewDocument!, 'item'),
+    ).toMatchObject({
+      stroke: { fill: [{ type: 'color', color: '#ff0000' }], width: 3 },
+    });
+
+    session.dispatch({ type: 'commit-preview' });
+
+    expect(item(session)).toMatchObject({
+      stroke: { fill: [{ type: 'color', color: '#ff0000' }], width: 3 },
+    });
+    expect(session.dispatch({ type: 'undo' }).snapshot.document).toBe(
+      baseDocument,
+    );
+    expect(item(session)).not.toHaveProperty('stroke');
+  });
+
+  it('adds the default stroke fill when an edit first sets a stroke field', () => {
+    const session = selectedSession();
+    session.dispatch({
+      type: 'preview-element',
+      elementId: 'item',
+      patch: { stroke: { alignment: 'outer' } },
+    });
+
+    expect(
+      findElement(session.getSnapshot().previewDocument!, 'item'),
+    ).toMatchObject({
+      stroke: {
+        fill: [{ type: 'color', color: '#000000' }],
+        alignment: 'outer',
+      },
+    });
+  });
+
+  it('clears an optional stroke field while keeping the stroke itself', () => {
+    const stroked = documentFrom({
+      version: 2,
+      children: [
+        {
+          id: 'item',
+          type: 'rectangle',
+          width: 80,
+          height: 40,
+          stroke: {
+            fill: [{ type: 'color', color: '#123456' }],
+            width: 5,
+            alignment: 'outer',
+            style: 'dashed',
+          },
+        },
+      ],
+    });
+    const session = createEditorSession(stroked);
+    session.dispatch({
+      type: 'preview-element',
+      elementId: 'item',
+      patch: { stroke: { width: undefined } },
+    });
+    session.dispatch({ type: 'commit-preview' });
+
+    expect(session.selectors.elementById(session.getSnapshot(), 'item')).toMatchObject(
+      {
+        stroke: {
+          fill: [{ type: 'color', color: '#123456' }],
+          alignment: 'outer',
+          style: 'dashed',
+        },
+      },
+    );
+    expect(
+      session.selectors.elementById(session.getSnapshot(), 'item')?.stroke,
+    ).not.toHaveProperty('width');
+
+    const undone = session.dispatch({ type: 'undo' });
+    expect(
+      session.selectors.elementById(undone.snapshot, 'item'),
+    ).toMatchObject({ stroke: { width: 5 } });
+  });
+
   it('clears the preview when another document edit commits', () => {
     const session = selectedSession();
     session.dispatch({
