@@ -9,7 +9,10 @@ import {
 import path from 'node:path';
 import { createDiagnostic } from '@design-ai/design-schema';
 import started from 'electron-squirrel-startup';
-import { createDesignFile } from './create-design-file';
+import {
+  createDesignFile,
+  resolveProjectDirectory,
+} from './create-design-file';
 import { readDesignFile } from './read-design-file';
 import { DesignFileSaver } from './save-design-file';
 import { SessionStore } from './session-store';
@@ -240,9 +243,10 @@ const registerSessionHandlers = (sessionFilePath: string) => {
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
 app.whenReady().then(() => {
-  const projectDirectory =
-    process.env.DESIGN_AI_PROJECT_DIR ??
-    path.join(app.getPath('documents'), 'design-ai');
+  const projectDirectory = resolveProjectDirectory(
+    process.env.DESIGN_AI_PROJECT_DIR,
+    app.getPath('documents'),
+  );
   registerDesignFileHandlers(projectDirectory);
   registerSessionHandlers(
     path.join(app.getPath('userData'), 'design-session.json'),
