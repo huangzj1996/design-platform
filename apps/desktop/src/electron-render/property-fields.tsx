@@ -23,9 +23,11 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type FormEvent,
   type KeyboardEvent,
 } from 'react';
 import {
+  COLOR_SWATCH_CLASS,
   CONTROL_CLASS,
   INPUT_CLASS,
   SECTION_CLASS,
@@ -106,9 +108,6 @@ const ENUM_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> =
 type FillLayer = NonNullable<DesignElement['fill']>[number];
 type ColorFillLayer = Extract<FillLayer, { type: 'color' }>;
 
-const COLOR_SWATCH_CLASS =
-  'size-3.5 shrink-0 cursor-pointer rounded border border-[#D5D9E0] p-0 [&::-webkit-color-swatch]:rounded-sm [&::-webkit-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0';
-
 function ruleFor(property: PropertyDefinition): PropertyRule {
   return PROPERTY_RULES[property.id] ?? { defaultValue: 0 };
 }
@@ -119,6 +118,15 @@ function normalizeColor(value: string | undefined): string {
     : DEFAULT_STROKE_COLOR;
 }
 
+/** Reads the fill layers stored at a property path of a validated element. */
+function fillLayers(
+  element: DesignElement,
+  path: string,
+): readonly FillLayer[] {
+  const value = getPropertyValue(element, path);
+  return Array.isArray(value) ? (value as readonly FillLayer[]) : [];
+}
+
 function colorFill(
   layers: readonly FillLayer[] | undefined,
 ): ColorFillLayer | undefined {
@@ -127,12 +135,12 @@ function colorFill(
   );
 }
 
-/** Resolved color of the stroke's first color layer, if one is declared. */
-function strokeColor(
-  element: DesignElement,
+/** Resolved color of the first color layer, if the list declares one. */
+function resolvedColor(
+  layers: readonly FillLayer[],
   variables: Readonly<DesignVariables>,
 ): string | undefined {
-  const layer = colorFill(element.stroke?.fill);
+  const layer = colorFill(layers);
   if (layer === undefined) {
     return undefined;
   }
@@ -140,20 +148,23 @@ function strokeColor(
   return typeof resolved === 'string' ? resolved : undefined;
 }
 
-/** Replaces the stroke's first color layer while preserving other layers. */
-function withStrokeColor(element: DesignElement, color: string): FillLayer[] {
-  const layers = [...(element.stroke?.fill ?? [])];
-  const index = layers.findIndex((layer) => layer.type === 'color');
+/** Replaces the first color layer while preserving the other layers. */
+function withColorLayer(
+  layers: readonly FillLayer[],
+  color: string,
+): FillLayer[] {
+  const next = [...layers];
+  const index = next.findIndex((layer) => layer.type === 'color');
   if (index < 0) {
-    layers.push({ type: 'color', color });
-    return layers;
+    next.push({ type: 'color', color });
+    return next;
   }
-  const current = layers[index];
-  layers[index] =
+  const current = next[index];
+  next[index] =
     current?.type === 'color' && current.opacity !== undefined
       ? { type: 'color', color, opacity: current.opacity }
       : { type: 'color', color };
-  return layers;
+  return next;
 }
 
 /** Rounds floating-point display artifacts such as 0.8 * 100. */
@@ -191,6 +202,19 @@ function resolveDisplay(
     isDefault: raw === undefined,
     disabledReason,
   };
+}
+
+/** Marks a field that currently reads the document default. */
+function DefaultBadge({ propertyId }: { propertyId: string }) {
+  return (
+    <span
+      data-testid={`property-${propertyId}-default`}
+      title="使用默认值"
+      className={DEFAULT_BADGE_CLASS}
+    >
+      默认
+    </span>
+  );
 }
 
 interface NumberPropertyControlProps {
@@ -352,15 +376,7 @@ function NumberPropertyControl({
           onBlur={handleBlur}
           className={INPUT_CLASS}
         />
-        {showDefault ? (
-          <span
-            data-testid={`property-${property.id}-default`}
-            title="使用默认值"
-            className={DEFAULT_BADGE_CLASS}
-          >
-            默认
-          </span>
-        ) : null}
+        {showDefault ? <DefaultBadge propertyId={property.id} /> : null}
         {suffix === undefined ? null : (
           <span aria-hidden="true" className={UNIT_CLASS}>
             {suffix}
@@ -411,7 +427,8 @@ function ColorPropertyControl({
     setDraftState(null);
   }, [element]);
 
-  const stored = strokeColor(element, context.variables);
+  const layers = fillLayers(element, property.path);
+  const stored = resolvedColor(layers, context.variables);
   const value = draft ?? stored ?? DEFAULT_STROKE_COLOR;
   const showDefault = draft === null && stored === undefined;
 
@@ -422,7 +439,7 @@ function ColorPropertyControl({
 
   const preview = (color: string) => {
     setDraft(color);
-    onPreview(propertyPatch('stroke.fill', withStrokeColor(element, color)));
+    onPreview(propertyPatch(property.path, withColorLayer(layers, color)));
   };
 
   const commit = () => {
@@ -434,8 +451,8 @@ function ColorPropertyControl({
   };
   commitRef.current = commit;
 
-  // React reports colour input and change through the same handler, so the
-  // picker's closing change is listened for natively.
+  // Input events preview each colour the user picks; the native change event
+  // fires when the picker closes and completes the edit.
   useEffect(() => {
     const input = inputRef.current;
     if (input === null) {
@@ -456,11 +473,8 @@ function ColorPropertyControl({
     onCancel();
   };
 
-  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
-    // The closing change is handled by the native listener above.
-    if (event.nativeEvent.type !== 'change') {
-      preview(event.target.value);
-    }
+  const handleInput = (event: FormEvent<HTMLInputElement>) => {
+    preview(event.currentTarget.value);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -489,7 +503,7 @@ function ColorPropertyControl({
           aria-label={property.label}
           data-testid={`property-${property.id}`}
           value={normalizeColor(value)}
-          onChange={handleChange}
+          onInput={handleInput}
           onKeyDown={handleKeyDown}
           onBlur={handleBlur}
           className={COLOR_SWATCH_CLASS}
@@ -497,15 +511,7 @@ function ColorPropertyControl({
         <span className="truncate font-mono text-[12px] text-[#171717]">
           {value}
         </span>
-        {showDefault ? (
-          <span
-            data-testid={`property-${property.id}-default`}
-            title="使用默认值"
-            className={DEFAULT_BADGE_CLASS}
-          >
-            默认
-          </span>
-        ) : null}
+        {showDefault ? <DefaultBadge propertyId={property.id} /> : null}
       </label>
     </div>
   );
@@ -560,15 +566,7 @@ function EnumPropertyControl({
             </option>
           ))}
         </select>
-        {raw === undefined ? (
-          <span
-            data-testid={`property-${property.id}-default`}
-            title="使用默认值"
-            className={DEFAULT_BADGE_CLASS}
-          >
-            默认
-          </span>
-        ) : null}
+        {raw === undefined ? <DefaultBadge propertyId={property.id} /> : null}
       </label>
     </div>
   );
@@ -637,6 +635,17 @@ function PropertyGroupSection({
           {fields.map((property) => {
             const key = `${element.id}:${property.id}`;
             switch (property.valueKind) {
+              case 'number':
+                return (
+                  <NumberPropertyControl
+                    key={key}
+                    property={property}
+                    context={context}
+                    onPreview={onPreview}
+                    onCommit={onCommit}
+                    onCancel={onCancel}
+                  />
+                );
               case 'color':
                 return (
                   <ColorPropertyControl
@@ -659,16 +668,7 @@ function PropertyGroupSection({
                   />
                 );
               default:
-                return (
-                  <NumberPropertyControl
-                    key={key}
-                    property={property}
-                    context={context}
-                    onPreview={onPreview}
-                    onCommit={onCommit}
-                    onCancel={onCancel}
-                  />
-                );
+                return null;
             }
           })}
           {strokePresent ? (

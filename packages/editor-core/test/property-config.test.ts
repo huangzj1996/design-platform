@@ -96,19 +96,19 @@ describe('property configuration', () => {
   });
 
   it('filters the applicable properties by element type', () => {
-    expect(propertiesForElement('rectangle').map((property) => property.id)).toEqual(
-      [
-        'x',
-        'y',
-        'rotation',
-        'opacity',
-        'cornerRadius',
-        'strokeColor',
-        'strokeWidth',
-        'strokeAlignment',
-        'strokeStyle',
-      ],
-    );
+    expect(
+      propertiesForElement('rectangle').map((property) => property.id),
+    ).toEqual([
+      'x',
+      'y',
+      'rotation',
+      'opacity',
+      'cornerRadius',
+      'strokeColor',
+      'strokeWidth',
+      'strokeAlignment',
+      'strokeStyle',
+    ]);
     for (const type of STROKE_NODE_TYPES) {
       expect(propertiesForElement(type)).toEqual(
         propertiesForElement('rectangle'),
@@ -169,7 +169,10 @@ describe('property configuration', () => {
       width: 10,
       height: 10,
       textStyle: { content: '文案', fontSize: 14 },
-      stroke: { fill: [{ type: 'color' as const, color: '#123456' }], width: 2 },
+      stroke: {
+        fill: [{ type: 'color' as const, color: '#123456' }],
+        width: 2,
+      },
     };
 
     expect(getPropertyValue(element, 'width')).toBe(10);

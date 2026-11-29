@@ -237,7 +237,9 @@ describe('buildCanvasScene', () => {
       strokeWidth: 1,
       strokeAlign: 'center',
     });
-    expect(findSceneNode(scene, 'default-center').node.dashPattern).toBeFalsy();
+    expect(
+      findSceneNode(scene, 'default-center').node.dashPattern,
+    ).toBeUndefined();
     expect(findSceneNode(scene, 'outer-dotted').node).toMatchObject({
       strokeAlign: 'outside',
       dashPattern: [1, 3],

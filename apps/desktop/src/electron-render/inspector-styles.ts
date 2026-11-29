@@ -6,3 +6,5 @@ export const CONTROL_CLASS =
   'flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-[#E4E4E4] bg-[#F7F7F7] px-2 text-[11px] text-[#777777] focus-within:border-ring';
 export const INPUT_CLASS =
   'min-w-0 flex-1 appearance-none bg-transparent font-mono text-[12px] text-[#171717] outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
+export const COLOR_SWATCH_CLASS =
+  'size-3.5 shrink-0 cursor-pointer rounded border border-[#D5D9E0] p-0 [&::-webkit-color-swatch]:rounded-sm [&::-webkit-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0';

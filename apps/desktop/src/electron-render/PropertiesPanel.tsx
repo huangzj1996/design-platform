@@ -42,6 +42,7 @@ import type { ChangeEvent, ReactNode } from 'react';
 import { useId, useMemo, useState } from 'react';
 import { ELEMENT_TYPE_LABELS, elementLabel } from './element-labels';
 import {
+  COLOR_SWATCH_CLASS,
   CONTROL_CLASS,
   INPUT_CLASS,
   SECTION_CLASS,
@@ -421,7 +422,7 @@ function ColorField({
         aria-label={label}
         value={normalizeColor(value)}
         onChange={(event) => onChange(event.target.value)}
-        className="size-3.5 shrink-0 cursor-pointer rounded border border-[#D5D9E0] p-0 [&::-webkit-color-swatch]:rounded-sm [&::-webkit-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0"
+        className={COLOR_SWATCH_CLASS}
       />
       <span className="truncate font-mono text-[12px] text-[#171717]">
         {value ?? normalizeColor(value)}
@@ -1100,7 +1101,7 @@ function InspectorFields({
   const canAlign = parentFrame !== null && !parentUsesAutoLayout;
   const resolvedWidth = layoutNode?.box.width;
   const resolvedHeight = layoutNode?.box.height;
-  // Position and appearance share the same element context and transactions.
+  // Configured groups share the same element context and transactions.
   const propertyFieldsProps = {
     document,
     element,

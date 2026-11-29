@@ -304,15 +304,15 @@ describe('property edit commits', () => {
     });
     session.dispatch({ type: 'commit-preview' });
 
-    expect(session.selectors.elementById(session.getSnapshot(), 'item')).toMatchObject(
-      {
-        stroke: {
-          fill: [{ type: 'color', color: '#123456' }],
-          alignment: 'outer',
-          style: 'dashed',
-        },
+    expect(
+      session.selectors.elementById(session.getSnapshot(), 'item'),
+    ).toMatchObject({
+      stroke: {
+        fill: [{ type: 'color', color: '#123456' }],
+        alignment: 'outer',
+        style: 'dashed',
       },
-    );
+    });
     expect(
       session.selectors.elementById(session.getSnapshot(), 'item')?.stroke,
     ).not.toHaveProperty('width');

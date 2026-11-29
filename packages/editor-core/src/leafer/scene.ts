@@ -148,32 +148,45 @@ const STROKE_ALIGNMENTS = {
 const DASHED_PATTERN = [4, 4];
 const DOTTED_PATTERN = [1, 3];
 
+type StrokeLineStyle = NonNullable<
+  NonNullable<DesignElement['stroke']>['style']
+>;
+
+/** Leafer dash lengths for a design line style; solid lines stay continuous. */
+function dashPatternFor(style: StrokeLineStyle): number[] | undefined {
+  switch (style) {
+    case 'dashed':
+      return DASHED_PATTERN;
+    case 'dotted':
+      return DOTTED_PATTERN;
+    case 'solid':
+      return undefined;
+  }
+}
+
+interface StrokeInput {
+  stroke?: Paint | Paint[];
+  strokeWidth?: number;
+  strokeAlign?: 'inside' | 'center' | 'outside';
+  dashPattern?: number[];
+  strokeCap?: 'round';
+}
+
+/** Stroke fields for a Leafer node; an element without paint gets none. */
 function elementStroke(
   element: DesignElement,
   variables: Readonly<DesignVariables>,
-): {
-  stroke: Paint | Paint[] | undefined;
-  strokeWidth: number | undefined;
-  strokeAlign: 'inside' | 'center' | 'outside' | undefined;
-  dashPattern: number[] | undefined;
-  strokeCap: 'round' | undefined;
-} {
+): StrokeInput {
   const stroke = element.stroke;
   if (stroke === undefined) {
-    return {
-      stroke: undefined,
-      strokeWidth: undefined,
-      strokeAlign: undefined,
-      dashPattern: undefined,
-      strokeCap: undefined,
-    };
+    return {};
   }
   const style = stroke.style ?? 'solid';
   return {
     stroke: fillPaint(stroke.fill, variables),
     strokeWidth: resolvedNumber(stroke.width, variables) ?? 1,
     strokeAlign: STROKE_ALIGNMENTS[stroke.alignment ?? 'center'],
-    dashPattern: style === 'dashed' ? DASHED_PATTERN : style === 'dotted' ? DOTTED_PATTERN : undefined,
+    dashPattern: dashPatternFor(style),
     // Dots need rounded caps; dashes keep the node's default cap.
     strokeCap: style === 'dotted' ? 'round' : undefined,
   };

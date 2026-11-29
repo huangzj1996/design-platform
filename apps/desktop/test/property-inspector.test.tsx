@@ -633,7 +633,9 @@ describe('config-driven stroke inspector', () => {
   it('shows stroke defaults without writing them to the document', async () => {
     const filePath = await startWithDocument('stroke-defaults.json', {
       version: 2,
-      children: [strokedDocument.children[1]],
+      children: [
+        { id: 'plain-item', type: 'rectangle', width: 20, height: 20 },
+      ],
     });
     await selectLayer('plain-item');
 

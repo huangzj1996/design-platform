@@ -226,9 +226,8 @@ function applyElementPatch(
   element: DesignElement,
   patch: ElementPatch,
 ): DesignElement {
-  const next =
-    mergePatch(element as unknown as Record<string, unknown>, patch) ??
-    (element as unknown as Record<string, unknown>);
+  const current = element as unknown as Record<string, unknown>;
+  const next = mergePatch(current, patch) ?? current;
   if (
     patch.stroke !== undefined &&
     isPlainObject(next.stroke) &&
