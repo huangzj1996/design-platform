@@ -32,6 +32,17 @@ interface ActiveDrag {
   id: string;
   leaf: DraggableLeaf;
   start: ElementPosition;
+  /** Set by Escape or an invalid release so the drag lands uncommitted. */
+  cancelled: boolean;
+}
+
+/** The pointer facts a drag end carries, narrowed from Leafer's event. */
+interface DragRelease {
+  x?: unknown;
+  y?: unknown;
+  /** Set by Leafer when the pointer gesture was cancelled, not released. */
+  isCancel?: unknown;
+  origin?: { clientX?: unknown; clientY?: unknown };
 }
 
 function isDraggableLeaf(leaf: DraggedLeaf): leaf is DraggableLeaf {
@@ -82,29 +93,103 @@ export async function createLeaferEngine(
       return;
     }
     const id = leaf.data.elementId;
-    activeDrag = { id, leaf, start: { x: leaf.x, y: leaf.y } };
+    activeDrag = {
+      id,
+      leaf,
+      start: { x: leaf.x, y: leaf.y },
+      cancelled: false,
+    };
     options.onSelect(id);
     // The element itself previews the move; the static outline would lag.
     showSelection(null);
   });
 
-  leafer.on(DragEvent.END, () => {
+  /** Restores the pre-drag position without committing. */
+  function cancelActiveDrag(): void {
+    const drag = activeDrag;
+    if (drag === null) {
+      return;
+    }
+    drag.cancelled = true;
+    drag.leaf.x = drag.start.x;
+    drag.leaf.y = drag.start.y;
+  }
+
+  // Leafer keeps moving the node after Escape, so a cancelled drag pins the
+  // preview at its start until the pointer is released.
+  leafer.on(DragEvent.DRAG, () => {
+    if (activeDrag?.cancelled === true) {
+      activeDrag.leaf.x = activeDrag.start.x;
+      activeDrag.leaf.y = activeDrag.start.y;
+    }
+  });
+
+  /**
+   * A release outside the editor area is not a landing: the pointer left the
+   * canvas, so the drag restores its start position instead of committing.
+   */
+  function isInsideEditor(release: DragRelease): boolean {
+    const rect = host.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      // An unmeasurable host (tests) cannot prove the pointer was outside.
+      return true;
+    }
+    const origin = release.origin;
+    let clientX: number | undefined;
+    let clientY: number | undefined;
+    if (
+      typeof origin?.clientX === 'number' &&
+      typeof origin?.clientY === 'number'
+    ) {
+      clientX = origin.clientX;
+      clientY = origin.clientY;
+    } else if (typeof release.x === 'number' && typeof release.y === 'number') {
+      // Leafer pointer coordinates are relative to the canvas.
+      clientX = rect.left + release.x;
+      clientY = rect.top + release.y;
+    }
+    if (clientX === undefined || clientY === undefined) {
+      return true;
+    }
+    return (
+      clientX >= rect.left &&
+      clientX <= rect.right &&
+      clientY >= rect.top &&
+      clientY <= rect.bottom
+    );
+  }
+
+  leafer.on(DragEvent.END, (event: DragRelease) => {
     const drag = activeDrag;
     if (drag === null) {
       return;
     }
     activeDrag = null;
     const accepted =
-      options.onMoveElement?.(drag.id, drag.start, {
+      !drag.cancelled &&
+      event.isCancel !== true &&
+      isInsideEditor(event) &&
+      (options.onMoveElement?.(drag.id, drag.start, {
         x: drag.leaf.x,
         y: drag.leaf.y,
-      }) ?? false;
+      }) ??
+        false);
     if (!accepted) {
       drag.leaf.x = drag.start.x;
       drag.leaf.y = drag.start.y;
     }
     showSelection(lastSelection);
   });
+
+  const ownerDocument = host.ownerDocument ?? document;
+  const handleKeyDown = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape' || activeDrag === null) {
+      return;
+    }
+    event.preventDefault();
+    cancelActiveDrag();
+  };
+  ownerDocument.addEventListener('keydown', handleKeyDown);
 
   /**
    * Centers the scene in the host and applies the UI viewport on top. The
@@ -226,6 +311,7 @@ export async function createLeaferEngine(
     },
 
     destroy(): void {
+      ownerDocument.removeEventListener('keydown', handleKeyDown);
       resizeObserver?.disconnect();
       leafer.destroy(true);
     },

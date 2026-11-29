@@ -59,7 +59,11 @@ const fakeLeafer = vi.hoisted(() => {
     FakeLeafer,
     FakeNode,
     instances,
-    DragEvent: { START: 'drag.start', END: 'drag.end' },
+    DragEvent: {
+      START: 'drag.start',
+      DRAG: 'drag.drag',
+      END: 'drag.end',
+    },
   };
 });
 
@@ -161,6 +165,108 @@ describe('Leafer drag handling', () => {
     leafer?.emit(fakeLeafer.DragEvent.END, { path });
 
     expect(rect).toMatchObject({ x: 5, y: 6 });
+  });
+
+  it('restores the preview and skips the commit when Escape cancels the drag', async () => {
+    const { createLeaferEngine } =
+      await import('../src/electron-render/leafer-canvas');
+    const moves = vi.fn();
+    const engine = await createLeaferEngine(document.createElement('div'), {
+      onSelect: () => {},
+      onMoveElement: moves,
+    });
+
+    engine.setScene(buildCanvasScene(designDocument), null);
+    const leafer = fakeLeafer.instances.current;
+    const content = leafer?.children[0];
+    const board = content?.children[0];
+    const rect = board?.children[0];
+    const path = { list: [rect, board, content, leafer] };
+
+    leafer?.emit(fakeLeafer.DragEvent.START, { path });
+    if (rect !== undefined) {
+      rect.x = 15;
+      rect.y = 9;
+    }
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(rect).toMatchObject({ x: 5, y: 6 });
+
+    // Leafer keeps moving the mounted node until the pointer is released.
+    if (rect !== undefined) {
+      rect.x = 40;
+      rect.y = 50;
+    }
+    leafer?.emit(fakeLeafer.DragEvent.DRAG, { path });
+    expect(rect).toMatchObject({ x: 5, y: 6 });
+
+    leafer?.emit(fakeLeafer.DragEvent.END, { path });
+
+    expect(moves).not.toHaveBeenCalled();
+    expect(rect).toMatchObject({ x: 5, y: 6 });
+  });
+
+  it('restores the preview when the pointer is released outside the editor', async () => {
+    const { createLeaferEngine } =
+      await import('../src/electron-render/leafer-canvas');
+    const moves = vi.fn(() => true);
+    const host = document.createElement('div');
+    Object.defineProperty(host, 'getBoundingClientRect', {
+      value: () => ({
+        left: 100,
+        top: 50,
+        right: 900,
+        bottom: 650,
+        width: 800,
+        height: 600,
+        x: 100,
+        y: 50,
+        toJSON: () => ({}),
+      }),
+    });
+    const engine = await createLeaferEngine(host, {
+      onSelect: () => {},
+      onMoveElement: moves,
+    });
+
+    engine.setScene(buildCanvasScene(designDocument), null);
+    const leafer = fakeLeafer.instances.current;
+    const content = leafer?.children[0];
+    const board = content?.children[0];
+    const rect = board?.children[0];
+    const path = { list: [rect, board, content, leafer] };
+
+    leafer?.emit(fakeLeafer.DragEvent.START, { path });
+    if (rect !== undefined) {
+      rect.x = 40;
+      rect.y = 50;
+    }
+
+    leafer?.emit(fakeLeafer.DragEvent.END, {
+      path,
+      origin: { clientX: 950, clientY: 300 },
+    });
+
+    expect(moves).not.toHaveBeenCalled();
+    expect(rect).toMatchObject({ x: 5, y: 6 });
+
+    // A release inside the editor still commits the landing.
+    leafer?.emit(fakeLeafer.DragEvent.START, { path });
+    if (rect !== undefined) {
+      rect.x = 40;
+      rect.y = 50;
+    }
+    leafer?.emit(fakeLeafer.DragEvent.END, {
+      path,
+      origin: { clientX: 500, clientY: 300 },
+    });
+
+    expect(moves).toHaveBeenCalledTimes(1);
+    expect(moves).toHaveBeenCalledWith(
+      'rect',
+      { x: 5, y: 6 },
+      { x: 40, y: 50 },
+    );
   });
 
   it('ignores drags that start outside a movable element', async () => {

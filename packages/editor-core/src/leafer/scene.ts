@@ -339,6 +339,13 @@ function createElementNode(
           ...input,
           ...textFields,
           fill: input.fill ?? DEFAULT_FOREGROUND_COLOR,
+          // Leafer hit-tests a text by its glyph rows only, leaving the rest
+          // of the declared box unresponsive. A transparent background box
+          // keeps the whole element box draggable.
+          boxStyle: {
+            fill: 'rgba(0, 0, 0, 0)',
+            hitFill: 'all',
+          },
         }),
         text: textFields.text,
       };

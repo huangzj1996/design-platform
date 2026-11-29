@@ -405,6 +405,18 @@ describe('five element types', () => {
     });
   });
 
+  it('keeps the whole declared text box hittable for dragging', () => {
+    const scene = createLeaferScene(fiveElementDocument);
+    const text = findNode(scene.roots, 'text');
+
+    // Leafer hit-tests text by glyph rows only; the transparent background
+    // box makes blank parts of the declared box count as the element.
+    expect(text.node.boxStyle).toMatchObject({
+      fill: 'rgba(0, 0, 0, 0)',
+      hitFill: 'all',
+    });
+  });
+
   it('renders icons from resolved library and icon names', () => {
     const scene = createLeaferScene(fiveElementDocument);
     const icon = findNode(scene.roots, 'icon');
