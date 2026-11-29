@@ -278,6 +278,16 @@ async function createHarness(): Promise<Harness> {
   };
 }
 
+/** Applies a viewport and settles Leafer's layout for the next hit test. */
+async function setViewport(
+  harness: Harness,
+  viewport: { scale: number; x: number; y: number },
+): Promise<void> {
+  harness.engine.setViewport(viewport);
+  harness.leafer.unlockLayout();
+  await flush();
+}
+
 /** Client point of a scene coordinate under the active zoom and pan. */
 function clientPoint(
   leafer: RealLeafer,
@@ -404,11 +414,7 @@ describe('real LeaferJS canvas drag', () => {
   it('reorders a horizontal auto-layout child under zoom and pan', async () => {
     const harness = await createHarness();
     // Pan far enough that the zoomed row stays inside the viewport.
-    harness.engine.setViewport({ scale: 2, x: 300, y: 250 });
-    // Leafer normally settles the viewport on its render tick; run the pending
-    // layout now so the hit test below sees the new transform.
-    harness.leafer.unlockLayout();
-    await flush();
+    await setViewport(harness, { scale: 2, x: 300, y: 250 });
     // The engine applied the viewport to the real Leafer instance.
     expect(harness.leafer.scale).toBe(2);
 
@@ -459,6 +465,8 @@ describe('real LeaferJS canvas drag', () => {
 
   it('inserts an auto-layout child into a vertical auto layout at the pointer', async () => {
     const harness = await createHarness();
+    // Cross-container hit testing also runs under the viewport transform.
+    await setViewport(harness, { scale: 2, x: 70, y: 150 });
 
     await dragPointer(harness, { x: 30, y: 20 }, { x: 420, y: 35 });
 
