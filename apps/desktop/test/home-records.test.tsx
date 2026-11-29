@@ -292,9 +292,8 @@ async function clickLabel(label: string): Promise<void> {
 }
 
 async function changeFileName(value: string): Promise<void> {
-  const input = container.querySelector<HTMLInputElement>(
-    '[aria-label="文件名"]',
-  );
+  const fileNameSelector = '[aria-label="文件名"]';
+  const input = container.querySelector<HTMLInputElement>(fileNameSelector);
   if (input === null) {
     throw new Error('File name input not found');
   }

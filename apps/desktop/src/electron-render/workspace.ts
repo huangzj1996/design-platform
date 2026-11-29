@@ -88,15 +88,15 @@ export function recordRecent(
 
 /** Rebuilds the project tabs and recent list persisted by the previous run. */
 export function restoreWorkspace(session: AppSession): WorkspaceState {
-  const projects = session.projects.map(
-    (record, index): ProjectTab => ({
+  const projects = session.projects.map((record, index): ProjectTab => {
+    return {
       id: `project-${index + 1}`,
       label: documentName(record.filePath),
       openedAt: record.openedAt,
       // The document stays unloaded until the user selects the tab.
       state: { ...initialEditorState, filePath: record.filePath },
-    }),
-  );
+    };
+  });
   const active = projects.find(
     (project) => project.state.filePath === session.activeTab,
   );

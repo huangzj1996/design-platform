@@ -15,9 +15,17 @@ type CurrentFrame = Extract<DesignElement, { type: 'frame' }>;
 type LegacyFrame = Extract<LegacyDesignElement, { type: 'frame' }>;
 type LegacyVariables = LegacyDesignDocument['variables'];
 
-export type UpgradeImportedDocumentResult =
-  | { ok: true; document: DesignDocument }
-  | { ok: false; errors: Diagnostic[] };
+interface UpgradeSuccess {
+  ok: true;
+  document: DesignDocument;
+}
+
+interface UpgradeFailure {
+  ok: false;
+  errors: Diagnostic[];
+}
+
+export type UpgradeImportedDocumentResult = UpgradeSuccess | UpgradeFailure;
 
 /** A v2 color layer keeps literal colors and variable references. */
 function colorLayer(
