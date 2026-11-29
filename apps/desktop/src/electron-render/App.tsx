@@ -1,7 +1,8 @@
-import type {
-  DesignDocument,
-  Diagnostic,
-  ElementType,
+import {
+  createDiagnostic,
+  type DesignDocument,
+  type Diagnostic,
+  type ElementType,
 } from '@design-ai/design-schema';
 import {
   addElement,
@@ -20,7 +21,10 @@ import type {
   AppSession,
   CreateDesignFileResult,
   DesignAiApi,
+  DeleteDesignFileResult,
   OpenDesignFileResult,
+  RenameDesignFileInput,
+  RenameDesignFileResult,
   SaveDesignFileInput,
   SaveDesignFileResult,
 } from '../electron-preload/contract';
@@ -47,6 +51,7 @@ import {
   type PendingAction,
 } from './editor-state';
 import { Home } from './Home';
+import { errorMessage } from './error-message';
 import { TabBar } from './TabBar';
 import { useAutosave } from './use-autosave';
 import {
@@ -59,15 +64,19 @@ import {
   applyOpenToProject,
   applyOpenToWorkspace,
   applySaveToActiveProject,
+  closeProjectTab,
   emptySession,
   hasSessionContent,
   homeRecords,
   initialWorkspaceState,
   projectPath,
+  removeWorkspaceFile,
+  renameWorkspaceFile,
   restoreWorkspace,
   setPendingActionForActive,
   showHome,
   showHomeOpenError,
+  showHomeWithDiagnostics,
   updateProjectState,
   workspaceToSession,
   type WorkspaceState,
@@ -81,6 +90,10 @@ export interface AppProps {
   saveDesignFile?: (
     input: SaveDesignFileInput,
   ) => Promise<SaveDesignFileResult>;
+  renameDesignFile?: (
+    input: RenameDesignFileInput,
+  ) => Promise<RenameDesignFileResult>;
+  deleteDesignFile?: (filePath: string) => Promise<DeleteDesignFileResult>;
   loadSession?: () => Promise<AppSession>;
   saveSession?: (session: AppSession) => Promise<void>;
   subscribeCloseRequest?: (listener: () => void) => () => void;
@@ -115,6 +128,18 @@ async function saveThroughBridge(
   input: SaveDesignFileInput,
 ): Promise<SaveDesignFileResult> {
   return requireDesignAi('保存').saveDesignFile(input);
+}
+
+async function renameThroughBridge(
+  input: RenameDesignFileInput,
+): Promise<RenameDesignFileResult> {
+  return requireDesignAi('重命名').renameDesignFile(input);
+}
+
+async function deleteThroughBridge(
+  filePath: string,
+): Promise<DeleteDesignFileResult> {
+  return requireDesignAi('删除').deleteDesignFile(filePath);
 }
 
 async function loadSessionThroughBridge(): Promise<AppSession> {
@@ -189,6 +214,8 @@ export function App({
   openDesignFileAt = openAtThroughBridge,
   createDesignFile = createThroughBridge,
   saveDesignFile = saveThroughBridge,
+  renameDesignFile = renameThroughBridge,
+  deleteDesignFile = deleteThroughBridge,
   loadSession = loadSessionThroughBridge,
   saveSession = saveSessionThroughBridge,
   subscribeCloseRequest = subscribeThroughBridge,
@@ -201,6 +228,11 @@ export function App({
   );
   const [opening, setOpening] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [managing, setManaging] = useState(false);
+  const [closingProject, setClosingProject] = useState(false);
+  const managingRef = useRef(false);
+  const closingProjectRef = useRef(false);
+  const busy = opening || creating || managing || closingProject;
 
   const activeProject = activeProjectOf(workspace);
   const editorState = activeProject?.state ?? initialEditorState;
@@ -376,6 +408,9 @@ export function App({
   };
 
   const handleSelectProject = async (projectId: string) => {
+    if (managingRef.current || closingProjectRef.current) {
+      return;
+    }
     const current = workspaceRef.current;
     if (current.activeTabId === projectId) {
       return;
@@ -444,6 +479,9 @@ export function App({
       case 'project':
         await handleSelectProject(action.projectId);
         return;
+      case 'close-project':
+        await handleCloseProject(action.projectId);
+        return;
     }
   };
 
@@ -469,6 +507,98 @@ export function App({
       setWorkspace(showHome);
     }
   };
+
+  const handleCloseProject = async (projectId: string) => {
+    if (managingRef.current || closingProjectRef.current) {
+      return;
+    }
+    const current = workspaceRef.current;
+    if (current.activeTabId !== projectId) {
+      setWorkspace((latest) => closeProjectTab(latest, projectId));
+      return;
+    }
+
+    closingProjectRef.current = true;
+    setClosingProject(true);
+    try {
+      if (!(await saveBeforeAction({ type: 'close-project', projectId }))) {
+        return;
+      }
+      const closed = closeProjectTab(workspaceRef.current, projectId);
+      const next = activeProjectOf(closed);
+      const filePath = next === null ? null : projectPath(next);
+      setWorkspace((latest) => closeProjectTab(latest, projectId));
+      if (
+        next !== null &&
+        filePath !== null &&
+        documentOf(next.state) === null
+      ) {
+        try {
+          const result = await openAtRef.current(filePath);
+          setWorkspace((latest) => applyOpenToProject(latest, next.id, result));
+        } catch (error) {
+          setWorkspace((latest) => showHomeOpenError(latest, error));
+        }
+      }
+    } finally {
+      closingProjectRef.current = false;
+      setClosingProject(false);
+    }
+  };
+
+  /** Home actions run one at a time while navigation and file opening wait. */
+  const manageFile = async (
+    title: string,
+    operation: () => Promise<RenameDesignFileResult | DeleteDesignFileResult>,
+  ): Promise<boolean> => {
+    if (
+      managingRef.current ||
+      workspaceRef.current.activeTabId !== HOME_TAB_ID
+    ) {
+      return false;
+    }
+    managingRef.current = true;
+    setManaging(true);
+    try {
+      const result = await operation();
+      if (result.status === 'renamed') {
+        setWorkspace((latest) =>
+          renameWorkspaceFile(latest, result.previousPath, result.filePath),
+        );
+        return true;
+      }
+      if (result.status === 'deleted') {
+        setWorkspace((latest) => removeWorkspaceFile(latest, result.filePath));
+        return true;
+      }
+      if (result.status === 'failed') {
+        setWorkspace((latest) =>
+          showHomeWithDiagnostics(latest, result.errors, title),
+        );
+      }
+      return false;
+    } catch (error) {
+      setWorkspace((latest) =>
+        showHomeWithDiagnostics(
+          latest,
+          [createDiagnostic('file_write_error', '$', errorMessage(error))],
+          title,
+        ),
+      );
+      return false;
+    } finally {
+      managingRef.current = false;
+      setManaging(false);
+    }
+  };
+
+  const handleRenameRecord = (filePath: string, newName: string) =>
+    manageFile('无法重命名设计稿', () =>
+      renameDesignFile({ filePath, newName }),
+    );
+
+  const handleDeleteRecord = (filePath: string) =>
+    manageFile('无法删除设计稿', () => deleteDesignFile(filePath));
 
   const handleCloseRequest = async () => {
     if (await saveBeforeAction({ type: 'close' })) {
@@ -627,9 +757,10 @@ export function App({
     <TabBar
       activeTabId={workspace.activeTabId}
       projects={workspace.projects}
-      busy={opening || creating}
+      busy={busy}
       onSelectHome={handleSelectHome}
       onSelectProject={handleSelectProject}
+      onCloseProject={handleCloseProject}
       onCreate={handleCreate}
     />
   );
@@ -662,9 +793,12 @@ export function App({
             records={homeRecords(workspace)}
             opening={opening}
             creating={creating}
+            managing={managing || closingProject}
             onOpen={handleOpen}
             onCreate={handleCreate}
             onOpenRecord={handleOpenRecord}
+            onRenameRecord={handleRenameRecord}
+            onDeleteRecord={handleDeleteRecord}
           />
         </>
       ) : (
@@ -708,7 +842,7 @@ export function App({
               editorState.filePath ?? editorState.sourcePath,
             )}
             saveStatus={document === null ? null : saveStatusText(editorState)}
-            busy={opening || creating}
+            busy={busy}
             onOpen={handleOpen}
             onCreate={handleCreate}
             onSelect={handleSelect}

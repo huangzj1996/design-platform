@@ -3,9 +3,11 @@ import {
   CLOSE_REQUEST_CHANNEL,
   CONFIRM_CLOSE_CHANNEL,
   CREATE_DESIGN_FILE_CHANNEL,
+  DELETE_DESIGN_FILE_CHANNEL,
   LOAD_SESSION_CHANNEL,
   OPEN_DESIGN_FILE_CHANNEL,
   OPEN_DESIGN_FILE_PATH_CHANNEL,
+  RENAME_DESIGN_FILE_CHANNEL,
   SAVE_DESIGN_FILE_CHANNEL,
   SAVE_SESSION_CHANNEL,
   type DesignAiApi,
@@ -18,6 +20,10 @@ const api: DesignAiApi = {
   createDesignFile: () => ipcRenderer.invoke(CREATE_DESIGN_FILE_CHANNEL),
   saveDesignFile: (input) =>
     ipcRenderer.invoke(SAVE_DESIGN_FILE_CHANNEL, input),
+  renameDesignFile: (input) =>
+    ipcRenderer.invoke(RENAME_DESIGN_FILE_CHANNEL, input),
+  deleteDesignFile: (filePath) =>
+    ipcRenderer.invoke(DELETE_DESIGN_FILE_CHANNEL, filePath),
   loadSession: () => ipcRenderer.invoke(LOAD_SESSION_CHANNEL),
   saveSession: (session) => ipcRenderer.invoke(SAVE_SESSION_CHANNEL, session),
   onCloseRequest: (listener) => {

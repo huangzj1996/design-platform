@@ -64,9 +64,8 @@ describe('createDesignFile', () => {
 
     const firstContents = await readFile(first.filePath, 'utf8');
     expect(JSON.parse(firstContents).filePath).toBe(first.filePath);
-    await expect(readFile(second.filePath, 'utf8')).resolves.toContain(
-      second.filePath,
-    );
+    const secondContents = await readFile(second.filePath, 'utf8');
+    expect(JSON.parse(secondContents).filePath).toBe(second.filePath);
   });
 
   it('records an absolute target path when the project directory is relative', async () => {

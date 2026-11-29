@@ -1,6 +1,7 @@
-import { Folder, House, LoaderCircle, Plus } from 'lucide-react';
+import { Folder, House, LoaderCircle, Plus, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import { HOME_TAB_ID, type ProjectTab } from './workspace';
 
 export interface TabBarProps {
@@ -10,6 +11,7 @@ export interface TabBarProps {
   busy: boolean;
   onSelectHome: () => void;
   onSelectProject: (projectId: string) => void;
+  onCloseProject: (projectId: string) => void;
   onCreate: () => void;
 }
 
@@ -18,7 +20,9 @@ interface TabButtonProps {
   icon: ReactNode;
   label: string;
   unsaved?: boolean;
+  disabled: boolean;
   onClick: () => void;
+  onClose?: () => void;
 }
 
 function TabButton({
@@ -26,36 +30,58 @@ function TabButton({
   icon,
   label,
   unsaved = false,
+  disabled,
   onClick,
+  onClose,
 }: TabButtonProps) {
   return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={active}
-      onClick={onClick}
-      className={`flex h-8 max-w-[220px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[13px] font-medium transition-colors ${
+    <div
+      role="presentation"
+      className={cn(
+        'flex max-w-[252px] shrink-0 items-center rounded-full transition-colors',
         active
           ? 'bg-[#EDEEF0] text-[#1A1A1A]'
-          : 'text-[#9A9AA2] hover:bg-[#F4F4F5]'
-      }`}
+          : 'text-[#9A9AA2] hover:bg-[#F4F4F5]',
+      )}
     >
-      <span
-        className={`flex shrink-0 items-center ${
-          active ? 'text-[#6E6E76]' : 'text-[#9A9AA2]'
-        }`}
+      <button
+        type="button"
+        role="tab"
+        aria-selected={active}
+        disabled={disabled}
+        onClick={onClick}
+        className="flex h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[13px] font-medium disabled:cursor-progress"
       >
-        {icon}
-      </span>
-      <span className="truncate">{label}</span>
-      {unsaved ? (
         <span
-          aria-label="有未保存的修改"
-          data-testid="tab-unsaved"
-          className="size-1.5 shrink-0 rounded-full bg-[#C2C3C9]"
-        />
-      ) : null}
-    </button>
+          className={`flex shrink-0 items-center ${active ? 'text-[#6E6E76]' : 'text-[#9A9AA2]'}`}
+        >
+          {icon}
+        </span>
+        <span className="truncate">{label}</span>
+        {unsaved ? (
+          <span
+            aria-label="有未保存的修改"
+            data-testid="tab-unsaved"
+            className="size-1.5 shrink-0 rounded-full bg-[#C2C3C9]"
+          />
+        ) : null}
+      </button>
+      {onClose === undefined ? null : (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          className="mr-1 rounded-full"
+          aria-label={`关闭 ${label}`}
+          title={`关闭 ${label}`}
+          data-testid="tab-close"
+          disabled={disabled}
+          onClick={onClose}
+        >
+          <X />
+        </Button>
+      )}
+    </div>
   );
 }
 
@@ -66,6 +92,7 @@ export function TabBar({
   busy,
   onSelectHome,
   onSelectProject,
+  onCloseProject,
   onCreate,
 }: TabBarProps) {
   return (
@@ -82,6 +109,7 @@ export function TabBar({
           active={activeTabId === HOME_TAB_ID}
           icon={<House size={14} strokeWidth={2} />}
           label="主页"
+          disabled={busy}
           onClick={onSelectHome}
         />
         {projects.map((project) => (
@@ -90,10 +118,12 @@ export function TabBar({
             active={activeTabId === project.id}
             icon={<Folder size={13} strokeWidth={2} />}
             label={project.label}
+            disabled={busy}
             unsaved={
               project.state.dirty || project.state.saveStatus === 'error'
             }
             onClick={() => onSelectProject(project.id)}
+            onClose={() => onCloseProject(project.id)}
           />
         ))}
       </div>

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { act } from 'react';
@@ -20,9 +20,16 @@ import { readDesignFile } from '../src/electron-main/read-design-file';
 import { DesignFileSaver } from '../src/electron-main/save-design-file';
 import { SessionStore } from '../src/electron-main/session-store';
 import {
+  renameDesignFile,
+  trashDesignFile,
+} from '../src/electron-main/manage-design-file';
+import {
   HOME_SESSION_TAB,
   type AppSession,
+  type DeleteDesignFileResult,
   type OpenDesignFileResult,
+  type RenameDesignFileInput,
+  type RenameDesignFileResult,
   type SaveDesignFileInput,
   type SaveDesignFileResult,
 } from '../src/electron-preload/contract';
@@ -41,6 +48,11 @@ let saver: DesignFileSaver;
 let openDesignFile: () => Promise<OpenDesignFileResult>;
 let openAtCalls: string[];
 let canvas: TestCanvasRegistry;
+let deleteDesignFile: (filePath: string) => Promise<DeleteDesignFileResult>;
+let renameHandler: (
+  input: RenameDesignFileInput,
+) => Promise<RenameDesignFileResult>;
+let renameCalls: RenameDesignFileInput[];
 
 beforeAll(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -61,6 +73,13 @@ beforeEach(async () => {
   openDesignFile = async () => ({ status: 'cancelled' });
   openAtCalls = [];
   canvas = new TestCanvasRegistry();
+  deleteDesignFile = (filePath) =>
+    trashDesignFile(filePath, (target) => rename(target, `${target}.trashed`));
+  renameCalls = [];
+  renameHandler = async (input) => {
+    renameCalls.push(input);
+    return renameDesignFile(input);
+  };
 });
 
 afterEach(async () => {
@@ -114,6 +133,8 @@ async function renderApp(): Promise<void> {
         ): Promise<SaveDesignFileResult> => saver.save(input)}
         loadSession={() => sessionStore.load()}
         saveSession={(session) => sessionStore.save(session)}
+        renameDesignFile={(input) => renameHandler(input)}
+        deleteDesignFile={(filePath) => deleteDesignFile(filePath)}
         subscribeCloseRequest={() => () => {}}
         confirmClose={() => {}}
         saveDelayMs={60_000}
@@ -242,7 +263,360 @@ function recent(
   return { activeTab: active, projects: [], recent: records };
 }
 
+async function clickLabel(label: string): Promise<void> {
+  const button = [...container.querySelectorAll('button')].find(
+    (candidate) => candidate.getAttribute('aria-label') === label,
+  );
+  if (button === undefined) {
+    throw new Error(`Button "${label}" not found`);
+  }
+  await click(button);
+  await settle();
+}
+
+async function changeFileName(value: string): Promise<void> {
+  const input = container.querySelector<HTMLInputElement>(
+    '[aria-label="文件名"]',
+  );
+  if (input === null) {
+    throw new Error('File name input not found');
+  }
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )?.set;
+    setter?.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+async function openFileMenu(fileName: string): Promise<void> {
+  await clickLabel(`更多操作 ${fileName}`);
+}
+
+function menuItemTexts(): string[] {
+  return [
+    ...container.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+  ].map((item) => item.textContent?.trim() ?? '');
+}
+
+function dialogButton(text: string): HTMLButtonElement {
+  const dialog = container.querySelector('[role="dialog"]');
+  if (dialog === null) {
+    throw new Error('Rename dialog not found');
+  }
+  const button = [...dialog.querySelectorAll('button')].find(
+    (candidate) => candidate.textContent?.trim() === text,
+  );
+  if (button === undefined) {
+    throw new Error(`Dialog button "${text}" not found`);
+  }
+  return button;
+}
+
+async function seedOpenRecord(filePath: string): Promise<void> {
+  const record = { filePath, openedAt: '2026-11-22T10:30:00.000Z' };
+  await sessionStore.save({
+    activeTab: HOME_SESSION_TAB,
+    projects: [record],
+    recent: [record],
+  });
+}
+
 describe('home file records', () => {
+  it.each(['grid', 'list'])(
+    'renames a file from the %s view, updates its tab and reopens the new path after restart',
+    async (view) => {
+      const oldPath = await writeJson('原稿.json', frameWithText);
+      const newPath = path.join(directory, '新版.json');
+      await seedOpenRecord(oldPath);
+      await renderApp();
+      if (view === 'list') {
+        await clickLabel('列表视图');
+      }
+
+      expect(
+        container.querySelector('[aria-label="重命名 原稿.json"]'),
+      ).toBeNull();
+      expect(
+        container.querySelector('[aria-label="删除 原稿.json"]'),
+      ).toBeNull();
+      await openFileMenu('原稿.json');
+      expect(menuItemTexts()).toEqual(['重命名', '删除']);
+      await clickLabel('重命名 原稿.json');
+
+      const dialog = container.querySelector('[role="dialog"]');
+      expect(dialog).not.toBeNull();
+      expect(dialog?.textContent).toContain('重命名设计稿');
+      expect(
+        container.querySelector<HTMLInputElement>('[aria-label="文件名"]')
+          ?.value,
+      ).toBe('原稿.json');
+      expect(dialogButton('保存').textContent?.trim()).toBe('保存');
+      expect(dialogButton('取消').textContent?.trim()).toBe('取消');
+      expect(openAtCalls).toEqual([]);
+
+      await changeFileName('新版');
+      await click(dialogButton('保存'));
+
+      expect(container.querySelector('[role="dialog"]')).toBeNull();
+      expect(cardPaths()).toEqual([newPath]);
+      expect(
+        container.querySelector('[role="tablist"]')?.textContent,
+      ).toContain('新版.json');
+      await expect(readFile(oldPath, 'utf8')).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+      await clickCard(newPath);
+      await click(layerRow('title'));
+      await setInput('文案', '重命名后继续编辑');
+      await clickButton('主页');
+      await expect(readFile(newPath, 'utf8')).resolves.toContain(
+        '重命名后继续编辑',
+      );
+      await expect(readFile(oldPath, 'utf8')).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+
+      await restartApp();
+      expect(cardPaths()).toEqual([newPath]);
+      expect(
+        container.querySelector('[role="tablist"]')?.textContent,
+      ).not.toContain('原稿.json');
+      await clickCard(newPath);
+      expect(sceneNode('title').text).toBe('重命名后继续编辑');
+    },
+  );
+
+  it('retains the original card, tab and file when a rename fails and allows cancellation', async () => {
+    const oldPath = await writeJson('原稿.json', frameWithText);
+    const target = await writeJson('已有.json', { version: 2, children: [] });
+    await seedOpenRecord(oldPath);
+    await renderApp();
+    await openFileMenu('原稿.json');
+    await clickLabel('重命名 原稿.json');
+    await changeFileName('已有.json');
+    await click(dialogButton('保存'));
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      '无法重命名设计稿',
+    );
+    expect(
+      container.querySelector('[data-testid="rename-error"]')?.textContent,
+    ).toContain('重命名失败');
+    expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(container.querySelector('[aria-label="文件名"]')).not.toBeNull();
+    expect(container.querySelector('[role="tablist"]')?.textContent).toContain(
+      '原稿.json',
+    );
+    await expect(readFile(oldPath, 'utf8')).resolves.toContain('旧标题');
+    await expect(readFile(target, 'utf8')).resolves.not.toContain('旧标题');
+    await click(dialogButton('取消'));
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(cardPaths()).toEqual([oldPath]);
+    expect(openAtCalls).toEqual([]);
+  });
+
+  it('closes the rename dialog on cancel without changing the file, card or tab', async () => {
+    const oldPath = await writeJson('原稿.json', frameWithText);
+    await seedOpenRecord(oldPath);
+    await renderApp();
+    await openFileMenu('原稿.json');
+    await clickLabel('重命名 原稿.json');
+    await changeFileName('不会保存');
+
+    await click(dialogButton('取消'));
+
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(renameCalls).toEqual([]);
+    expect(
+      container.querySelector<HTMLInputElement>('[aria-label="文件名"]'),
+    ).toBeNull();
+    expect(cardPaths()).toEqual([oldPath]);
+    expect(container.querySelector('[role="tablist"]')?.textContent).toContain(
+      '原稿.json',
+    );
+    await expect(readFile(oldPath, 'utf8')).resolves.toContain('旧标题');
+    await expect(
+      readFile(path.join(directory, '不会保存.json'), 'utf8'),
+    ).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('leaves another home record untouched when one design is renamed', async () => {
+    const oldPath = await writeJson('原稿.json', frameWithText);
+    const otherPath = await writeJson('另一稿.json', {
+      version: 2,
+      children: [
+        {
+          id: 'other-title',
+          type: 'text',
+          textStyle: { content: '另一份标题' },
+        },
+      ],
+    });
+    const openedAt = '2026-11-22T10:30:00.000Z';
+    await sessionStore.save({
+      activeTab: HOME_SESSION_TAB,
+      projects: [
+        { filePath: oldPath, openedAt },
+        { filePath: otherPath, openedAt },
+      ],
+      recent: [
+        { filePath: oldPath, openedAt },
+        { filePath: otherPath, openedAt },
+      ],
+    });
+    await renderApp();
+    const newPath = path.join(directory, '新版.json');
+    await openFileMenu('原稿.json');
+    await clickLabel('重命名 原稿.json');
+    await changeFileName('新版');
+    await click(dialogButton('保存'));
+
+    expect(cardPaths()).toEqual(expect.arrayContaining([newPath, otherPath]));
+    expect(cardTexts().some((text) => text.includes('另一稿.json'))).toBe(true);
+    await expect(readFile(otherPath, 'utf8')).resolves.toContain('另一份标题');
+    expect(container.querySelector('[role="tablist"]')?.textContent).toContain(
+      '另一稿.json',
+    );
+  });
+
+  it('shows an invalid-name error and keeps the original state', async () => {
+    const oldPath = await writeJson('原稿.json', frameWithText);
+    await seedOpenRecord(oldPath);
+    await renderApp();
+    await openFileMenu('原稿.json');
+    await clickLabel('重命名 原稿.json');
+    await changeFileName('非法?.json');
+    await click(dialogButton('保存'));
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      '无法重命名设计稿',
+    );
+    expect(
+      container.querySelector('[data-testid="rename-error"]')?.textContent,
+    ).toContain('重命名失败');
+    expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(cardPaths()).toEqual([oldPath]);
+    expect(container.querySelector('[role="tablist"]')?.textContent).toContain(
+      '原稿.json',
+    );
+    await expect(readFile(oldPath, 'utf8')).resolves.toContain('旧标题');
+  });
+
+  it('keeps the rename dialog open and submits once while the operation is pending', async () => {
+    const oldPath = await writeJson('原稿.json', frameWithText);
+    const newPath = path.join(directory, '新版.json');
+    await seedOpenRecord(oldPath);
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    renameHandler = async (input) => {
+      renameCalls.push(input);
+      await gate;
+      return renameDesignFile(input);
+    };
+    await renderApp();
+    await openFileMenu('原稿.json');
+    await clickLabel('重命名 原稿.json');
+    await changeFileName('新版');
+
+    await click(dialogButton('保存'));
+
+    expect(renameCalls).toEqual([{ filePath: oldPath, newName: '新版' }]);
+    expect(dialogButton('保存').disabled).toBe(true);
+    await click(dialogButton('保存'));
+    expect(renameCalls).toHaveLength(1);
+    release?.();
+    await settle();
+
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(cardPaths()).toEqual([newPath]);
+  });
+
+  it('removes a trashed file from its card, tab and persisted session', async () => {
+    const filePath = await writeJson('删除稿.json', frameWithText);
+    await seedOpenRecord(filePath);
+    await renderApp();
+    await openFileMenu('删除稿.json');
+    await clickLabel('删除 删除稿.json');
+
+    expect(cardPaths()).toEqual([]);
+    expect(container.querySelectorAll('[role="tab"]')).toHaveLength(1);
+    expect(await sessionStore.load()).toEqual({
+      activeTab: 'home',
+      projects: [],
+      recent: [],
+    });
+    await expect(readFile(`${filePath}.trashed`, 'utf8')).resolves.toContain(
+      '旧标题',
+    );
+    await expect(readFile(filePath, 'utf8')).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    await restartApp();
+    expect(cardPaths()).toEqual([]);
+    expect(container.querySelectorAll('[role="tab"]')).toHaveLength(1);
+  });
+
+  it('leaves the file and workspace intact when deletion is cancelled or fails', async () => {
+    const filePath = await writeJson('保留稿.json', frameWithText);
+    await seedOpenRecord(filePath);
+    await renderApp();
+    deleteDesignFile = async () => ({ status: 'cancelled' });
+    await openFileMenu('保留稿.json');
+    await clickLabel('删除 保留稿.json');
+    expect(cardPaths()).toEqual([filePath]);
+    expect(container.querySelectorAll('[role="tab"]')).toHaveLength(2);
+
+    deleteDesignFile = async () => {
+      throw new Error('回收站不可用');
+    };
+    await openFileMenu('保留稿.json');
+    await clickLabel('删除 保留稿.json');
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      '回收站不可用',
+    );
+    expect(cardPaths()).toEqual([filePath]);
+    expect(container.querySelectorAll('[role="tab"]')).toHaveLength(2);
+    await expect(readFile(filePath, 'utf8')).resolves.toContain('旧标题');
+  });
+
+  it('persists a closed tab without removing its recent file card', async () => {
+    const filePath = await writeJson('保留记录.json', frameWithText);
+    await seedOpenRecord(filePath);
+    await renderApp();
+    await clickLabel('关闭 保留记录.json');
+    expect(container.querySelectorAll('[role="tab"]')).toHaveLength(1);
+    expect(cardPaths()).toEqual([filePath]);
+    await restartApp();
+    expect(container.querySelectorAll('[role="tab"]')).toHaveLength(1);
+    expect(cardPaths()).toEqual([filePath]);
+    await clickCard(filePath);
+    expect(activeTab().textContent).toContain('保留记录.json');
+  });
+
+  it('loads the adjacent restored tab when closing the active tab', async () => {
+    const firstPath = await writeJson('first.json', frameWithText);
+    const secondPath = await writeJson('second.json', frameWithText);
+    const openedAt = '2026-11-22T10:30:00.000Z';
+    await sessionStore.save({
+      activeTab: firstPath,
+      projects: [
+        { filePath: firstPath, openedAt },
+        { filePath: secondPath, openedAt },
+      ],
+      recent: [],
+    });
+    await renderApp();
+    await clickLabel('关闭 first.json');
+    expect(activeTab().textContent).toContain('second.json');
+    expect(openAtCalls).toEqual([firstPath, secondPath]);
+    expect(sceneNode('title').text).toBe('旧标题');
+  });
+
   it('shows actual file names, directories and open times in recent and file order', async () => {
     const now = Date.now();
     const alphaPath = await writeJson('alpha.json', frameWithText);

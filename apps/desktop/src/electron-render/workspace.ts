@@ -432,6 +432,80 @@ export function showHome(workspace: WorkspaceState): WorkspaceState {
   return { ...workspace, activeTabId: HOME_TAB_ID, homeDiagnostics: [] };
 }
 
+/** Closing a tab keeps its recent record so it can be reopened from home. */
+export function closeProjectTab(
+  workspace: WorkspaceState,
+  projectId: string,
+): WorkspaceState {
+  const index = workspace.projects.findIndex(
+    (project) => project.id === projectId,
+  );
+  if (index === -1) {
+    return workspace;
+  }
+  const projects = workspace.projects.filter(
+    (project) => project.id !== projectId,
+  );
+  return {
+    ...workspace,
+    projects,
+    activeTabId:
+      workspace.activeTabId === projectId
+        ? (projects[index]?.id ?? projects[index - 1]?.id ?? HOME_TAB_ID)
+        : workspace.activeTabId,
+  };
+}
+
+/** A renamed file keeps its editor session, history and recent-use time. */
+export function renameWorkspaceFile(
+  workspace: WorkspaceState,
+  previousPath: string,
+  filePath: string,
+): WorkspaceState {
+  return {
+    ...workspace,
+    homeDiagnostics: [],
+    recent: renameRecentPath(workspace.recent, previousPath, filePath),
+    projects: workspace.projects.map((project) =>
+      projectPath(project) === previousPath
+        ? {
+            ...project,
+            label: documentName(filePath),
+            state: {
+              ...project.state,
+              filePath:
+                project.state.filePath === previousPath
+                  ? filePath
+                  : project.state.filePath,
+              sourcePath:
+                project.state.sourcePath === previousPath
+                  ? filePath
+                  : project.state.sourcePath,
+            },
+          }
+        : project,
+    ),
+  };
+}
+
+/** A trashed file disappears from both open tabs and the home records. */
+export function removeWorkspaceFile(
+  workspace: WorkspaceState,
+  filePath: string,
+): WorkspaceState {
+  let next = workspace;
+  for (const project of workspace.projects) {
+    if (projectPath(project) === filePath) {
+      next = closeProjectTab(next, project.id);
+    }
+  }
+  return {
+    ...next,
+    recent: next.recent.filter((record) => record.filePath !== filePath),
+    homeDiagnostics: [],
+  };
+}
+
 /** Shows restore failures on the home page, where the user can retry a file. */
 export function showHomeWithDiagnostics(
   workspace: WorkspaceState,

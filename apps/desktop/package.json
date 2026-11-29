@@ -26,6 +26,8 @@
   "dependencies": {
     "@design-ai/design-schema": "workspace:*",
     "@design-ai/editor-core": "workspace:*",
+    "@radix-ui/react-label": "^2.1.17",
+    "@radix-ui/react-separator": "^1.2.0",
     "@radix-ui/react-slot": "^1.5.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
