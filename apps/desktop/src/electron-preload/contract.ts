@@ -4,6 +4,8 @@ export const OPEN_DESIGN_FILE_CHANNEL = 'design-ai:open-design-file';
 export const OPEN_DESIGN_FILE_PATH_CHANNEL = 'design-ai:open-design-file-path';
 export const CREATE_DESIGN_FILE_CHANNEL = 'design-ai:create-design-file';
 export const SAVE_DESIGN_FILE_CHANNEL = 'design-ai:save-design-file';
+export const RENAME_DESIGN_FILE_CHANNEL = 'design-ai:rename-design-file';
+export const DELETE_DESIGN_FILE_CHANNEL = 'design-ai:delete-design-file';
 export const LOAD_SESSION_CHANNEL = 'design-ai:load-session';
 export const SAVE_SESSION_CHANNEL = 'design-ai:save-session';
 export const CLOSE_REQUEST_CHANNEL = 'design-ai:close-request';
@@ -47,6 +49,20 @@ export type SaveDesignFileResult =
   | { status: 'skipped'; filePath: string; fingerprint: string }
   | { status: 'failed'; filePath: string | null; errors: Diagnostic[] };
 
+export interface RenameDesignFileInput {
+  filePath: string;
+  newName: string;
+}
+
+export type RenameDesignFileResult =
+  | { status: 'renamed'; previousPath: string; filePath: string }
+  | { status: 'failed'; filePath: string; errors: Diagnostic[] };
+
+export type DeleteDesignFileResult =
+  | { status: 'deleted'; filePath: string }
+  | { status: 'cancelled' }
+  | { status: 'failed'; filePath: string; errors: Diagnostic[] };
+
 /** One design the app can reopen, with the time it was last opened. */
 export interface SessionProject {
   /** Native design file or the Pencil source of an imported draft. */
@@ -71,6 +87,11 @@ export interface DesignAiApi {
   openDesignFileAt(filePath: string): Promise<OpenDesignFileResult>;
   createDesignFile(): Promise<CreateDesignFileResult>;
   saveDesignFile(input: SaveDesignFileInput): Promise<SaveDesignFileResult>;
+  renameDesignFile(
+    input: RenameDesignFileInput,
+  ): Promise<RenameDesignFileResult>;
+  /** Confirms deletion and moves the file to the system trash. */
+  deleteDesignFile(filePath: string): Promise<DeleteDesignFileResult>;
   /** Reads the persisted working position. */
   loadSession(): Promise<AppSession>;
   /** Replaces the persisted working position. */

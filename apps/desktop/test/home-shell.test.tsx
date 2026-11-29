@@ -270,7 +270,78 @@ async function editTitle(text: string): Promise<void> {
   await setInput('文案', text);
 }
 
+async function closeTab(label: string): Promise<void> {
+  const button = container.querySelector<HTMLButtonElement>(
+    `[aria-label="关闭 ${label}"]`,
+  );
+  if (button === null) {
+    throw new Error(`Close button for ${label} not found`);
+  }
+  await click(button);
+  await settle();
+}
+
 describe('home shell and project tabs', () => {
+  it('only closes project tabs, saves the last active project and keeps its home card', async () => {
+    const filePath = await writeJson('board.json', frameWithText);
+    await setOpenFile(filePath);
+    await renderApp();
+    expect(container.querySelector('[data-testid="tab-close"]')).toBeNull();
+    await clickButton('打开设计稿');
+    expect(
+      container.querySelectorAll('[data-testid="tab-close"]'),
+    ).toHaveLength(1);
+    await editTitle('关闭标签前保存');
+    await closeTab('board.json');
+    expect(tabLabels()).toEqual(['主页']);
+    expect(
+      container.querySelector('[data-testid="home-project"]')?.textContent,
+    ).toContain('board.json');
+    expect(await readSavedTitle(filePath)).toMatchObject({
+      textStyle: { content: '关闭标签前保存' },
+    });
+  });
+
+  it('keeps the tab and unsaved changes after a save failure, then closes after retry', async () => {
+    const filePath = await writeJson('board.json', frameWithText);
+    await setOpenFile(filePath);
+    await renderApp();
+    await clickButton('打开设计稿');
+    await editTitle('保留未保存修改');
+    failWrites = true;
+    await closeTab('board.json');
+    expect(tabLabels()).toHaveLength(2);
+    expect(activeTab().textContent).toContain('board.json');
+    expect(sceneNode('title').text).toBe('保留未保存修改');
+    expect(
+      container.querySelector('[data-testid="save-error"]'),
+    ).not.toBeNull();
+    failWrites = false;
+    await clickButton('重试保存');
+    expect(tabLabels()).toEqual(['主页']);
+    expect(await readSavedTitle(filePath)).toMatchObject({
+      textStyle: { content: '保留未保存修改' },
+    });
+  });
+
+  it('closes an inactive tab without selecting it or disturbing the active document', async () => {
+    const firstPath = await writeJson('first.json', frameWithText);
+    const secondPath = await writeJson('second.json', frameWithText);
+    await renderApp();
+    await setOpenFile(firstPath);
+    await clickButton('打开设计稿');
+    await clickTab('主页');
+    await setOpenFile(secondPath);
+    await clickButton('打开设计稿');
+    await editTitle('正在编辑第二份');
+    await closeTab('first.json');
+    expect(tabLabels()).toEqual(['主页', 'second.json']);
+    expect(activeTab().textContent).toBe('second.json');
+    expect(sceneNode('title').text).toBe('正在编辑第二份');
+    expect(writeLog).toHaveLength(0);
+    await expect(readFile(firstPath, 'utf8')).resolves.toContain('旧标题');
+  });
+
   it('switches the home view to list mode', async () => {
     await renderApp();
 

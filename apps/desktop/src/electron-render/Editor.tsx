@@ -105,6 +105,8 @@ export interface EditorProps {
   onUpdate: (patch: ElementPatch) => void;
   onAlign: (alignment: ElementAlignment) => void;
   onAddChild: (type: ElementType) => void;
+  /** Commits an inline layer rename as one edit. */
+  onRename: (id: string, name: string) => void;
   onDelete: () => void;
   /** Whether the tab's session can restore an earlier design document. */
   canUndo: boolean;
@@ -137,6 +139,7 @@ export function Editor({
   onUpdate,
   onAlign,
   onAddChild,
+  onRename,
   onDelete,
   canUndo,
   canRedo,
@@ -448,6 +451,7 @@ export function Editor({
                       document={document}
                       selectionId={selectionId}
                       onSelect={onSelect}
+                      onRename={onRename}
                     />
                   </div>
                   <div

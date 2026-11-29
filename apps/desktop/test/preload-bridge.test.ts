@@ -4,10 +4,12 @@ import {
   CLOSE_REQUEST_CHANNEL,
   CONFIRM_CLOSE_CHANNEL,
   CREATE_DESIGN_FILE_CHANNEL,
+  DELETE_DESIGN_FILE_CHANNEL,
   HOME_SESSION_TAB,
   LOAD_SESSION_CHANNEL,
   OPEN_DESIGN_FILE_CHANNEL,
   OPEN_DESIGN_FILE_PATH_CHANNEL,
+  RENAME_DESIGN_FILE_CHANNEL,
   SAVE_DESIGN_FILE_CHANNEL,
   SAVE_SESSION_CHANNEL,
   type AppSession,
@@ -91,6 +93,23 @@ describe('preload bridge', () => {
     await exposedApi.loadSession();
 
     expect(electron.invoke).toHaveBeenCalledWith(LOAD_SESSION_CHANNEL);
+  });
+
+  it('renames a design through its dedicated channel', async () => {
+    const input = { filePath: '/tmp/原稿.json', newName: '新版.json' };
+    await exposedApi.renameDesignFile(input);
+    expect(electron.invoke).toHaveBeenCalledWith(
+      RENAME_DESIGN_FILE_CHANNEL,
+      input,
+    );
+  });
+
+  it('requests confirmed deletion through its dedicated channel', async () => {
+    await exposedApi.deleteDesignFile('/tmp/原稿.json');
+    expect(electron.invoke).toHaveBeenCalledWith(
+      DELETE_DESIGN_FILE_CHANNEL,
+      '/tmp/原稿.json',
+    );
   });
 
   it('saves the session through the session channel', async () => {

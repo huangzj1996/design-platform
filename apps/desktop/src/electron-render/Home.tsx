@@ -1,11 +1,18 @@
 import {
+  Ellipsis,
   FilePlus2,
   Folder,
   LayoutGrid,
   List,
   LoaderCircle,
+  PencilLine,
+  Trash2,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Button } from '@/components/ui/button';
+import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
 import type { SessionProject } from '../electron-preload/contract';
 import {
   formatOpenedAt,
@@ -21,9 +28,12 @@ export interface HomeProps {
   records: SessionProject[];
   opening: boolean;
   creating: boolean;
+  managing: boolean;
   onOpen: () => void;
   onCreate: () => void;
   onOpenRecord: (filePath: string) => void;
+  onRenameRecord: (filePath: string, newName: string) => Promise<boolean>;
+  onDeleteRecord: (filePath: string) => Promise<boolean>;
 }
 
 interface CategoryTabProps {
@@ -160,7 +170,7 @@ function FilePreview() {
   return (
     <span
       aria-hidden="true"
-      className="relative block h-[214px] w-full shrink-0 overflow-hidden bg-[#F7F8F9]"
+      className="relative block h-[214px] w-full shrink-0 overflow-hidden rounded-t-[13px] bg-[#F7F8F9]"
     >
       <span className="absolute left-1/2 top-1/2 block h-[170px] w-[278px] -translate-x-1/2 -translate-y-1/2">
         <span className="absolute left-0 top-0 block h-[92px] w-[150px] rounded-[6px] bg-white" />
@@ -218,6 +228,8 @@ interface RecordCardProps {
   now: Date;
   busy: boolean;
   onOpenRecord: (filePath: string) => void;
+  onRenameRecord: HomeProps['onRenameRecord'];
+  onDeleteRecord: HomeProps['onDeleteRecord'];
 }
 
 function RecordCard({
@@ -226,41 +238,305 @@ function RecordCard({
   now,
   busy,
   onOpenRecord,
+  onRenameRecord,
+  onDeleteRecord,
 }: RecordCardProps) {
+  const { fileName } = splitFilePath(record.filePath);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuPosition, setMenuPosition] = useState({ top: 0, left: 0 });
+  const [renaming, setRenaming] = useState(false);
+  const [newName, setNewName] = useState(fileName);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const submittingRef = useRef(false);
+  const nameInputId = useId();
+  const dialogTitleId = useId();
+  const nameError = newName.trim() === '' ? '文件名不能为空' : null;
+  const dialogError = nameError ?? submitError;
+
+  useEffect(() => {
+    if (!menuOpen) {
+      return;
+    }
+    const closeOnOutsidePress = (event: MouseEvent) => {
+      if (
+        menuRef.current !== null &&
+        event.target instanceof Node &&
+        !menuRef.current.contains(event.target)
+      ) {
+        setMenuOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMenuOpen(false);
+      }
+    };
+    const closeOnViewportChange = () => setMenuOpen(false);
+    document.addEventListener('mousedown', closeOnOutsidePress);
+    document.addEventListener('keydown', closeOnEscape);
+    window.addEventListener('resize', closeOnViewportChange);
+    window.addEventListener('scroll', closeOnViewportChange, true);
+    return () => {
+      document.removeEventListener('mousedown', closeOnOutsidePress);
+      document.removeEventListener('keydown', closeOnEscape);
+      window.removeEventListener('resize', closeOnViewportChange);
+      window.removeEventListener('scroll', closeOnViewportChange, true);
+    };
+  }, [menuOpen]);
+
+  useEffect(() => {
+    if (!renaming) {
+      return;
+    }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busy) {
+        setNewName(fileName);
+        setRenaming(false);
+      }
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [busy, fileName, renaming]);
+
+  const toggleMenu = () => {
+    if (menuOpen) {
+      setMenuOpen(false);
+      return;
+    }
+    const trigger = menuTriggerRef.current;
+    const rect = trigger?.getBoundingClientRect();
+    if (rect === undefined) {
+      setMenuPosition({ top: 0, left: 0 });
+      setMenuOpen(true);
+      return;
+    }
+    const menuWidth = 132;
+    const menuHeight = 76;
+    const opensAbove = rect.bottom + menuHeight + 8 > window.innerHeight;
+    setMenuPosition({
+      top: opensAbove
+        ? Math.max(8, rect.top - menuHeight - 4)
+        : rect.bottom + 4,
+      left: Math.max(
+        8,
+        Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8),
+      ),
+    });
+    setMenuOpen(true);
+  };
+
+  const openRename = () => {
+    setMenuOpen(false);
+    setNewName(fileName);
+    setSubmitError(null);
+    setRenaming(true);
+  };
+
+  const cancelRename = () => {
+    setNewName(fileName);
+    setSubmitError(null);
+    setRenaming(false);
+  };
+
+  const submitRename = async () => {
+    if (submittingRef.current || busy || newName.trim() === '') {
+      return;
+    }
+    submittingRef.current = true;
+    setSubmitError(null);
+    try {
+      if (await onRenameRecord(record.filePath, newName.trim())) {
+        setRenaming(false);
+      } else {
+        setSubmitError('重命名失败，请检查文件名或目标是否已存在。');
+      }
+    } finally {
+      submittingRef.current = false;
+    }
+  };
+
   return (
-    <button
-      type="button"
-      data-testid="home-project"
-      data-file-path={record.filePath}
-      title={record.filePath}
-      disabled={busy}
-      onClick={() => onOpenRecord(record.filePath)}
-      className={`min-w-0 cursor-pointer border border-[#ECEDEF] bg-white text-left transition-colors hover:border-[#D8DADD] disabled:cursor-progress disabled:opacity-60 ${
+    <article
+      className={cn(
+        'relative min-w-0 border border-border bg-card transition-colors hover:border-input',
         view === 'grid'
-          ? 'flex h-[300px] flex-col overflow-hidden rounded-[14px]'
-          : 'flex items-center gap-4 rounded-[12px] px-4 py-3'
-      }`}
-    >
-      {view === 'grid' ? (
-        <FilePreview />
-      ) : (
-        <span
-          aria-hidden="true"
-          className="flex size-10 shrink-0 items-center justify-center rounded-[8px] bg-[#F7F8F9] text-[#A0A2A8]"
-        >
-          <Folder size={16} strokeWidth={1.6} />
-        </span>
+          ? 'flex h-[300px] flex-col rounded-[14px]'
+          : 'rounded-[12px]',
       )}
-      <span
-        className={
+    >
+      <button
+        type="button"
+        data-testid="home-project"
+        data-file-path={record.filePath}
+        title={record.filePath}
+        disabled={busy}
+        onClick={() => onOpenRecord(record.filePath)}
+        className={cn(
+          'flex min-w-0 w-full flex-1 cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-progress disabled:opacity-60',
           view === 'grid'
-            ? 'flex min-h-0 flex-1 flex-col justify-center gap-1.5 px-3.5'
-            : 'flex min-w-0 flex-1 flex-col gap-1'
-        }
+            ? 'min-h-0 flex-col'
+            : 'items-center gap-4 px-4 py-3 pr-10',
+        )}
       >
-        <RecordMeta record={record} now={now} />
-      </span>
-    </button>
+        {view === 'grid' ? (
+          <FilePreview />
+        ) : (
+          <span
+            aria-hidden="true"
+            className="flex size-10 shrink-0 items-center justify-center rounded-[8px] bg-[#F7F8F9] text-[#A0A2A8]"
+          >
+            <Folder size={16} strokeWidth={1.6} />
+          </span>
+        )}
+        <span
+          className={cn(
+            'flex min-w-0 flex-1 flex-col gap-1.5',
+            view === 'grid' ? 'min-h-0 justify-center px-3.5 pr-10' : '',
+          )}
+        >
+          <RecordMeta record={record} now={now} />
+        </span>
+      </button>
+
+      <div
+        ref={menuRef}
+        className={cn(
+          'absolute right-2 z-20',
+          view === 'grid' ? 'bottom-10' : 'top-1.5',
+        )}
+      >
+        <Button
+          ref={menuTriggerRef}
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="rounded-lg bg-card text-[#6E6E76] shadow-xs"
+          aria-label={`更多操作 ${fileName}`}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          data-testid="home-file-actions-toggle"
+          title="更多操作"
+          disabled={busy}
+          onClick={toggleMenu}
+        >
+          <Ellipsis />
+        </Button>
+        {menuOpen ? (
+          <div
+            role="menu"
+            aria-label={`${fileName} 文件操作`}
+            style={{ top: menuPosition.top, left: menuPosition.left }}
+            className="fixed z-30 w-[132px] rounded-[10px] border border-[#E7E8EA] bg-white p-1 shadow-[0_8px_24px_#0000001A]"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              aria-label={`重命名 ${fileName}`}
+              className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-[6px] px-2 text-left text-[13px] text-[#1A1A1A] hover:bg-[#F4F4F5]"
+              onClick={openRename}
+            >
+              <PencilLine size={14} strokeWidth={1.8} />
+              重命名
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              aria-label={`删除 ${fileName}`}
+              className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-[6px] px-2 text-left text-[13px] text-[#C94040] hover:bg-[#FFF1F0]"
+              onClick={() => {
+                setMenuOpen(false);
+                void onDeleteRecord(record.filePath);
+              }}
+            >
+              <Trash2 size={14} strokeWidth={1.8} />
+              删除
+            </button>
+          </div>
+        ) : null}
+      </div>
+
+      {renaming ? (
+        <div
+          role="presentation"
+          className="fixed inset-0 z-50 grid place-items-center bg-black/20 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !busy) {
+              cancelRename();
+            }
+          }}
+        >
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={dialogTitleId}
+            aria-label="重命名设计稿"
+            className="w-full max-w-[420px] rounded-[14px] border border-[#E7E8EA] bg-white p-5 shadow-[0_20px_60px_#0000002E]"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submitRename();
+            }}
+          >
+            <h2
+              id={dialogTitleId}
+              className="text-[16px] font-semibold text-[#1A1A1A]"
+            >
+              重命名设计稿
+            </h2>
+            <p className="mt-1 text-[12px] leading-5 text-[#8A8C93]">
+              修改文件名，原有目录和扩展名保持不变。
+            </p>
+            <FieldGroup className="mt-4 gap-4">
+              <Field data-disabled={busy}>
+                <FieldLabel htmlFor={nameInputId}>文件名</FieldLabel>
+                <Input
+                  id={nameInputId}
+                  aria-label="文件名"
+                  aria-invalid={nameError === null ? undefined : true}
+                  value={newName}
+                  disabled={busy}
+                  autoFocus
+                  onFocus={(event) => event.currentTarget.select()}
+                  onChange={(event) => {
+                    setNewName(event.target.value);
+                    setSubmitError(null);
+                  }}
+                />
+                {dialogError === null ? null : (
+                  <p
+                    role="alert"
+                    data-testid="rename-error"
+                    className="text-[12px] text-[#C94040]"
+                  >
+                    {dialogError}
+                  </p>
+                )}
+              </Field>
+            </FieldGroup>
+            <div className="mt-5 flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={cancelRename}
+              >
+                取消
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={busy || nameError !== null}
+              >
+                {busy ? <LoaderCircle className="animate-spin" /> : null}
+                保存
+              </Button>
+            </div>
+          </form>
+        </div>
+      ) : null}
+    </article>
   );
 }
 
@@ -270,6 +546,8 @@ interface RecordListProps {
   now: Date;
   busy: boolean;
   onOpenRecord: (filePath: string) => void;
+  onRenameRecord: HomeProps['onRenameRecord'];
+  onDeleteRecord: HomeProps['onDeleteRecord'];
 }
 
 function RecordList({
@@ -278,6 +556,8 @@ function RecordList({
   now,
   busy,
   onOpenRecord,
+  onRenameRecord,
+  onDeleteRecord,
 }: RecordListProps) {
   return (
     <section
@@ -300,6 +580,8 @@ function RecordList({
             now={now}
             busy={busy}
             onOpenRecord={onOpenRecord}
+            onRenameRecord={onRenameRecord}
+            onDeleteRecord={onDeleteRecord}
           />
         ))}
       </div>
@@ -312,13 +594,16 @@ export function Home({
   records,
   opening,
   creating,
+  managing,
   onOpen,
   onCreate,
   onOpenRecord,
+  onRenameRecord,
+  onDeleteRecord,
 }: HomeProps) {
   const [category, setCategory] = useState<BrowseCategory>('recent');
   const [view, setView] = useState<ViewMode>('grid');
-  const busy = opening || creating;
+  const busy = opening || creating || managing;
   const now = new Date();
   const sorted = sortRecords(records, category);
 
@@ -396,6 +681,8 @@ export function Home({
           now={now}
           busy={busy}
           onOpenRecord={onOpenRecord}
+          onRenameRecord={onRenameRecord}
+          onDeleteRecord={onDeleteRecord}
         />
       )}
     </main>

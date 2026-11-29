@@ -1,12 +1,22 @@
+import {
+  createDiagnostic,
+  type DesignDocument,
+} from '@design-ai/design-schema';
 import { describe, expect, it } from 'vitest';
 import type { SessionProject } from '../src/electron-preload/contract';
-import { initialEditorState } from '../src/electron-render/editor-state';
+import {
+  applyOpenResult,
+  documentOf,
+  editDocument,
+  initialEditorState,
+} from '../src/electron-render/editor-state';
 import {
   formatOpenedAt,
   sortRecords,
   splitFilePath,
 } from '../src/electron-render/home-records';
 import {
+  applyDeleteDesignFileResult,
   homeRecords,
   initialWorkspaceState,
   type ProjectTab,
@@ -80,5 +90,72 @@ describe('home records', () => {
       { filePath: '/design/recent.json', openedAt },
       { filePath: '/design/open-only.json', openedAt },
     ]);
+  });
+
+  it('keeps dirty V2 on cancel/failure and drops it only after deletion', () => {
+    const openedAt = '2026-11-22T10:00:00.000Z';
+    const filePath = '/design/dirty.json';
+    const documentWithTitle = (content: string): DesignDocument => ({
+      version: 2,
+      children: [
+        {
+          id: 'title',
+          type: 'text',
+          textStyle: { content },
+        },
+      ],
+      variables: {},
+    });
+    const opened = applyOpenResult(initialEditorState, {
+      status: 'opened',
+      filePath,
+      document: documentWithTitle('磁盘 V1'),
+    });
+    const dirtyV2 = editDocument(opened, documentWithTitle('未保存 V2'));
+    expect(dirtyV2.dirty).toBe(true);
+    expect(documentOf(dirtyV2)?.children[0]).toMatchObject({
+      textStyle: { content: '未保存 V2' },
+    });
+    const workspace: WorkspaceState = {
+      ...initialWorkspaceState,
+      activeTabId: 'home',
+      recent: [record(filePath, openedAt)],
+      projects: [
+        {
+          ...openProject('project-1', filePath, openedAt),
+          state: dirtyV2,
+        },
+      ],
+    };
+
+    const cancelled = applyDeleteDesignFileResult(workspace, {
+      status: 'cancelled',
+    });
+    expect(cancelled).toBe(workspace);
+    expect(cancelled.projects[0]?.state.dirty).toBe(true);
+    expect(documentOf(cancelled.projects[0]!.state)?.children[0]).toMatchObject(
+      {
+        textStyle: { content: '未保存 V2' },
+      },
+    );
+
+    const failed = applyDeleteDesignFileResult(workspace, {
+      status: 'failed',
+      filePath,
+      errors: [createDiagnostic('file_write_error', '$', '回收站不可用')],
+    });
+    expect(failed.homeDiagnostics).toHaveLength(1);
+    expect(failed.projects[0]?.state).toBe(dirtyV2);
+    expect(documentOf(failed.projects[0]!.state)?.children[0]).toMatchObject({
+      textStyle: { content: '未保存 V2' },
+    });
+
+    const removed = applyDeleteDesignFileResult(workspace, {
+      status: 'deleted',
+      filePath,
+    });
+    expect(removed.projects).toEqual([]);
+    expect(removed.recent).toEqual([]);
+    expect(removed.activeTabId).toBe('home');
   });
 });

@@ -598,3 +598,122 @@ describe('session history', () => {
     expect(first.getSnapshot().document).toBe(firstDocument);
   });
 });
+
+describe('rename', () => {
+  function rename(session: EditorSession, elementId: string, name: string) {
+    return session.dispatch({ type: 'rename-element', elementId, name });
+  }
+
+  it('trims the submitted name and records exactly one undo step', () => {
+    const session = createEditorSession(document);
+    session.dispatch({ type: 'select', elementIds: ['rectangle'] });
+
+    const renamed = rename(session, 'rectangle', '  主按钮  ');
+    expect(renamed.ok).toBe(true);
+    expect(renamed.changed).toBe(true);
+    expect(
+      session.selectors.elementById(renamed.snapshot, 'rectangle'),
+    ).toMatchObject({ id: 'rectangle', name: '主按钮', width: 80, height: 40 });
+    expect(renamed.snapshot.selectedElementIds).toEqual(['rectangle']);
+    expect(session.canUndo()).toBe(true);
+
+    const undone = session.dispatch({ type: 'undo' });
+    expect(undone.snapshot.document).toBe(document);
+    expect(
+      session.selectors.elementById(undone.snapshot, 'rectangle'),
+    ).toMatchObject({ id: 'rectangle', name: '矩形' });
+    expect(undone.snapshot.selectedElementIds).toEqual(['rectangle']);
+
+    const redone = session.dispatch({ type: 'redo' });
+    expect(
+      session.selectors.elementById(redone.snapshot, 'rectangle'),
+    ).toMatchObject({ id: 'rectangle', name: '主按钮' });
+  });
+
+  it('changes only the name, keeping the id and text content', () => {
+    const session = createEditorSession(document);
+
+    const renamed = rename(session, 'title', '页面标题');
+    expect(
+      session.selectors.elementById(renamed.snapshot, 'title'),
+    ).toMatchObject({
+      id: 'title',
+      name: '页面标题',
+      textStyle: { content: '标题' },
+    });
+  });
+
+  it('ignores blank and unchanged names without adding history', () => {
+    const session = createEditorSession(boundDocument);
+    const before = session.getSnapshot();
+
+    for (const name of ['', '   ']) {
+      const result = rename(session, 'chip', name);
+      expect(result.ok).toBe(true);
+      expect(result.changed).toBe(false);
+      expect(result.snapshot).toBe(before);
+      expect(result.snapshot.document).toBe(before.document);
+    }
+    expect(session.selectors.elementById(before, 'chip')?.name).toBeUndefined();
+    expect(session.canUndo()).toBe(false);
+
+    rename(session, 'sibling', '芯片');
+    const unchanged = rename(session, 'sibling', '  芯片  ');
+    expect(unchanged.changed).toBe(false);
+
+    // The unchanged submit added no step: one undo returns the original.
+    const undone = session.dispatch({ type: 'undo' });
+    expect(undone.changed).toBe(true);
+    expect(
+      session.selectors.elementById(undone.snapshot, 'sibling')?.name,
+    ).toBeUndefined();
+    expect(session.canUndo()).toBe(false);
+  });
+
+  it('reports diagnostics and keeps the snapshot for an unknown element', () => {
+    const session = createEditorSession(document);
+    const before = session.getSnapshot();
+
+    const result = rename(session, 'missing', '新名称');
+    expect(result.ok).toBe(false);
+    expect(result.changed).toBe(false);
+    expect(result.snapshot).toBe(before);
+    expect(result.diagnostics.length).toBeGreaterThan(0);
+    expect(session.canUndo()).toBe(false);
+  });
+
+  it('allows duplicate names and still returns every match', () => {
+    const session = createEditorSession(document);
+
+    const renamed = rename(session, 'rectangle', '卡片');
+    expect(
+      session.selectors
+        .elementsByName(renamed.snapshot, '卡片')
+        .map((element) => element.id),
+    ).toEqual(['rectangle', 'nested']);
+  });
+
+  it('keeps renames isolated between sessions', () => {
+    const firstDocument = documentFrom({
+      version: 2,
+      children: [{ id: 'first', type: 'rectangle', width: 10, height: 10 }],
+    });
+    const secondDocument = documentFrom({
+      version: 2,
+      children: [{ id: 'second', type: 'rectangle', width: 10, height: 10 }],
+    });
+    const first = createEditorSession(firstDocument);
+    const second = createEditorSession(secondDocument);
+
+    rename(first, 'first', '首图');
+    rename(second, 'second', '次图');
+
+    expect(first.dispatch({ type: 'undo' }).snapshot.document).toBe(
+      firstDocument,
+    );
+    expect(
+      second.selectors.elementById(second.getSnapshot(), 'second'),
+    ).toMatchObject({ name: '次图' });
+    expect(second.canUndo()).toBe(true);
+  });
+});
