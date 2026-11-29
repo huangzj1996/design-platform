@@ -34,8 +34,8 @@ export function rowDropZone(
   const rect = row.getBoundingClientRect();
   const height = rect.height;
   const y = clientY - rect.top;
-  // A free-layout container row reserves its middle for "move inside"; the
-  // edges still insert before or after it among its own siblings.
+  // A container row reserves its middle for "move inside"; the edges still
+  // insert before or after it among its own siblings.
   if (isContainer) {
     const edge = Math.min(8, height / 4);
     if (y > edge && y < height - edge) {

@@ -32,8 +32,8 @@ export interface LeaferSceneNode {
   /** Resolved layout box relative to the parent's border box. */
   box: LayoutBox;
   /**
-   * Whether the canvas may drag the element: top-level elements and children
-   * of free-layout frames move by declaration coordinates.
+   * Whether the canvas may drag the element. Every element can start a drag;
+   * auto-layout children are arranged on release by their container.
    */
   movable: boolean;
   /** Whether the frame clips its children, resolved from a bound boolean. */
@@ -357,22 +357,13 @@ function createElementNode(
   }
 }
 
-/** Free positioning applies at the document root and inside `none` frames. */
-function isMovable(parent: DesignElement | undefined): boolean {
-  return (
-    parent === undefined ||
-    (parent.type === 'frame' && (parent.layout ?? 'horizontal') === 'none')
-  );
-}
-
 function sceneNode(
   node: LayoutNode<DesignElement>,
   variables: Readonly<DesignVariables>,
   options: LeaferSceneOptions,
-  parent?: DesignElement,
 ): LeaferSceneNode {
   const element = node.element;
-  const movable = isMovable(parent);
+  const movable = true;
   const {
     node: leaferNode,
     text,
@@ -380,7 +371,7 @@ function sceneNode(
   } = createElementNode(element, node.box, variables, options);
   leaferNode.draggable = movable;
   const children = node.children.map((child) =>
-    sceneNode(child, variables, options, element),
+    sceneNode(child, variables, options),
   );
   if (element.type === 'frame') {
     for (const child of children) {

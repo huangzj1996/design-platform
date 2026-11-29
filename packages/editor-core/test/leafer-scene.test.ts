@@ -139,7 +139,7 @@ describe('createLeaferScene', () => {
     });
   });
 
-  it('marks only free-positioned elements as movable and draggable', () => {
+  it('marks free- and auto-layout elements as movable and draggable', () => {
     const freeDocument = documentFrom({
       version: 2,
       children: [
@@ -183,10 +183,11 @@ describe('createLeaferScene', () => {
     expect(findNode(scene.roots, 'board').movable).toBe(true);
     expect(findNode(scene.roots, 'free').movable).toBe(true);
     expect(findNode(scene.roots, 'stack').movable).toBe(true);
-    expect(findNode(scene.roots, 'stacked').movable).toBe(false);
+    expect(findNode(scene.roots, 'stacked').movable).toBe(true);
     expect(findNode(scene.roots, 'board').node.draggable).toBe(true);
     expect(findNode(scene.roots, 'free').node.draggable).toBe(true);
-    expect(findNode(scene.roots, 'stacked').node.draggable).toBe(false);
+    expect(findNode(scene.roots, 'stack').node.draggable).toBe(true);
+    expect(findNode(scene.roots, 'stacked').node.draggable).toBe(true);
   });
 
   it('resolves the element id from a nested hit target', () => {

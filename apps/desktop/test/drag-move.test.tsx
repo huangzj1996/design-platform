@@ -15,6 +15,7 @@ import {
   it,
 } from 'vitest';
 import { App } from '../src/electron-render/App';
+import { findSceneNodeBox } from '../src/electron-render/canvas-scene';
 import { readDesignFile } from '../src/electron-main/read-design-file';
 import { DesignFileSaver } from '../src/electron-main/save-design-file';
 import type {
@@ -231,6 +232,10 @@ async function readSaved(filePath: string): Promise<SavedDocument> {
   return JSON.parse(await readFile(filePath, 'utf8')) as SavedDocument;
 }
 
+function childIds(node: SavedNode | undefined): string[] {
+  return (node?.children ?? []).map((child) => child.id);
+}
+
 describe('dragging free-positioned elements', () => {
   it('previews and commits top-level and nested landings, then saves and reopens them', async () => {
     const filePath = await writeJson('drag.json', dragDocument);
@@ -344,6 +349,326 @@ describe('dragging free-positioned elements', () => {
 
     await requestClose();
     expect(writeLog).toHaveLength(0);
+  });
+});
+
+const autoDragDocument = {
+  version: 2,
+  variables: {
+    'free-x': { type: 'number', value: 10 },
+    'free-y': { type: 'number', value: 20 },
+    'two-x': { type: 'number', value: 12 },
+    'two-y': { type: 'number', value: 18 },
+  },
+  children: [
+    {
+      id: 'free',
+      type: 'rectangle',
+      x: '$free-x',
+      y: '$free-y',
+      width: 40,
+      height: 30,
+      fill: [{ type: 'color', color: '#dbeafe' }],
+    },
+    {
+      id: 'row',
+      type: 'frame',
+      layout: 'horizontal',
+      x: 0,
+      y: 100,
+      width: 300,
+      height: 80,
+      padding: [10, 10, 10, 10],
+      gap: 10,
+      children: [
+        { id: 'one', type: 'rectangle', width: 40, height: 20 },
+        {
+          id: 'two',
+          type: 'rectangle',
+          x: '$two-x',
+          y: '$two-y',
+          width: 40,
+          height: 20,
+        },
+        { id: 'three', type: 'rectangle', width: 40, height: 20 },
+      ],
+    },
+    {
+      id: 'column',
+      type: 'frame',
+      layout: 'vertical',
+      x: 0,
+      y: 300,
+      width: 100,
+      height: 200,
+      padding: [10, 10, 10, 10],
+      gap: 10,
+      children: [
+        { id: 'top', type: 'rectangle', width: 20, height: 20 },
+        { id: 'bottom', type: 'rectangle', width: 20, height: 20 },
+      ],
+    },
+    {
+      id: 'board',
+      type: 'frame',
+      layout: 'none',
+      x: 400,
+      y: 0,
+      width: 200,
+      height: 200,
+      padding: [8, 8, 8, 8],
+      children: [
+        {
+          id: 'board-child',
+          type: 'rectangle',
+          x: 5,
+          y: 6,
+          width: 20,
+          height: 20,
+        },
+      ],
+    },
+  ],
+};
+
+async function startWithDocument(
+  name: string,
+  value: unknown,
+): Promise<string> {
+  const filePath = await writeJson(name, value);
+  await openJson(filePath);
+  await renderApp();
+  await clickButton('打开设计稿');
+  return filePath;
+}
+
+async function dragTo(
+  id: string,
+  pointer: { x: number; y: number },
+  landing: { x: number; y: number },
+): Promise<boolean> {
+  let accepted = false;
+  await act(async () => {
+    accepted = canvas.engine?.dragTo(id, pointer, landing) ?? false;
+  });
+  await settle(3);
+  return accepted;
+}
+
+function sceneBox(id: string) {
+  const scene = canvas.engine?.scene;
+  if (scene === null || scene === undefined) {
+    throw new Error('Canvas scene not rendered');
+  }
+  return findSceneNodeBox(scene, id)?.box;
+}
+
+describe('dragging auto-layout elements', () => {
+  it('drops a root layer into a horizontal auto layout by pointer and reopens it', async () => {
+    const filePath = await startWithDocument(
+      'auto-canvas-inside.json',
+      autoDragDocument,
+    );
+
+    // The pointer sits between one and two inside the row.
+    expect(await dragTo('free', { x: 70, y: 110 }, { x: 70, y: 110 })).toBe(
+      true,
+    );
+    expect(
+      findSceneNode(canvas.engine?.scene ?? null, 'row').children.map(
+        (node) => node.id,
+      ),
+    ).toEqual(['one', 'free', 'two', 'three']);
+    expect(sceneBox('free')).toMatchObject({ x: 60, y: 110 });
+
+    await clickButton('撤销');
+    expect(
+      findSceneNode(canvas.engine?.scene ?? null, 'row').children.map(
+        (node) => node.id,
+      ),
+    ).toEqual(['one', 'two', 'three']);
+    await clickButton('重做');
+    expect(sceneBox('free')).toMatchObject({ x: 60, y: 110 });
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    const row = saved.children.find((child) => child.id === 'row');
+    expect(childIds(row)).toEqual(['one', 'free', 'two', 'three']);
+    // Auto layout arranges the element; its declarations stay untouched.
+    expect(row?.children?.[1]).toMatchObject({
+      id: 'free',
+      x: '$free-x',
+      y: '$free-y',
+    });
+    expect(saved.variables).toEqual(autoDragDocument.variables);
+
+    await openJson(filePath);
+    await clickButton('打开设计稿');
+    expect(sceneBox('free')).toMatchObject({ x: 60, y: 110 });
+  });
+
+  it('reorders a child inside its auto layout by the pointer position', async () => {
+    await startWithDocument('auto-canvas-reorder.json', autoDragDocument);
+
+    // Between two and three: one moves to the middle.
+    expect(await dragTo('one', { x: 90, y: 110 }, { x: 90, y: 110 })).toBe(
+      true,
+    );
+    expect(
+      findSceneNode(canvas.engine?.scene ?? null, 'row').children.map(
+        (node) => node.id,
+      ),
+    ).toEqual(['two', 'one', 'three']);
+    expect(sceneBox('two')).toMatchObject({ x: 10, y: 110 });
+    expect(sceneBox('one')).toMatchObject({ x: 60, y: 110 });
+    expect(sceneBox('three')).toMatchObject({ x: 110, y: 110 });
+
+    // A drop around its own slot keeps the order and commits nothing.
+    expect(await dragTo('one', { x: 70, y: 110 }, { x: 70, y: 110 })).toBe(
+      false,
+    );
+    expect(
+      findSceneNode(canvas.engine?.scene ?? null, 'row').children.map(
+        (node) => node.id,
+      ),
+    ).toEqual(['two', 'one', 'three']);
+  });
+
+  it('drags an auto-layout child out to the root at the canvas landing', async () => {
+    await startWithDocument('auto-canvas-out.json', autoDragDocument);
+
+    expect(await dragTo('two', { x: 400, y: 400 }, { x: 300, y: 400 })).toBe(
+      true,
+    );
+    expect(
+      findSceneNode(canvas.engine?.scene ?? null, 'two').box,
+    ).toMatchObject({ x: 300, y: 400 });
+    expect((canvas.engine?.scene?.roots ?? []).map((node) => node.id)).toEqual([
+      'free',
+      'row',
+      'column',
+      'board',
+      'two',
+    ]);
+
+    await clickButton('撤销');
+    expect(sceneBox('two')).toMatchObject({ x: 60, y: 110 });
+    await clickButton('重做');
+    expect(sceneBox('two')).toMatchObject({ x: 300, y: 400 });
+  });
+
+  it('drags an auto-layout child into a free-layout container at the landing', async () => {
+    await startWithDocument('auto-canvas-to-free.json', autoDragDocument);
+
+    // Board content starts at (408, 8), so the landing declares (42, 92).
+    expect(await dragTo('three', { x: 450, y: 100 }, { x: 450, y: 100 })).toBe(
+      true,
+    );
+    expect(
+      findSceneNode(canvas.engine?.scene ?? null, 'board').children.map(
+        (node) => node.id,
+      ),
+    ).toEqual(['board-child', 'three']);
+    expect(sceneBox('three')).toMatchObject({ x: 450, y: 100 });
+  });
+
+  it('moves an auto-layout child between auto-layout containers', async () => {
+    await startWithDocument('auto-canvas-between.json', autoDragDocument);
+
+    // Between top and bottom inside the column.
+    expect(await dragTo('one', { x: 20, y: 335 }, { x: 20, y: 335 })).toBe(
+      true,
+    );
+    expect(
+      findSceneNode(canvas.engine?.scene ?? null, 'row').children.map(
+        (node) => node.id,
+      ),
+    ).toEqual(['two', 'three']);
+    expect(
+      findSceneNode(canvas.engine?.scene ?? null, 'column').children.map(
+        (node) => node.id,
+      ),
+    ).toEqual(['top', 'one', 'bottom']);
+    expect(sceneBox('one')).toMatchObject({ x: 10, y: 340 });
+
+    await clickButton('撤销');
+    expect(sceneBox('one')).toMatchObject({ x: 10, y: 110 });
+  });
+
+  it('drags a whole container into an auto layout with its subtree intact', async () => {
+    await startWithDocument('auto-canvas-container.json', autoDragDocument);
+
+    // Between top and bottom inside the column.
+    expect(await dragTo('row', { x: 20, y: 335 }, { x: 20, y: 335 })).toBe(
+      true,
+    );
+    expect(
+      findSceneNode(canvas.engine?.scene ?? null, 'column').children.map(
+        (node) => node.id,
+      ),
+    ).toEqual(['top', 'row', 'bottom']);
+    expect(
+      findSceneNode(canvas.engine?.scene ?? null, 'row').children.map(
+        (node) => node.id,
+      ),
+    ).toEqual(['one', 'two', 'three']);
+    expect(sceneBox('row')).toMatchObject({ x: 10, y: 340 });
+    expect(sceneBox('one')).toMatchObject({ x: 20, y: 350 });
+
+    await clickButton('撤销');
+    expect(sceneBox('row')).toMatchObject({ x: 0, y: 100 });
+  });
+
+  it('drops a free-layout child into an auto layout by pointer', async () => {
+    const filePath = await startWithDocument(
+      'auto-canvas-from-free.json',
+      autoDragDocument,
+    );
+
+    // Board content starts at (408, 8); the child sits at absolute (413, 14).
+    expect(
+      await dragTo('board-child', { x: 70, y: 110 }, { x: 70, y: 110 }),
+    ).toBe(true);
+    expect(
+      findSceneNode(canvas.engine?.scene ?? null, 'row').children.map(
+        (node) => node.id,
+      ),
+    ).toEqual(['one', 'board-child', 'two', 'three']);
+    expect(sceneBox('board-child')).toMatchObject({ x: 60, y: 110 });
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    const row = saved.children.find((child) => child.id === 'row');
+    expect(childIds(row)).toEqual(['one', 'board-child', 'two', 'three']);
+    // Auto layout arranges the child; its free declaration stays.
+    expect(row?.children?.[1]).toMatchObject({
+      id: 'board-child',
+      x: 5,
+      y: 6,
+    });
+  });
+
+  it('drops a root layer into a vertical auto layout by pointer', async () => {
+    const filePath = await startWithDocument(
+      'auto-canvas-vertical.json',
+      autoDragDocument,
+    );
+
+    // Between top and bottom inside the column.
+    expect(await dragTo('free', { x: 20, y: 335 }, { x: 20, y: 335 })).toBe(
+      true,
+    );
+    expect(
+      findSceneNode(canvas.engine?.scene ?? null, 'column').children.map(
+        (node) => node.id,
+      ),
+    ).toEqual(['top', 'free', 'bottom']);
+    expect(sceneBox('free')).toMatchObject({ x: 10, y: 340 });
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    const column = saved.children.find((child) => child.id === 'column');
+    expect(childIds(column)).toEqual(['top', 'free', 'bottom']);
   });
 });
 

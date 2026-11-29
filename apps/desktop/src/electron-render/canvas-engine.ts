@@ -4,10 +4,12 @@ import type { CanvasScene, CanvasSelection } from './canvas-scene';
 /** One completed drag the editor may commit. */
 export interface CanvasDrop {
   elementId: string;
-  /** Free-layout container under the pointer, or null for the document root. */
+  /** Container under the pointer, or null for the document root. */
   parentId: string | null;
   /** Landing top-left of the element in absolute scene coordinates. */
   position: ElementPosition;
+  /** Pointer landing in absolute scene coordinates, used by auto layout. */
+  pointer: ElementPosition;
 }
 
 export interface CanvasEngineOptions {

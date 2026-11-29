@@ -117,6 +117,26 @@ const designDocument = documentFrom({
   ],
 });
 
+const autoDocument = documentFrom({
+  version: 2,
+  children: [
+    {
+      id: 'row',
+      type: 'frame',
+      layout: 'horizontal',
+      width: 300,
+      height: 60,
+      padding: [10, 10, 10, 10],
+      gap: 10,
+      children: [
+        { id: 'one', type: 'rectangle', width: 40, height: 20 },
+        { id: 'two', type: 'rectangle', width: 40, height: 20 },
+      ],
+    },
+    { id: 'free', type: 'rectangle', x: 400, y: 200, width: 20, height: 20 },
+  ],
+});
+
 const stagePadding = 48;
 
 function pagePoint(x: number, y: number) {
@@ -140,11 +160,39 @@ async function engineWith(options: Partial<CanvasEngineOptions>) {
   return { engine, leafer, content, board, rect, card, path };
 }
 
+async function autoEngineWith(options: Partial<CanvasEngineOptions>) {
+  const { createLeaferEngine } =
+    await import('../src/electron-render/leafer-canvas');
+  const engine = await createLeaferEngine(document.createElement('div'), {
+    onSelect: () => {},
+    ...options,
+  });
+  engine.setScene(buildCanvasScene(autoDocument), null);
+  const leafer = fakeLeafer.instances.current;
+  const content = leafer?.children[0];
+  const row = content?.children[0];
+  const one = row?.children[0];
+  const two = row?.children[1];
+  const free = content?.children[1];
+  const path = { list: [one, row, content, leafer] };
+  return { engine, leafer, content, row, one, two, free, path };
+}
+
 function dropOutline(
   leafer: InstanceType<typeof fakeLeafer.FakeLeafer> | null,
 ) {
   return leafer?.children.find(
     (child) => child.stroke === '#4592FF' && !child.destroyed,
+  );
+}
+
+function insertionLine(
+  leafer: InstanceType<typeof fakeLeafer.FakeLeafer> | null,
+) {
+  return leafer?.children.find(
+    (child) =>
+      (child.data as { dropInsertion?: unknown } | undefined)?.dropInsertion ===
+        true && !child.destroyed,
   );
 }
 
@@ -185,6 +233,7 @@ describe('Leafer drag handling', () => {
         elementId: 'rect',
         parentId: 'board',
         position: { x: 15, y: 6 },
+        pointer: { x: 20, y: 20 },
       },
     ]);
     expect(dropOutline(leafer)).toBeUndefined();
@@ -226,6 +275,7 @@ describe('Leafer drag handling', () => {
         elementId: 'rect',
         parentId: 'card',
         position: { x: 110, y: 110 },
+        pointer: { x: 130, y: 130 },
       },
     ]);
   });
@@ -255,6 +305,7 @@ describe('Leafer drag handling', () => {
         elementId: 'board',
         parentId: null,
         position: { x: 20, y: 0 },
+        pointer: { x: 30, y: 30 },
       },
     ]);
   });
@@ -372,6 +423,7 @@ describe('Leafer drag handling', () => {
       elementId: 'rect',
       parentId: 'board',
       position: { x: 40, y: 50 },
+      pointer: { x: 20, y: 20 },
     });
   });
 
@@ -383,5 +435,127 @@ describe('Leafer drag handling', () => {
     leafer?.emit(fakeLeafer.DragEvent.END, { path: { list: [content] } });
 
     expect(drops).not.toHaveBeenCalled();
+  });
+
+  it('starts a drag from an auto-layout child and previews its insertion', async () => {
+    const drops: CanvasDrop[] = [];
+    const { leafer, one, path } = await autoEngineWith({
+      onDropElement: (drop: CanvasDrop) => {
+        drops.push(drop);
+        return true;
+      },
+    });
+
+    leafer?.emit(fakeLeafer.DragEvent.START, { path });
+    // The child previews under the pointer while the pointer moves between
+    // the two auto-layout children.
+    if (one !== undefined) {
+      one.x = 10;
+    }
+    leafer?.emit(fakeLeafer.DragEvent.DRAG, {
+      path,
+      getPagePoint: pagePoint(75, 20),
+    });
+
+    // One spans 10-50 and two 60-100, so the boundary is at x=55, inset from
+    // the row's vertical edges.
+    expect(insertionLine(leafer)).toMatchObject({
+      x: stagePadding + 55,
+      y: stagePadding + 6,
+      width: 2,
+      height: 48,
+      fill: '#4592FF',
+    });
+    expect(dropOutline(leafer)).toMatchObject({
+      x: stagePadding,
+      y: stagePadding,
+      width: 300,
+      height: 60,
+    });
+
+    // Moving before the first child moves the insertion line with the pointer.
+    leafer?.emit(fakeLeafer.DragEvent.DRAG, {
+      path,
+      getPagePoint: pagePoint(5, 20),
+    });
+    expect(insertionLine(leafer)).toMatchObject({ x: stagePadding + 10 });
+    // Moving the preview is not a commit: only the release reports a drop.
+    expect(drops).toEqual([]);
+
+    leafer?.emit(fakeLeafer.DragEvent.END, {
+      path,
+      getPagePoint: pagePoint(75, 20),
+    });
+
+    expect(drops).toEqual([
+      {
+        elementId: 'one',
+        parentId: 'row',
+        position: { x: 10, y: 10 },
+        pointer: { x: 75, y: 20 },
+      },
+    ]);
+    expect(insertionLine(leafer)).toBeUndefined();
+  });
+
+  it('drags an auto-layout child out to the canvas root', async () => {
+    const drops: CanvasDrop[] = [];
+    const { leafer, one, path } = await autoEngineWith({
+      onDropElement: (drop: CanvasDrop) => {
+        drops.push(drop);
+        return true;
+      },
+    });
+
+    leafer?.emit(fakeLeafer.DragEvent.START, { path });
+    if (one !== undefined) {
+      one.x = 450;
+      one.y = 250;
+    }
+    leafer?.emit(fakeLeafer.DragEvent.END, {
+      path,
+      getPagePoint: pagePoint(500, 300),
+    });
+
+    expect(drops).toEqual([
+      {
+        elementId: 'one',
+        parentId: null,
+        position: { x: 450, y: 250 },
+        pointer: { x: 500, y: 300 },
+      },
+    ]);
+  });
+
+  it('chooses the insertion from page coordinates, not the preview offset', async () => {
+    const drops: CanvasDrop[] = [];
+    const { leafer, one, path } = await autoEngineWith({
+      onDropElement: (drop: CanvasDrop) => {
+        drops.push(drop);
+        return true;
+      },
+    });
+
+    leafer?.emit(fakeLeafer.DragEvent.START, { path });
+    // The preview is far to the right of the pointer, but the insertion is
+    // still driven by the pointer's page point.
+    if (one !== undefined) {
+      one.x = 260;
+    }
+    leafer?.emit(fakeLeafer.DragEvent.DRAG, {
+      path,
+      getPagePoint: pagePoint(5, 20),
+    });
+    expect(insertionLine(leafer)).toMatchObject({ x: stagePadding + 10 });
+
+    leafer?.emit(fakeLeafer.DragEvent.END, {
+      path,
+      getPagePoint: pagePoint(5, 20),
+    });
+    expect(drops[0]).toMatchObject({
+      elementId: 'one',
+      parentId: 'row',
+      pointer: { x: 5, y: 20 },
+    });
   });
 });

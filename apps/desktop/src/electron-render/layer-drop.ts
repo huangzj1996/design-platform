@@ -1,5 +1,5 @@
 import type { DesignDocument, DesignElement } from '@design-ai/design-schema';
-import { containsElement, isFreeLayoutContainer } from '@design-ai/editor-core';
+import { containsElement, isContainerElement } from '@design-ai/editor-core';
 
 /** Where a pointer sits inside one layer row. */
 export type LayerDropZone = 'before' | 'after' | 'inside';
@@ -49,23 +49,15 @@ function locateLayers(document: DesignDocument): Map<string, LayerLocation> {
 }
 
 /**
- * Whether a layer can be dragged in the panel. Only elements the free layout
- * positions by declaration (root and free-layout children) have a canvas
- * position to preserve; auto-layout children belong to the follow-up scope.
+ * Whether a layer can be dragged in the panel. Every existing element can
+ * start a drag, including auto-layout children; their containers arrange them
+ * after the drop.
  */
 function isDraggableIn(
   layers: ReadonlyMap<string, LayerLocation>,
   elementId: string,
 ): boolean {
-  const dragged = layers.get(elementId);
-  if (dragged === undefined) {
-    return false;
-  }
-  if (dragged.parentId === null) {
-    return true;
-  }
-  const parent = layers.get(dragged.parentId);
-  return parent !== undefined && isFreeLayoutContainer(parent.element);
+  return layers.has(elementId);
 }
 
 export function isDraggableLayer(
@@ -78,8 +70,8 @@ export function isDraggableLayer(
 /**
  * Resolves a panel drop onto one row into its target parent and sibling
  * position. A container row's middle accepts the element as its front-most
- * child; a row's top or bottom edge inserts among that row's siblings. Leaves,
- * auto-layout parents and the dragged element's own subtree are invalid.
+ * child; a row's top or bottom edge inserts among that row's siblings. Leaves
+ * and the dragged element's own subtree are invalid.
  */
 export function resolveLayerDrop(
   document: DesignDocument,
@@ -101,7 +93,7 @@ export function resolveLayerDrop(
     return null;
   }
   if (zone === 'inside') {
-    if (!isFreeLayoutContainer(row.element)) {
+    if (!isContainerElement(row.element)) {
       return null;
     }
     return {
@@ -112,7 +104,7 @@ export function resolveLayerDrop(
   }
   if (row.parentId !== null) {
     const parent = layers.get(row.parentId);
-    if (parent === undefined || !isFreeLayoutContainer(parent.element)) {
+    if (parent === undefined || !isContainerElement(parent.element)) {
       return null;
     }
   }

@@ -14,9 +14,13 @@ import {
   expect,
   it,
 } from 'vitest';
+import { validateDesignDocument } from '@design-ai/design-schema';
 import { App } from '../src/electron-render/App';
 import { findSceneNodeBox } from '../src/electron-render/canvas-scene';
-import type { LayerDropZone } from '../src/electron-render/layer-drop';
+import {
+  resolveLayerDrop,
+  type LayerDropZone,
+} from '../src/electron-render/layer-drop';
 import { readDesignFile } from '../src/electron-main/read-design-file';
 import { DesignFileSaver } from '../src/electron-main/save-design-file';
 import type {
@@ -358,7 +362,97 @@ async function pointerUp(): Promise<void> {
   await settle(3);
 }
 
+async function canvasDragTo(
+  id: string,
+  pointer: { x: number; y: number },
+  landing: { x: number; y: number },
+): Promise<boolean> {
+  let accepted = false;
+  await act(async () => {
+    accepted = canvas.engine?.dragTo(id, pointer, landing) ?? false;
+  });
+  await settle(3);
+  return accepted;
+}
+
 type PanelTarget = { rowId: string; zone: LayerDropZone } | { root: true };
+
+const autoLayerDocument = {
+  version: 2,
+  variables: {
+    'chip-x': { type: 'number', value: 12 },
+    'chip-y': { type: 'number', value: 18 },
+  },
+  children: [
+    {
+      id: 'free',
+      type: 'rectangle',
+      x: 10,
+      y: 20,
+      width: 40,
+      height: 30,
+      fill: [{ type: 'color', color: '#dbeafe' }],
+    },
+    {
+      id: 'row',
+      type: 'frame',
+      layout: 'horizontal',
+      x: 0,
+      y: 100,
+      width: 300,
+      height: 80,
+      padding: [10, 10, 10, 10],
+      gap: 10,
+      children: [
+        { id: 'one', type: 'rectangle', width: 40, height: 20 },
+        {
+          id: 'two',
+          type: 'rectangle',
+          x: '$chip-x',
+          y: '$chip-y',
+          width: 40,
+          height: 20,
+        },
+        { id: 'three', type: 'rectangle', width: 40, height: 20 },
+      ],
+    },
+    {
+      id: 'column',
+      type: 'frame',
+      layout: 'vertical',
+      x: 0,
+      y: 300,
+      width: 100,
+      height: 200,
+      padding: [10, 10, 10, 10],
+      gap: 10,
+      children: [
+        { id: 'top', type: 'rectangle', width: 20, height: 20 },
+        { id: 'bottom', type: 'rectangle', width: 20, height: 20 },
+      ],
+    },
+    {
+      id: 'board',
+      type: 'frame',
+      layout: 'none',
+      x: 400,
+      y: 0,
+      width: 200,
+      height: 200,
+      padding: [8, 8, 8, 8],
+      children: [
+        {
+          id: 'board-child',
+          type: 'rectangle',
+          x: 5,
+          y: 6,
+          width: 20,
+          height: 20,
+        },
+      ],
+    },
+  ],
+};
 
 async function panelDrag(sourceId: string, target: PanelTarget): Promise<void> {
   await pointerDown(sourceId);
@@ -747,5 +841,242 @@ describe('layer panel drag and drop', () => {
     await settle();
     expect(layerIds().slice(0, 3)).toEqual(['beta', 'alpha', 'board']);
     expect(buttonByText('撤销').disabled).toBe(false);
+  });
+});
+
+describe('layer panel drag and drop in auto layout', () => {
+  it('reorders an auto-layout child before and after a sibling', async () => {
+    const filePath = await startWithDocument(
+      'auto-order.json',
+      autoLayerDocument,
+    );
+
+    await panelDrag('one', { rowId: 'two', zone: 'after' });
+    expect(layerIds().slice(1, 6)).toEqual([
+      'row',
+      'two',
+      'one',
+      'three',
+      'column',
+    ]);
+    expect(sceneRootIds()).toEqual(['free', 'row', 'column', 'board']);
+    // Column order is the layout order: two now starts the row.
+    expect(sceneBox('two')).toMatchObject({ x: 10, y: 110 });
+    expect(sceneBox('one')).toMatchObject({ x: 60, y: 110 });
+    expect(sceneBox('three')).toMatchObject({ x: 110, y: 110 });
+
+    // The inspector reports the arranged position for the same element id.
+    await selectLayer('one');
+    expect(propertyInput('X').value).toBe('60');
+    expect(propertyInput('X').disabled).toBe(true);
+
+    await clickButton('撤销');
+    expect(sceneBox('one')).toMatchObject({ x: 10, y: 110 });
+    await clickButton('重做');
+    expect(sceneBox('two')).toMatchObject({ x: 10, y: 110 });
+
+    await panelDrag('one', { rowId: 'two', zone: 'before' });
+    expect(sceneBox('one')).toMatchObject({ x: 10, y: 110 });
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    const row = saved.children.find((child) => child.id === 'row');
+    expect(childIds(row)).toEqual(['one', 'two', 'three']);
+  });
+
+  it('moves a root layer into an auto-layout container as its last child', async () => {
+    const filePath = await startWithDocument(
+      'auto-inside.json',
+      autoLayerDocument,
+    );
+
+    await panelDrag('free', { rowId: 'row', zone: 'inside' });
+
+    expect(layerIds().slice(0, 6)).toEqual([
+      'row',
+      'one',
+      'two',
+      'three',
+      'free',
+      'column',
+    ]);
+    // The row arranges the fourth child after the others.
+    expect(sceneBox('free')).toMatchObject({ x: 160, y: 110 });
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    const row = saved.children.find((child) => child.id === 'row');
+    expect(childIds(row)).toEqual(['one', 'two', 'three', 'free']);
+    // Auto layout writes no coordinates; the original declarations stay.
+    expect(row?.children?.[3]).toMatchObject({
+      id: 'free',
+      x: 10,
+      y: 20,
+    });
+  });
+
+  it('moves an auto-layout child out to the root at its canvas position', async () => {
+    const filePath = await startWithDocument(
+      'auto-out.json',
+      autoLayerDocument,
+    );
+
+    await panelDrag('two', { root: true });
+
+    expect(layerIds().at(-1)).toBe('two');
+    expect(sceneBox('two')).toMatchObject({ x: 60, y: 110 });
+    await selectLayer('two');
+    expect(propertyInput('X').value).toBe('60');
+    expect(propertyInput('Y').value).toBe('110');
+
+    await clickButton('撤销');
+    expect(layerIds().indexOf('two')).toBeLessThan(layerIds().indexOf('three'));
+    expect(layerIds().at(-1)).toBe('board-child');
+    await clickButton('重做');
+    await selectLayer('two');
+    expect(propertyInput('X').value).toBe('60');
+
+    // Leave the document at the undone state: saving must restore the
+    // variable-bound declaration, not the written landing.
+    await clickButton('撤销');
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(saved.children.map((child) => child.id)).toEqual([
+      'free',
+      'row',
+      'column',
+      'board',
+    ]);
+    const row = saved.children.find((child) => child.id === 'row');
+    expect(childIds(row)).toEqual(['one', 'two', 'three']);
+    expect(row?.children?.[1]).toMatchObject({
+      id: 'two',
+      x: '$chip-x',
+      y: '$chip-y',
+    });
+    expect(saved.variables).toEqual(autoLayerDocument.variables);
+  });
+
+  it('moves an auto-layout child into a free container at its canvas position', async () => {
+    await startWithDocument('auto-to-free.json', autoLayerDocument);
+
+    await panelDrag('three', { rowId: 'board', zone: 'inside' });
+
+    expect(layerIds().slice(1, 4)).toEqual(['row', 'one', 'two']);
+    expect(sceneBox('three')).toMatchObject({ x: 110, y: 110 });
+    await selectLayer('three');
+    // Board content starts at (408, 8), so the declaration is (110 - 408,
+    // 110 - 8).
+    expect(propertyInput('X').value).toBe('-298');
+    expect(propertyInput('Y').value).toBe('102');
+  });
+
+  it('moves an auto-layout child into another auto-layout container', async () => {
+    await startWithDocument('auto-between.json', autoLayerDocument);
+
+    await panelDrag('one', { rowId: 'column', zone: 'inside' });
+
+    expect(layerIds().slice(1, 4)).toEqual(['row', 'two', 'three']);
+    expect(layerIds().slice(4, 9)).toEqual([
+      'column',
+      'top',
+      'bottom',
+      'one',
+      'board',
+    ]);
+    // The column stacks the moved child below its existing children.
+    expect(sceneBox('one')).toMatchObject({ x: 10, y: 370 });
+    await clickButton('撤销');
+    expect(sceneBox('one')).toMatchObject({ x: 10, y: 110 });
+  });
+
+  it('moves a container into an auto-layout container with its subtree intact', async () => {
+    await startWithDocument('auto-container.json', autoLayerDocument);
+
+    await panelDrag('row', { rowId: 'column', zone: 'inside' });
+
+    expect(layerIds()).toEqual([
+      'free',
+      'column',
+      'top',
+      'bottom',
+      'row',
+      'one',
+      'two',
+      'three',
+      'board',
+      'board-child',
+    ]);
+    // The column stacks the row after its existing children.
+    expect(sceneBox('row')).toMatchObject({ x: 10, y: 370 });
+    expect(sceneBox('one')).toMatchObject({ x: 20, y: 380 });
+    expect(sceneBox('two')).toMatchObject({ x: 70, y: 380 });
+    expect(sceneBox('three')).toMatchObject({ x: 120, y: 380 });
+
+    await clickButton('撤销');
+    expect(layerIds().slice(0, 3)).toEqual(['free', 'row', 'one']);
+    expect(sceneBox('row')).toMatchObject({ x: 0, y: 100 });
+  });
+
+  it('alternates panel and canvas entries with one undo step per drag', async () => {
+    const filePath = await startWithDocument(
+      'auto-alternate.json',
+      autoLayerDocument,
+    );
+
+    // Panel: out of the row to the root, keeping the pre-drag canvas position.
+    await panelDrag('two', { root: true });
+    expect(sceneBox('two')).toMatchObject({ x: 60, y: 110 });
+
+    // Canvas: from the root into the column by pointer.
+    expect(
+      await canvasDragTo('two', { x: 20, y: 335 }, { x: 20, y: 335 }),
+    ).toBe(true);
+    expect(sceneBox('two')).toMatchObject({ x: 10, y: 340 });
+
+    await clickButton('撤销');
+    expect(sceneBox('two')).toMatchObject({ x: 60, y: 110 });
+    await clickButton('撤销');
+    expect(layerIds().slice(0, 5)).toEqual([
+      'free',
+      'row',
+      'one',
+      'two',
+      'three',
+    ]);
+    expect(sceneBox('two')).toMatchObject({ x: 60, y: 110 });
+    await clickButton('重做');
+    await clickButton('重做');
+    expect(sceneBox('two')).toMatchObject({ x: 10, y: 340 });
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    const column = saved.children.find((child) => child.id === 'column');
+    expect(childIds(column)).toEqual(['top', 'two', 'bottom']);
+    const row = saved.children.find((child) => child.id === 'row');
+    expect(childIds(row)).toEqual(['one', 'three']);
+  });
+
+  it('rejects leaf targets and Escape cancels an auto-layout preview', async () => {
+    const validated = validateDesignDocument(autoLayerDocument);
+    if (!validated.ok) {
+      throw new Error(JSON.stringify(validated.errors));
+    }
+    // A leaf row cannot receive children as an inside target.
+    expect(
+      resolveLayerDrop(validated.document, 'one', 'two', 'inside'),
+    ).toBeNull();
+
+    await startWithDocument('auto-invalid.json', autoLayerDocument);
+
+    // Escape restores the preview without a history step.
+    await pointerDown('one');
+    await pointerMoveRow('row', 'inside');
+    expect(layerRow('row').className).toContain('ring-2');
+    await pressEscape();
+    expect(layerRow('row').className).not.toContain('ring-2');
+    await pointerUp();
+    expect(layerIds().slice(1, 3)).toEqual(['row', 'one']);
+    expect(buttonByText('撤销').disabled).toBe(true);
   });
 });

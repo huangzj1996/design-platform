@@ -54,8 +54,9 @@ export type EditorCommand =
   | {
       /**
        * Places one element under a new parent and sibling order as one atomic
-       * edit. Layer panel drops preserve the canvas position; an unchanged
-       * placement is a no-op.
+       * edit. Free-layout drops preserve the canvas position, auto-layout
+       * targets arrange the element themselves, and an unchanged placement is
+       * a no-op.
        */
       type: 'place-element';
       elementId: string;

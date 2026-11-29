@@ -10,7 +10,8 @@ import {
   createDefaultElement,
   createElementId,
   moveElementTo,
-  resolveDropTarget,
+  placeElement,
+  resolveCanvasPlacement,
   updateElement,
   type ElementAlignment,
   type ElementPatch,
@@ -630,34 +631,42 @@ export function App({
   };
 
   /**
-   * Resolves one drag landing into its target container's declaration and
-   * commits it as one atomic move. Returns false when the target or landing
-   * cannot be applied, so the canvas restores its pre-drag preview.
+   * Resolves one drag landing into its target container and commits it as one
+   * atomic edit. Free layout keeps the landing declaration; auto layout uses
+   * the pointer to choose the insertion order. Returns false when the target
+   * cannot be applied or changes nothing, so the canvas restores its preview.
    */
   const handleDropElement = (drop: CanvasDrop): boolean => {
     const document = documentOf(editorStateRef.current);
     if (document === null) {
       return false;
     }
-    const target = resolveDropTarget(
+    const placement = resolveCanvasPlacement(
       document,
       drop.elementId,
       drop.parentId,
       drop.position,
+      drop.pointer,
     );
-    if (target === null) {
+    if (placement === null) {
       return false;
     }
     // A landing that changes nothing is not a commit, so the canvas restores
     // its preview instead of leaving the element at an unrecorded position.
-    if (
-      moveElementTo(
-        document,
-        drop.elementId,
-        target.parentId,
-        target.position,
-      ) === document
-    ) {
+    const changes =
+      placement.kind === 'free'
+        ? moveElementTo(
+            document,
+            drop.elementId,
+            placement.parentId,
+            placement.position,
+          ) !== document
+        : placeElement(document, drop.elementId, {
+            parentId: placement.parentId,
+            beforeId: placement.beforeId,
+            preserveCanvasPosition: false,
+          }) !== document;
+    if (!changes) {
       return false;
     }
     // The canvas needs the answer synchronously, but the commit must resolve
@@ -667,21 +676,30 @@ export function App({
       if (latestDocument === null) {
         return latest;
       }
-      const latestTarget = resolveDropTarget(
+      const latestPlacement = resolveCanvasPlacement(
         latestDocument,
         drop.elementId,
         drop.parentId,
         drop.position,
+        drop.pointer,
       );
-      if (latestTarget === null) {
+      if (latestPlacement === null) {
         return latest;
       }
-      return moveElementToInState(
-        latest,
-        drop.elementId,
-        latestTarget.parentId,
-        latestTarget.position,
-      );
+      if (latestPlacement.kind === 'free') {
+        return moveElementToInState(
+          latest,
+          drop.elementId,
+          latestPlacement.parentId,
+          latestPlacement.position,
+        );
+      }
+      return placeElementInState(latest, {
+        elementId: drop.elementId,
+        parentId: latestPlacement.parentId,
+        beforeId: latestPlacement.beforeId,
+        preserveCanvasPosition: false,
+      });
     });
     return true;
   };
