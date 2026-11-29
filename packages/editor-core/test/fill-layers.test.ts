@@ -327,7 +327,7 @@ describe('gradient geometry edits', () => {
           { x: 0.2, y: 0.3 },
           { x: 1, y: 1 },
         ],
-      ] as unknown as unknown[],
+      ],
     });
     const recolored = setMeshPoint(moved, 0, 0, 1, { color: '#ff0000' });
     expect(recolored[0]).toMatchObject({

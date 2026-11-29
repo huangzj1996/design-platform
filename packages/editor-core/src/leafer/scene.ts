@@ -258,8 +258,10 @@ function fillPaint(
       if (color === undefined) {
         continue;
       }
-      const opacity = resolvedNumber(layer.opacity, variables) ?? 1;
-      paints.push(opacity < 1 ? { type: 'solid', color, opacity } : color);
+      const { opacity } = paintOpacity(layer, variables);
+      paints.push(
+        opacity === undefined ? color : { type: 'solid', color, opacity },
+      );
       continue;
     }
     if (layer.type === 'gradient') {

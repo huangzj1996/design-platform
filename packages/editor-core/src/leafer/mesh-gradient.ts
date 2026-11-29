@@ -2,7 +2,11 @@ import {
   resolveVariableValue,
   type DesignVariables,
 } from '@design-ai/design-schema';
-import type { MeshGradientFillLayer } from '../fill-layers';
+import {
+  normalizeHexColor,
+  type MeshGradientFillLayer,
+  type MeshGradientPoint,
+} from '../fill-layers';
 
 /**
  * Mesh gradients have no native Leafer paint, so the scene adapts them to an
@@ -11,7 +15,6 @@ import type { MeshGradientFillLayer } from '../fill-layers';
  */
 const SUBDIVISIONS_PER_CELL = 16;
 const SVG_SIZE = 100;
-const HEX_COLOR = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})([\da-f]{2})?$/i;
 
 interface Rgba {
   r: number;
@@ -42,20 +45,23 @@ function resolvedColor(
   if (typeof resolved !== 'string') {
     return undefined;
   }
-  const match = HEX_COLOR.exec(resolved);
-  if (match === null) {
+  const normalized = normalizeHexColor(resolved);
+  if (normalized === undefined) {
     return undefined;
   }
   return {
-    r: Number.parseInt(match[1] ?? '0', 16),
-    g: Number.parseInt(match[2] ?? '0', 16),
-    b: Number.parseInt(match[3] ?? '0', 16),
-    a: match[4] === undefined ? 255 : Number.parseInt(match[4], 16),
+    r: Number.parseInt(normalized.slice(1, 3), 16),
+    g: Number.parseInt(normalized.slice(3, 5), 16),
+    b: Number.parseInt(normalized.slice(5, 7), 16),
+    a:
+      normalized.length === 9
+        ? Number.parseInt(normalized.slice(7, 9), 16)
+        : 255,
   };
 }
 
 function resolveMeshPoint(
-  point: MeshGradientFillLayer['points'][number][number],
+  point: MeshGradientPoint,
   variables: Readonly<DesignVariables>,
 ): ResolvedMeshPoint | undefined {
   const x = resolvedNumber(point.x, variables);
@@ -71,6 +77,16 @@ function interpolate(start: number, end: number, t: number): number {
   return start + (end - start) * t;
 }
 
+function interpolateRgba(start: Rgba, end: Rgba, t: number): Rgba {
+  return {
+    r: interpolate(start.r, end.r, t),
+    g: interpolate(start.g, end.g, t),
+    b: interpolate(start.b, end.b, t),
+    a: interpolate(start.a, end.a, t),
+  };
+}
+
+/** Bilinearly interpolates the four cell corners at `u` across and `v` down. */
 function interpolateColor(
   topLeft: Rgba,
   topRight: Rgba,
@@ -79,19 +95,16 @@ function interpolateColor(
   u: number,
   v: number,
 ): Rgba {
-  const channel = (pick: (color: Rgba) => number): number =>
-    Math.round(
-      interpolate(
-        interpolate(pick(topLeft), pick(topRight), u),
-        interpolate(pick(bottomLeft), pick(bottomRight), u),
-        v,
-      ),
-    );
+  const color = interpolateRgba(
+    interpolateRgba(topLeft, topRight, u),
+    interpolateRgba(bottomLeft, bottomRight, u),
+    v,
+  );
   return {
-    r: channel((color) => color.r),
-    g: channel((color) => color.g),
-    b: channel((color) => color.b),
-    a: channel((color) => color.a),
+    r: Math.round(color.r),
+    g: Math.round(color.g),
+    b: Math.round(color.b),
+    a: Math.round(color.a),
   };
 }
 
@@ -161,24 +174,14 @@ function meshSvg(points: readonly ResolvedMeshPoint[][]): string {
   for (let row = 0; row < points.length - 1; row += 1) {
     const topRow = points[row];
     const bottomRow = points[row + 1];
-    if (topRow === undefined || bottomRow === undefined) {
-      continue;
-    }
     for (let column = 0; column < topRow.length - 1; column += 1) {
-      const topLeft = topRow[column];
-      const topRight = topRow[column + 1];
-      const bottomLeft = bottomRow[column];
-      const bottomRight = bottomRow[column + 1];
-      if (
-        topLeft === undefined ||
-        topRight === undefined ||
-        bottomLeft === undefined ||
-        bottomRight === undefined
-      ) {
-        continue;
-      }
       polygons.push(
-        ...cellPolygons(topLeft, topRight, bottomLeft, bottomRight),
+        ...cellPolygons(
+          topRow[column],
+          topRow[column + 1],
+          bottomRow[column],
+          bottomRow[column + 1],
+        ),
       );
     }
   }
@@ -198,8 +201,15 @@ export function meshGradientImageUrl(
   layer: MeshGradientFillLayer,
   variables: Readonly<DesignVariables>,
 ): string | undefined {
+  const width = layer.points[0]?.length ?? 0;
+  if (layer.points.length < 2 || width < 2) {
+    return undefined;
+  }
   const points: ResolvedMeshPoint[][] = [];
   for (const row of layer.points) {
+    if (row.length !== width) {
+      return undefined;
+    }
     const resolvedRow: ResolvedMeshPoint[] = [];
     for (const point of row) {
       const resolved = resolveMeshPoint(point, variables);
@@ -208,16 +218,7 @@ export function meshGradientImageUrl(
       }
       resolvedRow.push(resolved);
     }
-    if (resolvedRow.length < 2) {
-      return undefined;
-    }
-    if (points.length > 0 && resolvedRow.length !== points[0]?.length) {
-      return undefined;
-    }
     points.push(resolvedRow);
-  }
-  if (points.length < 2) {
-    return undefined;
   }
   return `data:image/svg+xml,${encodeURIComponent(meshSvg(points))}`;
 }

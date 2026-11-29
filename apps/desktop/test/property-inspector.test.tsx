@@ -1636,6 +1636,12 @@ function gradientPaint(id: string, index = 1): Record<string, unknown> {
   return fill[index] as Record<string, unknown>;
 }
 
+/** Decoded SVG markup of the mesh gradient image painted for an element. */
+function meshSvgMarkup(id: string): string {
+  const { url } = sceneFill(id) as { url: string };
+  return decodeURIComponent(url.slice('data:image/svg+xml,'.length));
+}
+
 describe('gradient fills', () => {
   it('edits linear geometry and stops and keeps them across reopening', async () => {
     const filePath = await startWithDocument(
@@ -1981,25 +1987,18 @@ describe('gradient fills', () => {
     expect(propertyInput('第 1 层网格点 2-2 HEX').value).toBe('#ffffff');
     expect(sceneFill('shape')).toMatchObject({ type: 'image' });
 
-    const before = (sceneFill('shape') as { url: string }).url;
+    const before = meshSvgMarkup('shape');
     await setInput('第 1 层网格点 1-1 X', '50');
     await pressKey('第 1 层网格点 1-1 X', 'Enter');
     await setInput('第 1 层网格点 2-2 HEX', '#000000');
     await pressKey('第 1 层网格点 2-2 HEX', 'Enter');
 
-    const after = (sceneFill('shape') as { url: string }).url;
+    const after = meshSvgMarkup('shape');
     expect(after).not.toBe(before);
-    const svg = decodeURIComponent(after.slice('data:image/svg+xml,'.length));
-    expect(svg).toContain('points="50.00,0.00');
+    expect(after).toContain('points="50.00,0.00');
 
     await clickButton('撤销');
-    expect(
-      decodeURIComponent(
-        (sceneFill('shape') as { url: string }).url.slice(
-          'data:image/svg+xml,'.length,
-        ),
-      ),
-    ).toContain('points="50.00,0.00');
+    expect(meshSvgMarkup('shape')).toContain('points="50.00,0.00');
     await clickButton('重做');
 
     await requestClose();

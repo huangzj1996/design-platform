@@ -36,9 +36,13 @@ export type MeshGradientFillLayer = Extract<
   { gradientType: 'mesh' }
 >;
 
-/** One normalized point or color stop of a gradient. */
+/** One normalized x/y point of a gradient. */
 export type GradientPoint = LinearGradientFillLayer['start'];
+
+/** One color stop with a normalized offset. */
 export type GradientStop = LinearGradientFillLayer['stops'][number];
+
+/** One normalized vertex of a mesh gradient. */
 export type MeshGradientPoint = MeshGradientFillLayer['points'][number][number];
 
 /** Color used by a newly added solid fill layer. */
@@ -222,8 +226,8 @@ function withOpacity(
 }
 
 /**
- * Creates a gradient layer with valid default geometry. Gradient subtype
- * switches keep the existing stops and layer opacity.
+ * Creates a gradient layer with valid default geometry. Callers may pass
+ * existing stops and opacity so a subtype switch keeps them.
  */
 export function createGradientFillLayer(
   gradientType: GradientType,
@@ -397,7 +401,7 @@ export function setGradientPoint(
   });
 }
 
-/** Replaces a radial gradient's non-negative radius. */
+/** Replaces a radial gradient's radius. */
 export function setGradientRadius(
   layers: readonly FillLayer[],
   index: number,

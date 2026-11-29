@@ -499,7 +499,7 @@ function GradientFillFields({
     </div>
   );
 
-  const geometry = () => {
+  const renderGeometry = () => {
     switch (layer.gradientType) {
       case 'linear':
         return (
@@ -630,26 +630,25 @@ function GradientFillFields({
     }
   };
 
-  const stops =
+  const stopFields =
     layer.gradientType === 'mesh'
       ? null
       : layer.stops.map((stop, stopIndex) => {
           const color = resolvedFillColor(stop.color, variables);
           const offset = resolvedNumber(stop.offset, variables) ?? 0;
-          const lower =
-            stopIndex === 0
-              ? 0
-              : (resolvedNumber(
-                  layer.stops[stopIndex - 1]?.offset,
-                  variables,
-                ) ?? 0);
+          // Bound the offset by its neighbours so typing cannot reorder the
+          // stored stops.
+          const previousOffset = resolvedNumber(
+            layer.stops[stopIndex - 1]?.offset,
+            variables,
+          );
+          const nextOffset = resolvedNumber(
+            layer.stops[stopIndex + 1]?.offset,
+            variables,
+          );
+          const lower = stopIndex === 0 ? 0 : (previousOffset ?? 0);
           const upper =
-            stopIndex === layer.stops.length - 1
-              ? 1
-              : (resolvedNumber(
-                  layer.stops[stopIndex + 1]?.offset,
-                  variables,
-                ) ?? 1);
+            stopIndex === layer.stops.length - 1 ? 1 : (nextOffset ?? 1);
           return (
             <div key={stopIndex} className="flex flex-col gap-1">
               <div className={ROW_CONTROLS_CLASS}>
@@ -697,8 +696,8 @@ function GradientFillFields({
 
   return (
     <>
-      {geometry()}
-      {stops}
+      {renderGeometry()}
+      {stopFields}
     </>
   );
 }
@@ -817,6 +816,25 @@ export function FillPropertyControl({
         const number = displayIndex + 1;
         const color = resolvedColor(layer, variables);
         const layerOpacity = resolvedLayerOpacity(layer, variables);
+        const opacityField = (
+          <FillPercentField
+            label={`第 ${number} 层不透明度`}
+            testId={`fill-opacity-${number}`}
+            percent={
+              layerOpacity === undefined ? undefined : layerOpacity * 100
+            }
+            resetKey={element}
+            fallbackPercent={100}
+            onPreview={(percent) =>
+              updateLayerOpacity(
+                storageIndex,
+                percent === undefined ? undefined : percent / 100,
+              )
+            }
+            onCommit={commitFill}
+            onCancel={cancelFill}
+          />
+        );
         const canMoveUp = storageIndex < layers.length - 1;
         const canMoveDown = storageIndex > 0;
         return (
@@ -972,25 +990,7 @@ export function FillPropertyControl({
                     onCommit={commitFill}
                     onCancel={cancelFill}
                   />
-                  <FillPercentField
-                    label={`第 ${number} 层不透明度`}
-                    testId={`fill-opacity-${number}`}
-                    percent={
-                      layerOpacity === undefined
-                        ? undefined
-                        : layerOpacity * 100
-                    }
-                    resetKey={element}
-                    fallbackPercent={100}
-                    onPreview={(percent) =>
-                      updateLayerOpacity(
-                        storageIndex,
-                        percent === undefined ? undefined : percent / 100,
-                      )
-                    }
-                    onCommit={commitFill}
-                    onCancel={cancelFill}
-                  />
+                  {opacityField}
                 </div>
               </>
             ) : null}
@@ -1008,27 +1008,7 @@ export function FillPropertyControl({
                   onCommit={commitFill}
                   onCancel={cancelFill}
                 />
-                <div className={ROW_CONTROLS_CLASS}>
-                  <FillPercentField
-                    label={`第 ${number} 层不透明度`}
-                    testId={`fill-opacity-${number}`}
-                    percent={
-                      layerOpacity === undefined
-                        ? undefined
-                        : layerOpacity * 100
-                    }
-                    resetKey={element}
-                    fallbackPercent={100}
-                    onPreview={(percent) =>
-                      updateLayerOpacity(
-                        storageIndex,
-                        percent === undefined ? undefined : percent / 100,
-                      )
-                    }
-                    onCommit={commitFill}
-                    onCancel={cancelFill}
-                  />
-                </div>
+                <div className={ROW_CONTROLS_CLASS}>{opacityField}</div>
               </>
             ) : null}
           </div>
