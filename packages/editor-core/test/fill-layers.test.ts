@@ -14,7 +14,11 @@ import {
   createGradientFillLayer,
   createImageFillLayer,
   createShaderFillLayer,
+  cloneFillLayers,
   defaultShaderUniformValue,
+  fillLayerStructureKind,
+  fillStructure,
+  sameFillStructure,
   removeShaderUniform,
   renameShaderUniform,
   resolveShaderUniforms,
@@ -39,6 +43,7 @@ import {
   setGradientRotation,
   setGradientStop,
   setMeshPoint,
+  setShaderUniformComponent,
   withHexColorAlpha,
   withHexColorRgb,
   type FillLayer,
@@ -659,5 +664,139 @@ describe('shader fill layers', () => {
     };
     expect(shaderFillKey(left)).toBe(shaderFillKey(right));
     expect(shaderFillKey({ ...left, width: 81 })).not.toBe(shaderFillKey(left));
+  });
+});
+
+describe('fill structure comparison', () => {
+  it('compares stored layer count, type and gradient subtype in order', () => {
+    expect(fillLayerStructureKind({ type: 'color', color: '#112233' })).toBe(
+      'color',
+    );
+    expect(fillLayerStructureKind(createGradientFillLayer('radial'))).toBe(
+      'gradient:radial',
+    );
+    expect(fillLayerStructureKind(createImageFillLayer('photo.png'))).toBe(
+      'image',
+    );
+    expect(fillLayerStructureKind(createShaderFillLayer('glow.frag'))).toBe(
+      'shader',
+    );
+
+    const first = [
+      { type: 'color' as const, color: '#112233' },
+      createGradientFillLayer('linear'),
+      createImageFillLayer('photo.png'),
+    ];
+    const second = [
+      { type: 'color' as const, color: '#445566' },
+      createGradientFillLayer('linear'),
+      createImageFillLayer('other.png'),
+    ];
+    expect(fillStructure(first)).toEqual(['color', 'gradient:linear', 'image']);
+    expect(sameFillStructure([first, second])).toBe(true);
+    expect(
+      sameFillStructure([
+        first,
+        [
+          { type: 'color', color: '#112233' },
+          createGradientFillLayer('radial'),
+          createImageFillLayer('photo.png'),
+        ],
+      ]),
+    ).toBe(false);
+    expect(
+      sameFillStructure([first, [createImageFillLayer('photo.png')]]),
+    ).toBe(false);
+    // Ordered types differ even when the same layers are only reordered.
+    expect(
+      sameFillStructure([
+        [
+          { type: 'color', color: '#112233' },
+          createImageFillLayer('photo.png'),
+        ],
+        [
+          createImageFillLayer('photo.png'),
+          { type: 'color', color: '#112233' },
+        ],
+      ]),
+    ).toBe(false);
+  });
+
+  it('treats swapped same-type layers as one structure', () => {
+    const left = [
+      { type: 'color' as const, color: '#112233' },
+      { type: 'color' as const, color: '#445566' },
+    ];
+    const right = [
+      { type: 'color' as const, color: '#778899' },
+      { type: 'color' as const, color: '#aabbcc' },
+    ];
+    expect(sameFillStructure([left, right])).toBe(true);
+    expect(sameFillStructure([undefined, []])).toBe(true);
+    expect(sameFillStructure([undefined, left])).toBe(false);
+  });
+
+  it('copies complete fill layers for an explicit unify', () => {
+    const source: readonly FillLayer[] = [
+      { type: 'color', color: '#112233', opacity: 0.5 },
+      {
+        type: 'gradient',
+        gradientType: 'linear',
+        start: { x: 0, y: 0 },
+        end: { x: 1, y: 1 },
+        stops: [
+          { offset: 0, color: '#ffffff' },
+          { offset: 1, color: '#000000' },
+        ],
+      },
+    ];
+    const copy = cloneFillLayers(source);
+    expect(copy).toEqual(source);
+    expect(copy).not.toBe(source);
+    expect(copy[1]).not.toBe(source[1]);
+    expect(cloneFillLayers(undefined)).toBeUndefined();
+
+    const colors = cloneFillLayers([{ type: 'color', color: '#112233' }]);
+    expect(colors?.[0]).not.toBe(source[0]);
+  });
+});
+
+describe('shader uniform component edits', () => {
+  const shader = createShaderFillLayer('glow.frag', {
+    uniforms: {
+      amount: 0.5,
+      enabled: true,
+      offset: [0, 1],
+      tint: [1, 0, 1, 1],
+    },
+  });
+
+  it('replaces one vector component and keeps the others', () => {
+    expect(setShaderUniformComponent([shader], 0, 'offset', 1, 0.75)).toEqual([
+      {
+        ...shader,
+        uniforms: {
+          amount: 0.5,
+          enabled: true,
+          offset: [0, 0.75],
+          tint: [1, 0, 1, 1],
+        },
+      },
+    ]);
+  });
+
+  it('replaces scalar values and ignores missing or non-vector uniforms', () => {
+    expect(setShaderUniformComponent([shader], 0, 'amount', 0, 2)).toEqual([
+      { ...shader, uniforms: { ...shader.uniforms, amount: 2 } },
+    ]);
+    expect(setShaderUniformComponent([shader], 0, 'missing', 0, 1)).toEqual([
+      shader,
+    ]);
+    expect(setShaderUniformComponent([shader], 0, 'enabled', 1, true)).toEqual([
+      shader,
+    ]);
+    expect(setShaderUniformComponent([shader], 0, 'offset', 2, 1)).toEqual([
+      shader,
+    ]);
   });
 });

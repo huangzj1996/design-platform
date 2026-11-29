@@ -1736,9 +1736,9 @@ function BooleanPropertyControl({
 }
 
 /**
- * Multi-layer fill editor bound to the first selected element. A fill edit
- * previews the same layer stack on every selected element and commits as one
- * history step.
+ * Multi-layer fill editor for every selected element. Matching layer
+ * structures are edited per field against each element's own stack, while
+ * mismatched structures offer an explicit source element to copy from.
  */
 function FillPropertyGroupControl({
   property,
@@ -1759,21 +1759,14 @@ function FillPropertyGroupControl({
   return (
     <FillPropertyControl
       path={resolvePropertyPath(property, first.element.type)}
-      element={first.element}
+      elements={contexts.map((context) => context.element)}
       variables={first.variables}
       imageErrors={imageErrors}
       shaderErrors={shaderErrors}
       onRetryImage={onRetryImage}
       onRetryShader={onRetryShader}
       onChooseImage={onChooseImage}
-      onPreview={(patch) =>
-        onPreview(
-          contexts.map((context) => ({
-            elementId: context.element.id,
-            patch,
-          })),
-        )
-      }
+      onPreview={onPreview}
       onCommit={onCommit}
       onCancel={onCancel}
     />
