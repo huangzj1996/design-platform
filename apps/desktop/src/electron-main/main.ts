@@ -39,6 +39,7 @@ if (started) {
 }
 
 const confirmedCloseWindows = new WeakSet<BrowserWindow>();
+const TRASH_CONFIRMATION_RESPONSE = 1;
 
 const createWindow = () => {
   // Create the browser window.
@@ -202,23 +203,26 @@ const registerDesignFileHandlers = (projectDirectory: string) => {
         };
       }
       const browserWindow = BrowserWindow.fromWebContents(event.sender);
-      const options = {
-        type: 'warning' as const,
-        title: '删除设计稿',
-        message: `将“${path.basename(filePath)}”移到回收站？`,
-        detail: '文件将移到系统回收站，并从首页和已打开的标签中移除。',
-        buttons: ['取消', '移到回收站'],
-        defaultId: 0,
-        cancelId: 0,
-        noLink: true,
-      };
-      const confirmation = browserWindow
-        ? await dialog.showMessageBox(browserWindow, options)
-        : await dialog.showMessageBox(options);
-      if (confirmation.response !== 1) {
-        return { status: 'cancelled' };
-      }
-      return trashDesignFile(filePath, (target) => shell.trashItem(target));
+      return trashDesignFile(
+        filePath,
+        (target) => shell.trashItem(target),
+        async (target) => {
+          const options = {
+            type: 'warning' as const,
+            title: '删除设计稿',
+            message: `将“${path.basename(target)}”移到回收站？`,
+            detail: '文件将移到系统回收站，并从首页和已打开的标签中移除。',
+            buttons: ['取消', '移到回收站'],
+            defaultId: 0,
+            cancelId: 0,
+            noLink: true,
+          };
+          const confirmation = browserWindow
+            ? await dialog.showMessageBox(browserWindow, options)
+            : await dialog.showMessageBox(options);
+          return confirmation.response === TRASH_CONFIRMATION_RESPONSE;
+        },
+      );
     },
   );
 };

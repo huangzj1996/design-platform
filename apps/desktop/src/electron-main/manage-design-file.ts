@@ -112,13 +112,31 @@ export async function renameDesignFile(
   }
 }
 
-/** The caller supplies the platform trash API; no permanent deletion occurs. */
+/**
+ * Validates the target before asking for confirmation, then hands the still
+ * untouched file to the platform trash. The caller supplies both UI and trash
+ * APIs so no permanent deletion or save happens here.
+ */
 export async function trashDesignFile(
   filePath: unknown,
   trashItem: (filePath: string) => Promise<void>,
+  confirm: (filePath: string) => Promise<boolean>,
 ): Promise<DeleteDesignFileResult> {
   try {
     const validated = await validateDesignFile(filePath);
+    const beforeConfirmation = await lstat(validated);
+    if (!(await confirm(validated))) {
+      return { status: 'cancelled' };
+    }
+    const afterConfirmation = await lstat(validated);
+    if (
+      beforeConfirmation.dev !== afterConfirmation.dev ||
+      beforeConfirmation.ino !== afterConfirmation.ino ||
+      beforeConfirmation.size !== afterConfirmation.size ||
+      beforeConfirmation.mtimeMs !== afterConfirmation.mtimeMs
+    ) {
+      throw new Error('文件在确认期间已发生变化，请重新确认');
+    }
     await trashItem(validated);
     return { status: 'deleted', filePath: validated };
   } catch (error) {

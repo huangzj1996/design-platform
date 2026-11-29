@@ -60,7 +60,9 @@ import {
   activeProjectOf,
   applyCreateErrorToWorkspace,
   applyCreateToWorkspace,
+  applyDeleteDesignFileResult,
   applyOpenErrorToWorkspace,
+  applyRenameDesignFileResult,
   applyOpenToProject,
   applyOpenToWorkspace,
   applySaveToActiveProject,
@@ -70,8 +72,6 @@ import {
   homeRecords,
   initialWorkspaceState,
   projectPath,
-  removeWorkspaceFile,
-  renameWorkspaceFile,
   restoreWorkspace,
   setPendingActionForActive,
   showHome,
@@ -547,9 +547,12 @@ export function App({
   };
 
   /** Home actions run one at a time while navigation and file opening wait. */
-  const manageFile = async (
+  const manageFile = async <
+    Result extends RenameDesignFileResult | DeleteDesignFileResult,
+  >(
     title: string,
-    operation: () => Promise<RenameDesignFileResult | DeleteDesignFileResult>,
+    operation: () => Promise<Result>,
+    applyResult: (workspace: WorkspaceState, result: Result) => WorkspaceState,
   ): Promise<boolean> => {
     if (
       managingRef.current ||
@@ -561,22 +564,8 @@ export function App({
     setManaging(true);
     try {
       const result = await operation();
-      if (result.status === 'renamed') {
-        setWorkspace((latest) =>
-          renameWorkspaceFile(latest, result.previousPath, result.filePath),
-        );
-        return true;
-      }
-      if (result.status === 'deleted') {
-        setWorkspace((latest) => removeWorkspaceFile(latest, result.filePath));
-        return true;
-      }
-      if (result.status === 'failed') {
-        setWorkspace((latest) =>
-          showHomeWithDiagnostics(latest, result.errors, title),
-        );
-      }
-      return false;
+      setWorkspace((latest) => applyResult(latest, result));
+      return result.status === 'renamed' || result.status === 'deleted';
     } catch (error) {
       setWorkspace((latest) =>
         showHomeWithDiagnostics(
@@ -593,12 +582,18 @@ export function App({
   };
 
   const handleRenameRecord = (filePath: string, newName: string) =>
-    manageFile('无法重命名设计稿', () =>
-      renameDesignFile({ filePath, newName }),
+    manageFile(
+      '无法重命名设计稿',
+      () => renameDesignFile({ filePath, newName }),
+      applyRenameDesignFileResult,
     );
 
   const handleDeleteRecord = (filePath: string) =>
-    manageFile('无法删除设计稿', () => deleteDesignFile(filePath));
+    manageFile(
+      '无法删除设计稿',
+      () => deleteDesignFile(filePath),
+      applyDeleteDesignFileResult,
+    );
 
   const handleCloseRequest = async () => {
     if (await saveBeforeAction({ type: 'close' })) {

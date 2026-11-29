@@ -49,6 +49,8 @@ let openDesignFile: () => Promise<OpenDesignFileResult>;
 let openAtCalls: string[];
 let canvas: TestCanvasRegistry;
 let deleteDesignFile: (filePath: string) => Promise<DeleteDesignFileResult>;
+let deleteCalls: string[];
+let saveCalls: SaveDesignFileInput[];
 let renameHandler: (
   input: RenameDesignFileInput,
 ) => Promise<RenameDesignFileResult>;
@@ -73,8 +75,16 @@ beforeEach(async () => {
   openDesignFile = async () => ({ status: 'cancelled' });
   openAtCalls = [];
   canvas = new TestCanvasRegistry();
-  deleteDesignFile = (filePath) =>
-    trashDesignFile(filePath, (target) => rename(target, `${target}.trashed`));
+  deleteCalls = [];
+  deleteDesignFile = (filePath) => {
+    deleteCalls.push(filePath);
+    return trashDesignFile(
+      filePath,
+      (target) => rename(target, `${target}.trashed`),
+      async () => true,
+    );
+  };
+  saveCalls = [];
   renameCalls = [];
   renameHandler = async (input) => {
     renameCalls.push(input);
@@ -130,7 +140,10 @@ async function renderApp(): Promise<void> {
         }}
         saveDesignFile={(
           input: SaveDesignFileInput,
-        ): Promise<SaveDesignFileResult> => saver.save(input)}
+        ): Promise<SaveDesignFileResult> => {
+          saveCalls.push(input);
+          return saver.save(input);
+        }}
         loadSession={() => sessionStore.load()}
         saveSession={(session) => sessionStore.save(session)}
         renameDesignFile={(input) => renameHandler(input)}
@@ -263,14 +276,18 @@ function recent(
   return { activeTab: active, projects: [], recent: records };
 }
 
-async function clickLabel(label: string): Promise<void> {
+function buttonByLabel(label: string): HTMLButtonElement {
   const button = [...container.querySelectorAll('button')].find(
     (candidate) => candidate.getAttribute('aria-label') === label,
   );
   if (button === undefined) {
     throw new Error(`Button "${label}" not found`);
   }
-  await click(button);
+  return button;
+}
+
+async function clickLabel(label: string): Promise<void> {
+  await click(buttonByLabel(label));
   await settle();
 }
 
@@ -296,9 +313,9 @@ async function openFileMenu(fileName: string): Promise<void> {
 }
 
 function menuItemTexts(): string[] {
-  return [
-    ...container.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-  ].map((item) => item.textContent?.trim() ?? '');
+  return [...container.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(
+    (item) => item.textContent?.trim() ?? '',
+  );
 }
 
 function dialogButton(text: string): HTMLButtonElement {
@@ -540,9 +557,12 @@ describe('home file records', () => {
     const filePath = await writeJson('删除稿.json', frameWithText);
     await seedOpenRecord(filePath);
     await renderApp();
+    const savesBeforeDelete = saveCalls.length;
     await openFileMenu('删除稿.json');
     await clickLabel('删除 删除稿.json');
 
+    expect(deleteCalls).toEqual([filePath]);
+    expect(saveCalls).toHaveLength(savesBeforeDelete);
     expect(cardPaths()).toEqual([]);
     expect(container.querySelectorAll('[role="tab"]')).toHaveLength(1);
     expect(await sessionStore.load()).toEqual({
@@ -561,27 +581,159 @@ describe('home file records', () => {
     expect(container.querySelectorAll('[role="tab"]')).toHaveLength(1);
   });
 
+  it('keeps another design untouched when one file is trashed', async () => {
+    const targetPath = await writeJson('删除稿.json', frameWithText);
+    const otherPath = await writeJson('另一稿.json', {
+      version: 2,
+      children: [
+        {
+          id: 'other-title',
+          type: 'text',
+          textStyle: { content: '另一份标题' },
+        },
+      ],
+    });
+    const openedAt = '2026-11-22T10:30:00.000Z';
+    await sessionStore.save({
+      activeTab: HOME_SESSION_TAB,
+      projects: [
+        { filePath: targetPath, openedAt },
+        { filePath: otherPath, openedAt },
+      ],
+      recent: [
+        { filePath: targetPath, openedAt },
+        { filePath: otherPath, openedAt },
+      ],
+    });
+    await renderApp();
+
+    await openFileMenu('删除稿.json');
+    await clickLabel('删除 删除稿.json');
+
+    expect(cardPaths()).toEqual([otherPath]);
+    expect(
+      container.querySelector('[role="tablist"]')?.textContent,
+    ).not.toContain('删除稿.json');
+    expect(container.querySelector('[role="tablist"]')?.textContent).toContain(
+      '另一稿.json',
+    );
+    await expect(readFile(otherPath, 'utf8')).resolves.toContain('另一份标题');
+    expect(await sessionStore.load()).toEqual({
+      activeTab: 'home',
+      projects: [{ filePath: otherPath, openedAt }],
+      recent: [{ filePath: otherPath, openedAt }],
+    });
+  });
+
   it('leaves the file and workspace intact when deletion is cancelled or fails', async () => {
     const filePath = await writeJson('保留稿.json', frameWithText);
     await seedOpenRecord(filePath);
     await renderApp();
-    deleteDesignFile = async () => ({ status: 'cancelled' });
+    const savesBeforeDelete = saveCalls.length;
+    deleteDesignFile = async (target) => {
+      deleteCalls.push(target);
+      return { status: 'cancelled' };
+    };
     await openFileMenu('保留稿.json');
     await clickLabel('删除 保留稿.json');
+    expect(deleteCalls).toEqual([filePath]);
+    expect(saveCalls).toHaveLength(savesBeforeDelete);
     expect(cardPaths()).toEqual([filePath]);
     expect(container.querySelectorAll('[role="tab"]')).toHaveLength(2);
 
-    deleteDesignFile = async () => {
+    deleteDesignFile = async (target) => {
+      deleteCalls.push(target);
       throw new Error('回收站不可用');
     };
     await openFileMenu('保留稿.json');
     await clickLabel('删除 保留稿.json');
+    expect(deleteCalls).toEqual([filePath, filePath]);
+    expect(saveCalls).toHaveLength(savesBeforeDelete);
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       '回收站不可用',
     );
     expect(cardPaths()).toEqual([filePath]);
     expect(container.querySelectorAll('[role="tab"]')).toHaveLength(2);
     await expect(readFile(filePath, 'utf8')).resolves.toContain('旧标题');
+  });
+
+  it('reports a missing file and keeps its record, tab and other designs', async () => {
+    const missingPath = await writeJson('缺失稿.json', frameWithText);
+    const otherPath = await writeJson('另一稿.json', {
+      version: 2,
+      children: [
+        {
+          id: 'other-title',
+          type: 'text',
+          textStyle: { content: '另一份标题' },
+        },
+      ],
+    });
+    const openedAt = '2026-11-22T10:30:00.000Z';
+    await sessionStore.save({
+      activeTab: HOME_SESSION_TAB,
+      projects: [
+        { filePath: missingPath, openedAt },
+        { filePath: otherPath, openedAt },
+      ],
+      recent: [
+        { filePath: missingPath, openedAt },
+        { filePath: otherPath, openedAt },
+      ],
+    });
+    await rm(missingPath);
+    await renderApp();
+    const savesBeforeDelete = saveCalls.length;
+
+    await openFileMenu('缺失稿.json');
+    await clickLabel('删除 缺失稿.json');
+
+    expect(deleteCalls).toEqual([missingPath]);
+    expect(saveCalls).toHaveLength(savesBeforeDelete);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      '无法删除设计稿',
+    );
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'ENOENT',
+    );
+    expect(cardPaths()).toEqual(
+      expect.arrayContaining([missingPath, otherPath]),
+    );
+    expect(container.querySelector('[role="tablist"]')?.textContent).toContain(
+      '缺失稿.json',
+    );
+    expect(container.querySelector('[role="tablist"]')?.textContent).toContain(
+      '另一稿.json',
+    );
+    await expect(readFile(otherPath, 'utf8')).resolves.toContain('另一份标题');
+  });
+
+  it('sends only one delete request when the action is fired twice', async () => {
+    const filePath = await writeJson('删除稿.json', frameWithText);
+    await seedOpenRecord(filePath);
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    deleteDesignFile = async (target) => {
+      deleteCalls.push(target);
+      await gate;
+      return { status: 'cancelled' };
+    };
+    await renderApp();
+    await openFileMenu('删除稿.json');
+    const deleteButton = buttonByLabel('删除 删除稿.json');
+
+    await act(async () => {
+      deleteButton.click();
+      deleteButton.click();
+      await Promise.resolve();
+    });
+
+    expect(deleteCalls).toEqual([filePath]);
+    release?.();
+    await settle();
+    expect(cardPaths()).toEqual([filePath]);
   });
 
   it('persists a closed tab without removing its recent file card', async () => {

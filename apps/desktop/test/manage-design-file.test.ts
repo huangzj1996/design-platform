@@ -1,4 +1,11 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -94,30 +101,107 @@ describe('design file actions', () => {
     });
   });
 
-  it('uses the supplied system trash operation', async () => {
+  it('uses the supplied system trash operation after confirmation', async () => {
+    const confirm = vi.fn().mockResolvedValue(true);
     const trashItem = vi.fn().mockResolvedValue(undefined);
-    expect(await trashDesignFile(originalPath, trashItem)).toEqual({
+    expect(await trashDesignFile(originalPath, trashItem, confirm)).toEqual({
       status: 'deleted',
       filePath: originalPath,
     });
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(originalPath);
     expect(trashItem).toHaveBeenCalledExactlyOnceWith(originalPath);
   });
 
   it('reports a trash failure while the original remains accessible', async () => {
+    const confirm = vi.fn().mockResolvedValue(true);
     const trashItem = vi.fn().mockRejectedValue(new Error('回收站不可用'));
-    expect(await trashDesignFile(originalPath, trashItem)).toMatchObject({
+    expect(
+      await trashDesignFile(originalPath, trashItem, confirm),
+    ).toMatchObject({
       status: 'failed',
     });
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(originalPath);
     await expect(readFile(originalPath, 'utf8')).resolves.toBe(contents);
+  });
+
+  it('asks before trashing and leaves the disk file untouched when cancelled', async () => {
+    const confirm = vi.fn().mockResolvedValue(false);
+    const trashItem = vi.fn().mockResolvedValue(undefined);
+
+    expect(await trashDesignFile(originalPath, trashItem, confirm)).toEqual({
+      status: 'cancelled',
+    });
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(originalPath);
+    expect(trashItem).not.toHaveBeenCalled();
+    await expect(readFile(originalPath, 'utf8')).resolves.toBe(contents);
+  });
+
+  it('trashes the disk V1 only after confirmation, never the unsaved V2', async () => {
+    const unsavedV2 = '{"version":2,"children":[{"id":"v2"}]}';
+    const events: string[] = [];
+    const confirm = vi.fn(async () => {
+      events.push(`confirm:${await readFile(originalPath, 'utf8')}`);
+      return true;
+    });
+    const trashItem = vi.fn(async (target: string) => {
+      events.push(`trash:${await readFile(target, 'utf8')}`);
+      await rename(target, `${target}.trashed`);
+    });
+
+    const result = await trashDesignFile(originalPath, trashItem, confirm);
+
+    expect(result).toEqual({ status: 'deleted', filePath: originalPath });
+    expect(events).toEqual([`confirm:${contents}`, `trash:${contents}`]);
+    expect(events).not.toContain(`trash:${unsavedV2}`);
+    await expect(readFile(originalPath, 'utf8')).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    await expect(readFile(`${originalPath}.trashed`, 'utf8')).resolves.toBe(
+      contents,
+    );
+  });
+
+  it('does not trash a file that changes while confirmation is open', async () => {
+    const confirm = vi.fn(async () => {
+      await writeFile(originalPath, '{"version":2,"children":[1]}', 'utf8');
+      return true;
+    });
+    const trashItem = vi.fn().mockResolvedValue(undefined);
+
+    expect(
+      await trashDesignFile(originalPath, trashItem, confirm),
+    ).toMatchObject({
+      status: 'failed',
+    });
+    expect(trashItem).not.toHaveBeenCalled();
+    await expect(readFile(originalPath, 'utf8')).resolves.toBe(
+      '{"version":2,"children":[1]}',
+    );
+  });
+
+  it('does not confirm or trash a file that is already missing', async () => {
+    await rm(originalPath);
+    const confirm = vi.fn().mockResolvedValue(true);
+    const trashItem = vi.fn().mockResolvedValue(undefined);
+
+    expect(
+      await trashDesignFile(originalPath, trashItem, confirm),
+    ).toMatchObject({
+      status: 'failed',
+    });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(trashItem).not.toHaveBeenCalled();
   });
 
   it('never trashes or renames a directory even when its name ends in json', async () => {
     const source = path.join(directory, '文件夹.json');
     await mkdir(source);
+    const confirm = vi.fn().mockResolvedValue(true);
     const trashItem = vi.fn();
-    expect(await trashDesignFile(source, trashItem)).toMatchObject({
+    expect(await trashDesignFile(source, trashItem, confirm)).toMatchObject({
       status: 'failed',
     });
+    expect(confirm).not.toHaveBeenCalled();
     expect(trashItem).not.toHaveBeenCalled();
     expect(
       await renameDesignFile({ filePath: source, newName: '新版.json' }),

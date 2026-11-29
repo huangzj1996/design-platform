@@ -2,9 +2,11 @@ import type { Diagnostic } from '@design-ai/design-schema';
 import type {
   AppSession,
   CreateDesignFileResult,
+  DeleteDesignFileResult,
   OpenDesignFileResult,
   SaveDesignFileResult,
   SessionProject,
+  RenameDesignFileResult,
 } from '../electron-preload/contract';
 import {
   applyCreateError,
@@ -488,6 +490,24 @@ export function renameWorkspaceFile(
   };
 }
 
+/** Applies one rename result while preserving the open editor session. */
+export function applyRenameDesignFileResult(
+  workspace: WorkspaceState,
+  result: RenameDesignFileResult,
+): WorkspaceState {
+  if (result.status === 'renamed') {
+    return renameWorkspaceFile(workspace, result.previousPath, result.filePath);
+  }
+  if (result.status === 'failed') {
+    return showHomeWithDiagnostics(
+      workspace,
+      result.errors,
+      '无法重命名设计稿',
+    );
+  }
+  return workspace;
+}
+
 /** A trashed file disappears from both open tabs and the home records. */
 export function removeWorkspaceFile(
   workspace: WorkspaceState,
@@ -504,6 +524,24 @@ export function removeWorkspaceFile(
     recent: next.recent.filter((record) => record.filePath !== filePath),
     homeDiagnostics: [],
   };
+}
+
+/**
+ * Applies one delete result. Cancel and failure keep every open project and
+ * its dirty editor state; only a successful trash removes the home record and
+ * all matching tabs.
+ */
+export function applyDeleteDesignFileResult(
+  workspace: WorkspaceState,
+  result: DeleteDesignFileResult,
+): WorkspaceState {
+  if (result.status === 'deleted') {
+    return removeWorkspaceFile(workspace, result.filePath);
+  }
+  if (result.status === 'failed') {
+    return showHomeWithDiagnostics(workspace, result.errors, '无法删除设计稿');
+  }
+  return workspace;
 }
 
 /** Shows restore failures on the home page, where the user can retry a file. */
