@@ -1,4 +1,8 @@
 import type { DesignDocument } from '@design-ai/design-schema';
+import {
+  shaderFillKey,
+  type ShaderFillSourceRequest,
+} from '@design-ai/editor-core';
 import type { IconPaintMap } from '@design-ai/editor-core/leafer';
 import {
   useEffect,
@@ -22,6 +26,7 @@ import {
   loadCanvasIconPaints,
 } from './canvas-scene';
 import { createLeaferEngine } from './leafer-canvas';
+import { isAdditiveSelection } from './selection-modifier';
 
 /**
  * Loads the paint paths of every icon in the document. Missing paints fall back
@@ -63,11 +68,21 @@ function useCanvasIconPaints(
 export interface CanvasProps {
   document: DesignDocument | null;
   selectionId?: string | null;
+  /** Declared image references mapped to sources the canvas can load. */
+  imageSources?: ReadonlyMap<string, string>;
+  /** Image references whose load failed, mapped to their reason. */
+  imageErrors?: ReadonlyMap<string, string>;
+  /** Rendered shader fills keyed by `shaderFillKey`. */
+  shaderSources?: ReadonlyMap<string, string>;
   /** Canvas scale and offset; UI state only, never saved with the document. */
   viewport?: CanvasViewport;
   /** False while the hand tool owns pointer gestures, so taps do not select. */
   selectable?: boolean;
-  onSelect?: (id: string | null) => void;
+  /**
+   * Selects a tap target; `additive` extends the current selection when the
+   * press held Ctrl, Meta or Shift.
+   */
+  onSelect?: (id: string | null, additive?: boolean) => void;
   /**
    * Commits a drag landing into its target container. Returning false
    * restores the pre-drag preview.
@@ -85,6 +100,9 @@ export interface CanvasProps {
 export function Canvas({
   document,
   selectionId = null,
+  imageSources,
+  imageErrors,
+  shaderSources,
   viewport = DEFAULT_CANVAS_VIEWPORT,
   selectable = true,
   onSelect,
@@ -97,11 +115,22 @@ export function Canvas({
 }: CanvasProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<CanvasEngine | null>(null);
-  const emitSelect = useEffectEvent((id: string | null) => {
-    if (selectable) {
-      onSelect?.(id);
-    }
-  });
+  /** Modifier state of the press that produced the pending canvas tap. */
+  const additiveRef = useRef(false);
+  const emitSelect = useEffectEvent(
+    (id: string | null, additiveFromEngine = false) => {
+      if (!selectable) {
+        return;
+      }
+      const additive = additiveFromEngine || additiveRef.current;
+      additiveRef.current = false;
+      onSelect?.(id, additive);
+    },
+  );
+  const handlePointerDown: PointerEventHandler<HTMLDivElement> = (event) => {
+    additiveRef.current = isAdditiveSelection(event);
+    onPointerDown?.(event);
+  };
   const emitDropElement = useEffectEvent((drop: CanvasDrop) => {
     if (!selectable) {
       return false;
@@ -110,9 +139,35 @@ export function Canvas({
   });
 
   const iconPaints = useCanvasIconPaints(document);
+  const resolveImageUrl = useMemo(() => {
+    if (imageSources === undefined && imageErrors === undefined) {
+      return undefined;
+    }
+    return (url: string) => {
+      if (imageErrors?.has(url) === true) {
+        return undefined;
+      }
+      return imageSources?.get(url) ?? url;
+    };
+  }, [imageSources, imageErrors]);
+  const resolveShaderFill = useMemo(() => {
+    if (shaderSources === undefined) {
+      return undefined;
+    }
+    return (request: ShaderFillSourceRequest) =>
+      shaderSources.get(shaderFillKey(request));
+  }, [shaderSources]);
   const scene = useMemo(
-    () => (document === null ? null : buildCanvasScene(document, iconPaints)),
-    [document, iconPaints],
+    () =>
+      document === null
+        ? null
+        : buildCanvasScene(
+            document,
+            iconPaints,
+            resolveImageUrl,
+            resolveShaderFill,
+          ),
+    [document, iconPaints, resolveImageUrl, resolveShaderFill],
   );
   const hasElements = scene !== null && scene.roots.length > 0;
   const selection = useMemo(
@@ -195,7 +250,7 @@ export function Canvas({
       data-zoom={viewport.scale}
       data-pan-x={viewport.x}
       data-pan-y={viewport.y}
-      onPointerDown={onPointerDown}
+      onPointerDown={handlePointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}

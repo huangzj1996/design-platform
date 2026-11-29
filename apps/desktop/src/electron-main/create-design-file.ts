@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createDiagnostic } from '@design-ai/design-schema';
 import { createBlankDocument } from '@design-ai/editor-core';
-import { errorMessage } from './error-message';
+import { errorMessage, isFileExists } from './error-message';
 import {
   DesktopDiagnosticCodes,
   type CreateDesignFileResult,
@@ -10,6 +10,21 @@ import {
 
 const DEFAULT_FILE_BASE = '未命名';
 const MAX_FILE_ATTEMPTS = 10_000;
+const DEFAULT_PROJECT_DIRECTORY = 'design-ai';
+
+/**
+ * New designs are written straight into the configured project directory, or
+ * into `design-ai` under the system documents folder when none is configured.
+ */
+export function resolveProjectDirectory(
+  configuredDirectory: string | undefined,
+  documentsDirectory: string,
+): string {
+  const configured = configuredDirectory?.trim();
+  return configured === undefined || configured === ''
+    ? path.join(documentsDirectory, DEFAULT_PROJECT_DIRECTORY)
+    : configured;
+}
 
 export interface WriteTextOptions {
   encoding: 'utf8';
@@ -46,14 +61,6 @@ function failure(message: string): CreateDesignFileResult {
       ),
     ],
   };
-}
-
-function isFileExists(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { code?: unknown }).code === 'EEXIST'
-  );
 }
 
 /**

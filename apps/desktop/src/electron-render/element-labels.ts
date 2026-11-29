@@ -23,3 +23,11 @@ export function elementLabel(element: DesignElement): string {
   }
   return element.id;
 }
+
+/** Selection label: one element keeps its label, more show the count. */
+export function selectionLabel(elements: readonly DesignElement[]): string {
+  const single = elements.length === 1 ? elements[0] : undefined;
+  return single === undefined
+    ? `${elements.length} 个元素`
+    : elementLabel(single);
+}

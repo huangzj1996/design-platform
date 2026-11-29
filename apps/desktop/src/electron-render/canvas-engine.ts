@@ -13,8 +13,11 @@ export interface CanvasDrop {
 }
 
 export interface CanvasEngineOptions {
-  /** Called when the pointer selects an element, or null for empty space. */
-  onSelect: (id: string | null) => void;
+  /**
+   * Called when the pointer selects an element, or null for empty space.
+   * `additive` extends the current selection instead of replacing it.
+   */
+  onSelect: (id: string | null, additive?: boolean) => void;
   /**
    * Called when a drag ends over the editor with its landing container and
    * position. The editor resolves the placement and commits atomically.

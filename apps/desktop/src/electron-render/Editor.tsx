@@ -3,6 +3,7 @@ import {
   findElement,
   type ElementAlignment,
   type ElementPatch,
+  type ElementPreview,
 } from '@design-ai/editor-core';
 import { CircleUser, Menu, PanelLeft, Play } from 'lucide-react';
 import {
@@ -21,7 +22,7 @@ import {
   type CanvasViewport,
 } from './canvas-engine';
 import { CanvasToolbar, type CanvasTool } from './CanvasToolbar';
-import { elementLabel } from './element-labels';
+import { selectionLabel } from './element-labels';
 import type { LayerDropPlacement } from './layer-drop';
 import { LayerTree } from './LayerTree';
 import { cn } from './lib/utils';
@@ -84,7 +85,24 @@ interface SidebarResizeStart {
 
 export interface EditorProps {
   document: DesignDocument | null;
-  selectionId: string | null;
+  /** Uncommitted property preview rendered instead of the committed document. */
+  previewDocument: DesignDocument | null;
+  /** Declared image references mapped to sources the canvas can load. */
+  imageSources?: ReadonlyMap<string, string>;
+  /** Image references whose load failed, mapped to their reason. */
+  imageErrors?: ReadonlyMap<string, string>;
+  /** Rendered shader fills keyed by `shaderFillKey`. */
+  shaderSources?: ReadonlyMap<string, string>;
+  /** Shader references whose load or render failed, mapped to their reason. */
+  shaderErrors?: ReadonlyMap<string, string>;
+  /** Retries loading every failed image reference. */
+  onRetryImage: () => void;
+  /** Retries loading and rendering every failed shader reference. */
+  onRetryShader: () => void;
+  /** Lets the user pick a local image and returns its stored reference. */
+  onChooseImage: () => Promise<string | undefined>;
+  /** Selected element ids in selection order. */
+  selectionIds: readonly string[];
   /** The active tab's inspector expansion, owned by its session snapshot. */
   inspectorExpanded: boolean;
   /** The shared top tab bar, rendered in the editor window chrome. */
@@ -94,12 +112,18 @@ export interface EditorProps {
   busy: boolean;
   onOpen: () => void;
   onCreate: () => void;
-  onSelect: (id: string | null) => void;
+  onSelect: (id: string | null, additive?: boolean) => void;
   onToggleInspector: () => void;
   /** Commits a drag landing into its target container. */
   onDropElement: (drop: CanvasDrop) => boolean;
   onAddRoot: (type: ElementType) => void;
   onUpdate: (patch: ElementPatch) => void;
+  /** Publishes uncommitted property previews to the canvas. */
+  onPreviewProperties: (previews: readonly ElementPreview[]) => void;
+  /** Commits the accumulated property preview as one history step. */
+  onCommitProperty: () => void;
+  /** Discards the property preview. */
+  onCancelProperty: () => void;
   onAlign: (alignment: ElementAlignment) => void;
   onAddChild: (type: ElementType) => void;
   /** Commits an inline layer rename as one edit. */
@@ -113,6 +137,8 @@ export interface EditorProps {
   canRedo: boolean;
   onUndo: () => void;
   onRedo: () => void;
+  /** Commits a legal property draft and saves the latest document now. */
+  onSave: () => void;
   /** Canvas engine factory, injectable for tests. */
   createCanvasEngine?: CanvasEngineFactory;
 }
@@ -123,7 +149,15 @@ export interface EditorProps {
  */
 export function Editor({
   document,
-  selectionId,
+  previewDocument,
+  imageSources,
+  imageErrors,
+  shaderSources,
+  shaderErrors,
+  onRetryImage,
+  onRetryShader,
+  onChooseImage,
+  selectionIds,
   inspectorExpanded,
   tabBar,
   documentName,
@@ -136,6 +170,9 @@ export function Editor({
   onDropElement,
   onAddRoot,
   onUpdate,
+  onPreviewProperties,
+  onCommitProperty,
+  onCancelProperty,
   onAlign,
   onAddChild,
   onRename,
@@ -145,6 +182,7 @@ export function Editor({
   canRedo,
   onUndo,
   onRedo,
+  onSave,
   createCanvasEngine,
 }: EditorProps) {
   const [tool, setTool] = useState<CanvasTool>('pointer');
@@ -171,10 +209,19 @@ export function Editor({
       onRedo();
     }
   });
+  const emitSave = useEffectEvent(onSave);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      // Ctrl+S saves from anywhere, including a focused property or text
+      // input, before any native browser shortcut can run.
+      if (key === 's') {
+        event.preventDefault();
+        emitSave();
         return;
       }
       const target = event.target;
@@ -185,7 +232,6 @@ export function Editor({
       ) {
         return;
       }
-      const key = event.key.toLowerCase();
       const redo = key === 'y' || (key === 'z' && event.shiftKey);
       const undo = key === 'z' && !event.shiftKey;
       if (!undo && !redo) {
@@ -202,10 +248,15 @@ export function Editor({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const selected =
-    document !== null && selectionId !== null
-      ? findElement(document, selectionId)
-      : undefined;
+  const selectedElements =
+    document === null
+      ? []
+      : selectionIds.flatMap((id) => {
+          const element = findElement(document, id);
+          return element === undefined ? [] : [element];
+        });
+  const selectionId = selectionIds[0] ?? null;
+  const selectionText = selectionLabel(selectedElements);
   const zoomPercent = Math.round(viewport.scale * 100);
   const maxSidebarCardWidth = () =>
     Math.max(
@@ -302,8 +353,11 @@ export function Editor({
     >
       <div className="absolute inset-0 z-0">
         <Canvas
-          document={document}
+          document={previewDocument ?? document}
           selectionId={selectionId}
+          imageSources={imageSources}
+          imageErrors={imageErrors}
+          shaderSources={shaderSources}
           viewport={viewport}
           selectable={tool === 'pointer'}
           onSelect={onSelect}
@@ -449,7 +503,7 @@ export function Editor({
                   <div className="min-h-0 flex-1 overflow-auto">
                     <LayerTree
                       document={document}
-                      selectionId={selectionId}
+                      selectionIds={selectionIds}
                       onSelect={onSelect}
                       onRename={onRename}
                       onPlaceElement={onPlaceElement}
@@ -509,7 +563,7 @@ export function Editor({
             <div
               data-testid="zoom-control"
               className={`pointer-events-auto absolute bottom-3.5 flex h-10 w-[143px] items-center justify-between rounded-[14px] border border-[#ECECEE] bg-white px-[18px] shadow-[0_4px_18px_#00000010] ${
-                selected === undefined || !inspectorExpanded
+                selectedElements.length === 0 || !inspectorExpanded
                   ? 'right-8'
                   : 'right-[calc(2rem+var(--inspector-width))]'
               }`}
@@ -544,24 +598,32 @@ export function Editor({
               </button>
             </div>
 
-            {selected === undefined ? null : (
+            {selectedElements.length === 0 ? null : (
               <div
                 data-testid="selection-pill"
                 className={`pointer-events-none absolute bottom-5 -translate-x-1/2 rounded-[14px] border border-[#E7E7E9] bg-[#F6F6F6] px-4 py-1 text-[14px] font-medium text-[#6A6B72] ${inspectorExpanded ? 'left-[calc((100%-var(--inspector-width))/2)]' : 'left-1/2'}`}
               >
-                {elementLabel(selected)}
+                {selectionText}
               </div>
             )}
-            {document !== null && selected !== undefined ? (
+            {document !== null && selectedElements.length > 0 ? (
               <PropertiesPanel
                 document={document}
-                element={selected}
+                elements={selectedElements}
                 expanded={inspectorExpanded}
                 onToggle={onToggleInspector}
                 onUpdate={onUpdate}
+                onPreviewProperties={onPreviewProperties}
+                onCommitProperty={onCommitProperty}
+                onCancelProperty={onCancelProperty}
                 onAlign={onAlign}
                 onAddChild={onAddChild}
                 onDelete={onDelete}
+                imageErrors={imageErrors}
+                shaderErrors={shaderErrors}
+                onRetryImage={onRetryImage}
+                onRetryShader={onRetryShader}
+                onChooseImage={onChooseImage}
               />
             ) : null}
           </div>

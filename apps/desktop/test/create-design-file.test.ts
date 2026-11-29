@@ -3,7 +3,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { validateDesignDocument } from '@design-ai/design-schema';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createDesignFile } from '../src/electron-main/create-design-file';
+import {
+  createDesignFile,
+  resolveProjectDirectory,
+} from '../src/electron-main/create-design-file';
 
 let directory: string;
 
@@ -13,6 +16,26 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
+});
+
+describe('resolveProjectDirectory', () => {
+  it('uses the configured project directory as-is', () => {
+    expect(
+      resolveProjectDirectory('/projects/design', '/home/user/Documents'),
+    ).toBe('/projects/design');
+    expect(
+      resolveProjectDirectory('  /projects/design  ', '/home/user/Documents'),
+    ).toBe('/projects/design');
+  });
+
+  it('falls back to design-ai under the documents directory when unset or blank', () => {
+    expect(resolveProjectDirectory(undefined, '/home/user/Documents')).toBe(
+      path.join('/home/user/Documents', 'design-ai'),
+    );
+    expect(resolveProjectDirectory('   ', '/home/user/Documents')).toBe(
+      path.join('/home/user/Documents', 'design-ai'),
+    );
+  });
 });
 
 describe('createDesignFile', () => {

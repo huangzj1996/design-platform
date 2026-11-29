@@ -10,6 +10,7 @@ import {
   type EditorSession,
   type EditorSnapshot,
   type ElementPosition,
+  type ElementPreview,
 } from '@design-ai/editor-core';
 import { errorMessage } from './error-message';
 import type { LayerDropPlacement } from './layer-drop';
@@ -39,6 +40,7 @@ export const CREATE_FAILURE_TITLE = '无法新建设计稿';
 export const MOVE_FAILURE_TITLE = '无法移动元素';
 export const DELETE_FAILURE_TITLE = '无法删除元素';
 export const RENAME_FAILURE_TITLE = '无法重命名图层';
+export const PROPERTY_FAILURE_TITLE = '无法修改属性';
 export const HISTORY_FAILURE_TITLE = '无法撤销或重做';
 
 export interface EditorState {
@@ -83,9 +85,19 @@ export function documentOf(state: EditorState): DesignDocument | null {
   return state.snapshot?.document ?? null;
 }
 
-/** The first selected element id, used by the single-selection editor UI. */
+/** The uncommitted property preview shown by the canvas, if any. */
+export function previewDocumentOf(state: EditorState): DesignDocument | null {
+  return state.snapshot?.previewDocument ?? null;
+}
+
+/** Selected element ids in selection order. */
+export function selectionIdsOf(state: EditorState): readonly string[] {
+  return state.snapshot?.selectedElementIds ?? [];
+}
+
+/** The first selected element id, used by element-scoped commands. */
 export function selectionIdOf(state: EditorState): string | null {
-  return state.snapshot?.selectedElementIds[0] ?? null;
+  return selectionIdsOf(state)[0] ?? null;
 }
 
 /** The inspector expansion stored by the tab's session snapshot. */
@@ -238,6 +250,7 @@ export function editDocument(
   if (state.session === null) {
     return state;
   }
+  const beforeDocument = state.snapshot?.document ?? null;
   const replaced = state.session.dispatch({
     type: 'replace-document',
     document,
@@ -249,10 +262,18 @@ export function editDocument(
     type: 'select',
     elementIds: selectionId === null ? [] : [selectionId],
   });
+  // A session snapshot can change only to clear a preview; that is view
+  // state, not a persistent edit.
+  if (selected.snapshot.document === beforeDocument) {
+    return { ...state, snapshot: selected.snapshot };
+  }
   return markEdited(state, selected.snapshot);
 }
 
-/** Commands committed by `applyDocumentCommand` as persistent edits. */
+/**
+ * Commands applied through `applyDocumentCommand`. Preview commands update
+ * the snapshot without dirtying the tab.
+ */
 type EditCommand = Exclude<
   EditorCommand,
   { type: 'select' | 'set-inspector-expanded' | 'set-document-path' }
@@ -282,7 +303,10 @@ function applyDocumentCommand(
   if (!result.changed) {
     return state;
   }
-  return { ...markEdited(state, result.snapshot), diagnostics: [] };
+  if (result.snapshot.document !== state.snapshot?.document) {
+    return { ...markEdited(state, result.snapshot), diagnostics: [] };
+  }
+  return { ...state, snapshot: result.snapshot, diagnostics: [] };
 }
 
 /** Commits one drag landing as a single history step. */
@@ -391,6 +415,40 @@ export function renameElementInState(
   );
 }
 
+/**
+ * Updates the uncommitted canvas preview for every supplied element patch.
+ * Preview state is view-only: it does not dirty the tab, add history or enter
+ * the saved document. The previews share one transaction and one commit.
+ */
+export function previewPropertiesInState(
+  state: EditorState,
+  previews: readonly ElementPreview[],
+): EditorState {
+  return applyDocumentCommand(
+    state,
+    { type: 'preview-elements', patches: previews },
+    PROPERTY_FAILURE_TITLE,
+  );
+}
+
+/** Commits the accumulated property preview as exactly one undo step. */
+export function commitPreviewInState(state: EditorState): EditorState {
+  return applyDocumentCommand(
+    state,
+    { type: 'commit-preview' },
+    PROPERTY_FAILURE_TITLE,
+  );
+}
+
+/** Discards the property preview and restores the committed values. */
+export function cancelPreviewInState(state: EditorState): EditorState {
+  return applyDocumentCommand(
+    state,
+    { type: 'cancel-preview' },
+    PROPERTY_FAILURE_TITLE,
+  );
+}
+
 /** Restores the design document before the last committed edit. */
 export function undoInState(state: EditorState): EditorState {
   return applyDocumentCommand(state, { type: 'undo' }, HISTORY_FAILURE_TITLE);
@@ -422,14 +480,23 @@ function applyViewCommand(
   return result.changed ? { ...state, snapshot: result.snapshot } : state;
 }
 
+/** Replaces the selection with the given ids, in selection order. */
+export function selectElements(
+  state: EditorState,
+  elementIds: readonly string[],
+): EditorState {
+  return applyViewCommand(state, {
+    type: 'select',
+    elementIds,
+  });
+}
+
+/** Selects one element, or clears the selection when the id is null. */
 export function selectElement(
   state: EditorState,
   selectionId: string | null,
 ): EditorState {
-  return applyViewCommand(state, {
-    type: 'select',
-    elementIds: selectionId === null ? [] : [selectionId],
-  });
+  return selectElements(state, selectionId === null ? [] : [selectionId]);
 }
 
 /** Toggles the inspector expansion stored by the tab's session snapshot. */
@@ -482,6 +549,20 @@ export function applySaveFailure(
   errors: Diagnostic[],
 ): EditorState {
   return { ...state, saveStatus: 'error', saveErrors: errors };
+}
+
+/**
+ * Abandons unsaved changes so a failed close can continue to the last
+ * complete file. The in-memory document only serves the closing window.
+ */
+export function discardUnsavedChanges(state: EditorState): EditorState {
+  return {
+    ...state,
+    dirty: false,
+    saveStatus: 'idle',
+    saveErrors: [],
+    pendingAction: null,
+  };
 }
 
 export function setPendingAction(

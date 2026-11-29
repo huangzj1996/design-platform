@@ -2,10 +2,13 @@ import {
   validateDesignDocument,
   type DesignDocument,
 } from '@design-ai/design-schema';
+import { shaderFillKey } from '@design-ai/editor-core';
 import { describe, expect, it } from 'vitest';
 import {
   buildCanvasScene,
   collectCanvasIconKeys,
+  collectCanvasImageUrls,
+  collectCanvasShaderFills,
   collectSceneSubtreeIds,
   findCanvasDropTarget,
   findCanvasSelection,
@@ -171,6 +174,88 @@ describe('buildCanvasScene', () => {
     });
 
     expect(collectCanvasIconKeys(document)).toEqual(['lucide/star']);
+  });
+
+  it('maps stroke alignment and line style onto shape and text nodes', () => {
+    const document = documentFrom({
+      version: 2,
+      variables: {
+        'stroke-color': { type: 'color', value: '#3366ff' },
+      },
+      children: [
+        {
+          id: 'inner-dashed',
+          type: 'rectangle',
+          width: 40,
+          height: 20,
+          stroke: {
+            fill: [{ type: 'color', color: '$stroke-color' }],
+            width: 2,
+            alignment: 'inner',
+            style: 'dashed',
+          },
+        },
+        {
+          id: 'default-center',
+          type: 'ellipse',
+          width: 20,
+          height: 20,
+          stroke: { fill: [{ type: 'color', color: '#000000' }] },
+        },
+        {
+          id: 'outer-dotted',
+          type: 'rectangle',
+          width: 30,
+          height: 30,
+          stroke: {
+            fill: [{ type: 'color', color: '#ff0000' }],
+            width: 4,
+            alignment: 'outer',
+            style: 'dotted',
+          },
+        },
+        {
+          id: 'text-stroke',
+          type: 'text',
+          textStyle: { content: '描边文字' },
+          fill: [{ type: 'color', color: '#111111' }],
+          stroke: {
+            fill: [{ type: 'color', color: '#00aa00' }],
+            width: 1,
+            style: 'solid',
+          },
+        },
+      ],
+    });
+
+    const scene = buildCanvasScene(document);
+    expect(findSceneNode(scene, 'inner-dashed').node).toMatchObject({
+      stroke: '#3366ff',
+      strokeWidth: 2,
+      strokeAlign: 'inside',
+      dashPattern: [4, 4],
+    });
+    expect(findSceneNode(scene, 'inner-dashed').node.strokeCap).toBe('none');
+    expect(findSceneNode(scene, 'default-center').node).toMatchObject({
+      strokeWidth: 1,
+      strokeAlign: 'center',
+    });
+    expect(
+      findSceneNode(scene, 'default-center').node.dashPattern,
+    ).toBeUndefined();
+    expect(findSceneNode(scene, 'outer-dotted').node).toMatchObject({
+      strokeAlign: 'outside',
+      dashPattern: [1, 3],
+      strokeCap: 'round',
+    });
+    expect(findSceneNode(scene, 'text-stroke').node).toMatchObject({
+      stroke: '#00aa00',
+      strokeWidth: 1,
+      strokeAlign: 'center',
+    });
+    expect(
+      findSceneNode(scene, 'text-stroke').node.dashPattern,
+    ).toBeUndefined();
   });
 
   it('resolves variable values for the scene while the document keeps references', () => {
@@ -551,5 +636,182 @@ describe('findCanvasDropTarget auto-layout insertion', () => {
       findCanvasDropTarget(autoScene, { x: 70, y: 70 }, draggedOne).insertion
         ?.line.x,
     ).toBe(55);
+  });
+});
+
+const imageDocument = documentFrom({
+  version: 2,
+  variables: {
+    photo: { type: 'string', value: 'assets/photo.png' },
+  },
+  children: [
+    {
+      id: 'card',
+      type: 'frame',
+      width: 120,
+      height: 80,
+      fill: [{ type: 'image', url: '$photo', mode: 'contain' }],
+      stroke: {
+        fill: [{ type: 'image', url: 'assets/stroke.png', mode: 'stretch' }],
+        width: 2,
+      },
+      children: [
+        {
+          id: 'inner',
+          type: 'rectangle',
+          width: 20,
+          height: 20,
+          fill: [{ type: 'image', url: 'assets/photo.png' }],
+        },
+        {
+          id: 'empty',
+          type: 'rectangle',
+          width: 20,
+          height: 20,
+          fill: [{ type: 'image', url: '' }],
+        },
+      ],
+    },
+  ],
+});
+
+describe('canvas image assets', () => {
+  it('collects resolved image references from fills and strokes', () => {
+    expect(collectCanvasImageUrls(imageDocument)).toEqual([
+      'assets/photo.png',
+      'assets/stroke.png',
+    ]);
+  });
+
+  it('passes resolved sources and fit modes to the scene paints', () => {
+    const scene = buildCanvasScene(imageDocument, undefined, (url) =>
+      url === 'assets/photo.png' ? 'data:image/png;base64,AAAA' : undefined,
+    );
+
+    expect(findSceneNode(scene, 'card').node.fill).toEqual({
+      type: 'image',
+      url: 'data:image/png;base64,AAAA',
+      mode: 'fit',
+    });
+    // Unresolved assets are hidden instead of painting a broken reference.
+    expect(findSceneNode(scene, 'card').node.stroke).toBeUndefined();
+    expect(findSceneNode(scene, 'inner').node.fill).toEqual({
+      type: 'image',
+      url: 'data:image/png;base64,AAAA',
+      mode: 'cover',
+    });
+  });
+});
+
+const shaderDocument = documentFrom({
+  version: 2,
+  variables: {
+    source: { type: 'string', value: 'shaders/glow.frag' },
+    half: { type: 'number', value: 0.5 },
+  },
+  children: [
+    {
+      id: 'card',
+      type: 'frame',
+      width: 120,
+      height: 80,
+      fill: [
+        { type: 'color', color: '#ffffff' },
+        {
+          type: 'shader',
+          url: '$source',
+          opacity: 0.5,
+          uniforms: { strength: '$half', enabled: true },
+        },
+      ],
+      stroke: {
+        fill: [{ type: 'shader', url: 'shaders/stroke.frag' }],
+        width: 2,
+      },
+      children: [
+        {
+          id: 'inner',
+          type: 'rectangle',
+          width: 20,
+          height: 20,
+          fill: [{ type: 'shader', url: 'shaders/glow.frag' }],
+        },
+        {
+          id: 'empty',
+          type: 'rectangle',
+          width: 20,
+          height: 20,
+          fill: [
+            { type: 'color', color: '#eeeeee' },
+            { type: 'shader', url: '' },
+          ],
+        },
+      ],
+    },
+  ],
+});
+
+describe('canvas shader fills', () => {
+  it('collects unique resolved shader requests with element sizes', () => {
+    expect(collectCanvasShaderFills(shaderDocument)).toEqual([
+      {
+        url: 'shaders/glow.frag',
+        uniforms: { strength: 0.5, enabled: true },
+        width: 120,
+        height: 80,
+      },
+      {
+        url: 'shaders/stroke.frag',
+        uniforms: {},
+        width: 120,
+        height: 80,
+      },
+      {
+        url: 'shaders/glow.frag',
+        uniforms: {},
+        width: 20,
+        height: 20,
+      },
+    ]);
+  });
+
+  it('passes rendered shader sources to the scene paints', () => {
+    const scene = buildCanvasScene(
+      shaderDocument,
+      undefined,
+      undefined,
+      (request) =>
+        request.url === 'shaders/glow.frag'
+          ? `data:image/png;base64,${shaderFillKey(request)}`
+          : undefined,
+    );
+
+    expect(findSceneNode(scene, 'card').node.fill).toEqual([
+      '#ffffff',
+      {
+        type: 'image',
+        url: `data:image/png;base64,${shaderFillKey({
+          url: 'shaders/glow.frag',
+          uniforms: { strength: 0.5, enabled: true },
+          width: 120,
+          height: 80,
+        })}`,
+        mode: 'stretch',
+        opacity: 0.5,
+      },
+    ]);
+    expect(findSceneNode(scene, 'inner').node.fill).toEqual({
+      type: 'image',
+      url: `data:image/png;base64,${shaderFillKey({
+        url: 'shaders/glow.frag',
+        uniforms: {},
+        width: 20,
+        height: 20,
+      })}`,
+      mode: 'stretch',
+    });
+    // Unresolved shader strokes and empty references are skipped.
+    expect(findSceneNode(scene, 'card').node.stroke).toBeUndefined();
+    expect(findSceneNode(scene, 'empty').node.fill).toBe('#eeeeee');
   });
 });

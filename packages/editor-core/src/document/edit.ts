@@ -1,11 +1,15 @@
 import {
   DESIGN_DOCUMENT_VERSION,
+  isPlainObject,
   type DesignDocument,
   type DesignElement,
   type ElementType,
 } from '@design-ai/design-schema';
 
 export type ElementPatch = Record<string, unknown>;
+
+/** Stroke paint applied when an edit first gives an element a stroke. */
+export const DEFAULT_STROKE_COLOR = '#000000';
 
 const NUMERIC_SUFFIX = /^[0-9]+$/;
 
@@ -166,7 +170,8 @@ export function addElement(
 
 /**
  * Merges a local patch into one element. Fields not present in the patch keep
- * their current value, and unrelated elements are returned unchanged.
+ * their current value, an explicit `undefined` removes a declaration so its
+ * default applies again, and unrelated elements are returned unchanged.
  */
 export function updateElement(
   document: DesignDocument,
@@ -180,9 +185,101 @@ export function updateElement(
   return {
     ...document,
     children: mapElements(document.children, (element) =>
-      element.id === id ? ({ ...element, ...patch } as DesignElement) : element,
+      element.id === id ? applyElementPatch(element, patch) : element,
     ),
   };
+}
+
+/**
+ * Merges one patch value into the current value. Plain objects merge
+ * recursively so a nested patch keeps sibling fields; an explicit undefined
+ * removes that key. Arrays and scalars replace the current value.
+ */
+function mergePatchValue(current: unknown, value: unknown): unknown {
+  if (!isPlainObject(current) || !isPlainObject(value)) {
+    return value;
+  }
+  const merged: Record<string, unknown> = { ...current };
+  for (const [key, nested] of Object.entries(value)) {
+    if (nested === undefined) {
+      delete merged[key];
+    } else {
+      merged[key] = mergePatchValue(merged[key], nested);
+    }
+  }
+  return merged;
+}
+
+/**
+ * Merges patch values into a plain JSON object. Nested patches combine with
+ * their declared object so sibling fields survive, while `undefined` removes
+ * the leaf and an object left without fields disappears.
+ */
+function mergePatch(
+  target: Record<string, unknown> | undefined,
+  patch: Record<string, unknown>,
+): Record<string, unknown> | undefined {
+  const next: Record<string, unknown> = { ...(target ?? {}) };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) {
+      delete next[key];
+      continue;
+    }
+    if (isPlainObject(value)) {
+      const merged = mergePatch(
+        isPlainObject(next[key]) ? next[key] : undefined,
+        value,
+      );
+      if (merged === undefined) {
+        delete next[key];
+      } else {
+        next[key] = merged;
+      }
+      continue;
+    }
+    next[key] = value;
+  }
+  return Object.keys(next).length === 0 ? undefined : next;
+}
+
+function applyElementPatch(
+  element: DesignElement,
+  patch: ElementPatch,
+): DesignElement {
+  const current = element as unknown as Record<string, unknown>;
+  const next = mergePatch(current, patch) ?? current;
+  if (
+    patch.stroke !== undefined &&
+    isPlainObject(next.stroke) &&
+    next.stroke.fill === undefined
+  ) {
+    // A stroke must declare paint, so first editing one of its other fields
+    // starts from the default black stroke.
+    next.stroke = {
+      fill: [{ type: 'color', color: DEFAULT_STROKE_COLOR }],
+      ...next.stroke,
+    };
+  }
+  return next as DesignElement;
+}
+
+/**
+ * Merges two element patches, keeping nested objects deep. `undefined` is a
+ * deletion marker, so a later clear overrides an earlier previewed value.
+ */
+export function mergeElementPatches(
+  base: ElementPatch,
+  patch: ElementPatch,
+): ElementPatch {
+  const next: ElementPatch = { ...base };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) {
+      next[key] = undefined;
+    } else {
+      next[key] = mergePatchValue(next[key], value);
+    }
+  }
+  return next;
 }
 
 /**

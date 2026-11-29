@@ -1,6 +1,7 @@
 import { Path } from '@leafer-ui/draw';
 import { validateDesignDocument } from '@design-ai/design-schema';
 import { describe, expect, it } from 'vitest';
+import type { ShaderFillSourceRequest } from '../src/fill-layers';
 import {
   createLeaferScene,
   selectedElementId,
@@ -108,6 +109,77 @@ describe('createLeaferScene', () => {
     expect(rectangle.node.stroke).toBe('#000000');
     expect(rectangle.node.strokeWidth).toBe(2);
     expect(rectangle.node.cornerRadius).toBe(4);
+  });
+
+  it('maps clipping declarations on non-frame element types', () => {
+    const clipped = documentFrom({
+      version: 2,
+      children: [
+        {
+          id: 'label',
+          type: 'text',
+          textStyle: {
+            content: '标题',
+            textGrowth: 'fixed-width-height',
+            width: 40,
+            height: 20,
+          },
+          clip: true,
+        },
+        {
+          id: 'star',
+          type: 'icon',
+          width: 20,
+          height: 20,
+          library: 'lucide',
+          icon: 'star',
+          clip: true,
+        },
+        { id: 'box', type: 'rectangle', width: 20, height: 20, clip: true },
+      ],
+    });
+
+    const scene = createLeaferScene(clipped);
+    const label = findNode(scene.roots, 'label');
+    const star = findNode(scene.roots, 'star');
+    const box = findNode(scene.roots, 'box');
+
+    expect(label.clips).toBe(true);
+    expect(label.node.textOverflow).toBe('hide');
+    expect(star.clips).toBe(true);
+    expect(star.node.overflow).toBe('hide');
+    expect(box.clips).toBe(true);
+    expect(box.node.data).toEqual({ elementId: 'box' });
+  });
+
+  it('stacks solid layers bottom to top with independent color alpha and layer opacity', () => {
+    const layered = documentFrom({
+      version: 2,
+      children: [
+        {
+          id: 'layered',
+          type: 'rectangle',
+          width: 20,
+          height: 10,
+          fill: [
+            { type: 'color', color: '#112233' },
+            { type: 'color', color: '#44556680' },
+            { type: 'color', color: '#778899', opacity: 0.25 },
+          ],
+        },
+      ],
+    });
+
+    const node = findNode(createLeaferScene(layered).roots, 'layered');
+
+    // Leafer paints array entries in order, so the stored bottom-to-top list
+    // puts the last layer on top. The alpha byte and layer opacity stay
+    // independent in the adapted paint.
+    expect(node.node.fill).toEqual([
+      '#112233',
+      '#44556680',
+      { type: 'solid', color: '#778899', opacity: 0.25 },
+    ]);
   });
 
   it('resolves variable references for rendering only', () => {
@@ -476,5 +548,482 @@ describe('icon paints', () => {
       expect(paint.data?.elementId).toBeUndefined();
       expect(selectedElementId(paint)).toBe('icon');
     }
+  });
+});
+
+describe('gradient paint adaptation', () => {
+  const gradientDocument = documentFrom({
+    version: 2,
+    variables: {
+      'brand-color': { type: 'color', value: '#3366ff' },
+      'middle-stop': { type: 'number', value: 0.4 },
+    },
+    children: [
+      {
+        id: 'linear',
+        type: 'rectangle',
+        width: 100,
+        height: 40,
+        fill: [
+          {
+            type: 'gradient',
+            gradientType: 'linear',
+            start: { x: 0, y: 0.25 },
+            end: { x: 1, y: 0.75 },
+            stops: [
+              { offset: 0, color: '#ffffff' },
+              { offset: '$middle-stop', color: '$brand-color' },
+              { offset: 1, color: '#112233' },
+            ],
+            opacity: 0.5,
+          },
+        ],
+      },
+      {
+        id: 'radial',
+        type: 'rectangle',
+        width: 100,
+        height: 50,
+        fill: [
+          {
+            type: 'gradient',
+            gradientType: 'radial',
+            center: { x: 0.25, y: 0.5 },
+            radius: 0.4,
+            stops: [
+              { offset: 0, color: '#ffffff' },
+              { offset: 1, color: '#000000' },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'angular',
+        type: 'rectangle',
+        width: 100,
+        height: 50,
+        fill: [
+          {
+            type: 'gradient',
+            gradientType: 'angular',
+            center: { x: 0.5, y: 0.5 },
+            rotation: 45,
+            stops: [
+              { offset: 0, color: '#ff0000' },
+              { offset: 1, color: '#0000ff' },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'mesh',
+        type: 'rectangle',
+        width: 100,
+        height: 50,
+        fill: [
+          {
+            type: 'gradient',
+            gradientType: 'mesh',
+            points: [
+              [
+                { x: 0, y: 0, color: '#ff0000' },
+                { x: 1, y: 0, color: '#00ff00' },
+              ],
+              [
+                { x: 0, y: 1, color: '#0000ff' },
+                { x: 1, y: 1, color: '#ffffff' },
+              ],
+            ],
+            opacity: 0.4,
+          },
+        ],
+      },
+    ],
+  });
+
+  it('maps linear geometry and resolves bound stops for rendering only', () => {
+    const linear = findNode(
+      createLeaferScene(gradientDocument).roots,
+      'linear',
+    );
+
+    expect(linear.node.fill).toEqual({
+      type: 'linear',
+      from: { type: 'percent', x: 0, y: 0.25 },
+      to: { type: 'percent', x: 1, y: 0.75 },
+      stops: [
+        { offset: 0, color: '#ffffff' },
+        { offset: 0.4, color: '#3366ff' },
+        { offset: 1, color: '#112233' },
+      ],
+      opacity: 0.5,
+    });
+    // The source keeps the references that the canvas resolved.
+    expect(linear.element).toMatchObject({
+      fill: [
+        {
+          type: 'gradient',
+          stops: [
+            { offset: 0, color: '#ffffff' },
+            { offset: '$middle-stop', color: '$brand-color' },
+            { offset: 1, color: '#112233' },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('maps radial center and radius onto a Leafer radial paint', () => {
+    const radial = findNode(
+      createLeaferScene(gradientDocument).roots,
+      'radial',
+    );
+
+    expect(radial.node.fill).toEqual({
+      type: 'radial',
+      from: { type: 'percent', x: 0.25, y: 0.5 },
+      to: { type: 'percent', x: 0.65, y: 0.5 },
+      stops: [
+        { offset: 0, color: '#ffffff' },
+        { offset: 1, color: '#000000' },
+      ],
+    });
+  });
+
+  it('maps angular center and rotation onto a Leafer conic paint', () => {
+    const angular = findNode(
+      createLeaferScene(gradientDocument).roots,
+      'angular',
+    );
+
+    expect(angular.node.fill).toEqual({
+      type: 'angular',
+      from: { type: 'percent', x: 0.5, y: 0.5 },
+      rotation: 45,
+      stops: [
+        { offset: 0, color: '#ff0000' },
+        { offset: 1, color: '#0000ff' },
+      ],
+    });
+  });
+
+  it('converts a mesh gradient into a stretchable image paint', () => {
+    const mesh = findNode(createLeaferScene(gradientDocument).roots, 'mesh');
+    const paint = mesh.node.fill as {
+      type: string;
+      url: string;
+      mode: string;
+      opacity?: number;
+    };
+
+    expect(paint).toMatchObject({
+      type: 'image',
+      mode: 'stretch',
+      opacity: 0.4,
+    });
+    expect(paint.url.startsWith('data:image/svg+xml,')).toBe(true);
+    const svg = decodeURIComponent(
+      paint.url.slice('data:image/svg+xml,'.length),
+    );
+    expect(svg).toContain('viewBox="0 0 100 100"');
+    // The 2x2 mesh is one cell subdivided into 16x16 interpolated polygons.
+    expect(svg.match(/<polygon /g)).toHaveLength(256);
+    expect(svg).toContain('points="0.00,0.00 6.25,0.00 6.25,6.25 0.00,6.25"');
+    expect(svg).toMatch(/fill="#[\da-f]{6}"/);
+  });
+
+  it('keeps mesh vertex positions and alpha in the rasterized paint', () => {
+    const moved = documentFrom({
+      version: 2,
+      children: [
+        {
+          id: 'mesh',
+          type: 'rectangle',
+          width: 100,
+          height: 50,
+          fill: [
+            {
+              type: 'gradient',
+              gradientType: 'mesh',
+              points: [
+                [
+                  { x: 0, y: 0, color: '#ff000080' },
+                  { x: 0.5, y: 0, color: '#00ff00' },
+                ],
+                [
+                  { x: 0, y: 1, color: '#0000ff' },
+                  { x: 1, y: 1, color: '#ffffff' },
+                ],
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const paint = findNode(createLeaferScene(moved).roots, 'mesh').node
+      .fill as { url: string };
+    const svg = decodeURIComponent(
+      paint.url.slice('data:image/svg+xml,'.length),
+    );
+
+    // The moved top-right vertex narrows the first cell's top edge.
+    expect(svg).toContain('points="0.00,0.00 3.13,0.00 3.32,6.25 0.00,6.25"');
+    expect(svg).toMatch(/fill-opacity="0\.[\d]+"/);
+  });
+
+  it('stacks gradients with solid layers in stored order', () => {
+    const layered = documentFrom({
+      version: 2,
+      children: [
+        {
+          id: 'layered',
+          type: 'rectangle',
+          width: 40,
+          height: 20,
+          fill: [
+            { type: 'color', color: '#112233' },
+            {
+              type: 'gradient',
+              gradientType: 'linear',
+              start: { x: 0, y: 0 },
+              end: { x: 1, y: 1 },
+              stops: [
+                { offset: 0, color: '#ff0000' },
+                { offset: 1, color: '#0000ff' },
+              ],
+              opacity: 0.5,
+            },
+            { type: 'color', color: '#ffffff80' },
+          ],
+        },
+      ],
+    });
+
+    const node = findNode(createLeaferScene(layered).roots, 'layered');
+    const paints = node.node.fill as Array<Record<string, unknown>>;
+
+    expect(paints).toHaveLength(3);
+    expect(paints[0]).toBe('#112233');
+    expect(paints[1]).toMatchObject({ type: 'linear', opacity: 0.5 });
+    expect(paints[2]).toBe('#ffffff80');
+  });
+});
+
+describe('image paint adaptation', () => {
+  const imageDocument = documentFrom({
+    version: 2,
+    variables: {
+      photo: { type: 'string', value: 'assets/local.png' },
+      remote: { type: 'string', value: 'https://example.com/remote.png' },
+    },
+    children: [
+      {
+        id: 'cover',
+        type: 'rectangle',
+        width: 100,
+        height: 50,
+        fill: [
+          { type: 'color', color: '#112233' },
+          { type: 'image', url: '$photo', mode: 'cover', opacity: 0.5 },
+        ],
+      },
+      {
+        id: 'contain',
+        type: 'rectangle',
+        width: 100,
+        height: 50,
+        fill: [{ type: 'image', url: '$remote', mode: 'contain' }],
+      },
+      {
+        id: 'stretch',
+        type: 'rectangle',
+        width: 100,
+        height: 50,
+        fill: [{ type: 'image', url: 'assets/stretch.png', mode: 'stretch' }],
+      },
+      {
+        id: 'default-mode',
+        type: 'rectangle',
+        width: 100,
+        height: 50,
+        fill: [{ type: 'image', url: 'assets/default.png' }],
+      },
+      {
+        id: 'empty',
+        type: 'rectangle',
+        width: 100,
+        height: 50,
+        fill: [
+          { type: 'color', color: '#ffffff' },
+          { type: 'image', url: '' },
+        ],
+      },
+    ],
+  });
+
+  it('maps fit modes and layer opacity onto Leafer image paints', () => {
+    expect(
+      findNode(createLeaferScene(imageDocument).roots, 'cover').node.fill,
+    ).toEqual([
+      '#112233',
+      {
+        type: 'image',
+        url: 'assets/local.png',
+        mode: 'cover',
+        opacity: 0.5,
+      },
+    ]);
+    expect(
+      findNode(createLeaferScene(imageDocument).roots, 'contain').node.fill,
+    ).toEqual({
+      type: 'image',
+      url: 'https://example.com/remote.png',
+      mode: 'fit',
+    });
+    expect(
+      findNode(createLeaferScene(imageDocument).roots, 'stretch').node.fill,
+    ).toEqual({
+      type: 'image',
+      url: 'assets/stretch.png',
+      mode: 'stretch',
+    });
+    expect(
+      findNode(createLeaferScene(imageDocument).roots, 'default-mode').node
+        .fill,
+    ).toEqual({
+      type: 'image',
+      url: 'assets/default.png',
+      mode: 'cover',
+    });
+  });
+
+  it('skips an image layer with an empty reference and keeps other layers', () => {
+    expect(
+      findNode(createLeaferScene(imageDocument).roots, 'empty').node.fill,
+    ).toBe('#ffffff');
+  });
+
+  it('resolves loadable sources and hides failed layers', () => {
+    const scene = createLeaferScene(imageDocument, {
+      resolveImageUrl: (url) =>
+        url === 'assets/local.png' ? 'data:image/png;base64,AAAA' : undefined,
+    });
+
+    expect(findNode(scene.roots, 'cover').node.fill).toEqual([
+      '#112233',
+      {
+        type: 'image',
+        url: 'data:image/png;base64,AAAA',
+        mode: 'cover',
+        opacity: 0.5,
+      },
+    ]);
+    expect(findNode(scene.roots, 'contain').node.fill).toBeUndefined();
+    expect(findNode(scene.roots, 'empty').node.fill).toBe('#ffffff');
+  });
+});
+
+describe('shader paint adaptation', () => {
+  const shaderDocument = documentFrom({
+    version: 2,
+    variables: {
+      source: { type: 'string', value: 'shaders/glow.frag' },
+      half: { type: 'number', value: 0.5 },
+    },
+    children: [
+      {
+        id: 'shaded',
+        type: 'rectangle',
+        width: 100,
+        height: 50,
+        fill: [
+          { type: 'color', color: '#112233' },
+          {
+            type: 'shader',
+            url: '$source',
+            opacity: 0.5,
+            uniforms: {
+              strength: '$half',
+              enabled: true,
+              offset: [0, 1],
+            },
+          },
+        ],
+        stroke: {
+          width: 2,
+          fill: [{ type: 'shader', url: 'shaders/stroke.frag' }],
+        },
+      },
+      {
+        id: 'empty',
+        type: 'rectangle',
+        width: 100,
+        height: 50,
+        fill: [
+          { type: 'color', color: '#ffffff' },
+          { type: 'shader', url: '' },
+        ],
+      },
+      {
+        id: 'unresolved',
+        type: 'rectangle',
+        width: 100,
+        height: 50,
+        fill: [{ type: 'shader', url: 'shaders/missing.frag' }],
+      },
+    ],
+  });
+
+  it('renders shader layers through resolved sources as stretch images', () => {
+    const requests: ShaderFillSourceRequest[] = [];
+    const scene = createLeaferScene(shaderDocument, {
+      resolveShaderFill: (request) => {
+        requests.push(request);
+        return request.url === 'shaders/glow.frag'
+          ? 'data:image/png;base64,SHADER'
+          : undefined;
+      },
+    });
+
+    expect(requests).toEqual([
+      {
+        url: 'shaders/glow.frag',
+        uniforms: { strength: 0.5, enabled: true, offset: [0, 1] },
+        width: 100,
+        height: 50,
+      },
+      {
+        url: 'shaders/stroke.frag',
+        uniforms: {},
+        width: 100,
+        height: 50,
+      },
+      {
+        url: 'shaders/missing.frag',
+        uniforms: {},
+        width: 100,
+        height: 50,
+      },
+    ]);
+    expect(findNode(scene.roots, 'shaded').node.fill).toEqual([
+      '#112233',
+      {
+        type: 'image',
+        url: 'data:image/png;base64,SHADER',
+        mode: 'stretch',
+        opacity: 0.5,
+      },
+    ]);
+    // Unresolved shader strokes are hidden instead of painting a broken source.
+    expect(findNode(scene.roots, 'shaded').node.stroke).toBeUndefined();
+  });
+
+  it('skips empty and unresolved shader layers while other layers render', () => {
+    const scene = createLeaferScene(shaderDocument, {
+      resolveShaderFill: () => undefined,
+    });
+
+    expect(findNode(scene.roots, 'empty').node.fill).toBe('#ffffff');
+    expect(findNode(scene.roots, 'unresolved').node.fill).toBeUndefined();
   });
 });

@@ -1,0 +1,3015 @@
+// @vitest-environment jsdom
+
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from 'vitest';
+import type { ResolvedShaderUniforms } from '@design-ai/editor-core';
+import { App, type AppProps } from '../src/electron-render/App';
+import {
+  copyImageAsset,
+  loadImageAssets,
+} from '../src/electron-main/image-assets';
+import { loadShaderAssets } from '../src/electron-main/shader-assets';
+import { readDesignFile } from '../src/electron-main/read-design-file';
+import { DesignFileSaver } from '../src/electron-main/save-design-file';
+import type {
+  OpenDesignFileResult,
+  SaveDesignFileInput,
+  SaveDesignFileResult,
+} from '../src/electron-preload/contract';
+import { findSceneNode, TestCanvasRegistry } from './test-canvas-engine';
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean;
+}
+
+let container: HTMLDivElement;
+let root: Root;
+let directory: string;
+let saver: DesignFileSaver;
+let writeLog: string[];
+let openDesignFile: () => Promise<OpenDesignFileResult>;
+let saveDesignFile: (
+  input: SaveDesignFileInput,
+) => Promise<SaveDesignFileResult>;
+let confirmCloseCalls: number;
+let closeListeners: Set<() => void>;
+let canvas: TestCanvasRegistry;
+
+beforeAll(() => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+});
+
+afterAll(() => {
+  delete (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean })
+    .IS_REACT_ACT_ENVIRONMENT;
+});
+
+beforeEach(async () => {
+  directory = await mkdtemp(path.join(tmpdir(), 'design-ai-property-'));
+  container = document.createElement('div');
+  document.body.append(container);
+  writeLog = [];
+  confirmCloseCalls = 0;
+  closeListeners = new Set();
+  canvas = new TestCanvasRegistry();
+
+  saver = new DesignFileSaver({
+    projectDirectory: directory,
+    dependencies: {
+      writeFile: async (target, contents, options) => {
+        writeLog.push(contents);
+        await writeFile(target, contents, options);
+      },
+    },
+  });
+  openDesignFile = async () => ({ status: 'cancelled' });
+  saveDesignFile = (input) => saver.save(input);
+});
+
+afterEach(async () => {
+  await act(async () => {
+    root.unmount();
+  });
+  container.remove();
+  await rm(directory, { recursive: true, force: true });
+});
+
+const propertyDocument = {
+  version: 2,
+  children: [
+    {
+      id: 'item',
+      type: 'rectangle',
+      x: 10,
+      y: 20,
+      width: 80,
+      height: 40,
+      opacity: 0.8,
+      rotation: 15,
+      cornerRadius: 6,
+      fill: [{ type: 'color', color: '#dbeafe' }],
+    },
+  ],
+};
+
+const defaultsDocument = {
+  version: 2,
+  children: [
+    {
+      id: 'default-item',
+      type: 'rectangle',
+      width: 80,
+      height: 40,
+    },
+  ],
+};
+
+const strokedDocument = {
+  version: 2,
+  children: [
+    {
+      id: 'stroke-item',
+      type: 'rectangle',
+      x: 10,
+      y: 20,
+      width: 80,
+      height: 40,
+      fill: [{ type: 'color', color: '#ffffff' }],
+      stroke: {
+        fill: [{ type: 'color', color: '#123456' }],
+        width: 2,
+        alignment: 'center',
+        style: 'solid',
+      },
+    },
+    {
+      id: 'plain-item',
+      type: 'rectangle',
+      width: 20,
+      height: 20,
+    },
+    {
+      id: 'caption',
+      type: 'text',
+      textStyle: { content: '描边文字' },
+      stroke: {
+        fill: [{ type: 'color', color: '#000000' }],
+        width: 1,
+      },
+    },
+  ],
+};
+
+const autoLayoutDocument = {
+  version: 2,
+  children: [
+    {
+      id: 'board',
+      type: 'frame',
+      layout: 'vertical',
+      width: 300,
+      height: 200,
+      padding: [16, 16, 16, 16],
+      gap: 8,
+      children: [
+        {
+          id: 'auto-item',
+          type: 'rectangle',
+          width: 80,
+          height: 40,
+        },
+      ],
+    },
+  ],
+};
+
+const layoutDocument = {
+  version: 2,
+  children: [
+    {
+      id: 'board',
+      type: 'frame',
+      layout: 'vertical',
+      width: 300,
+      height: 200,
+      padding: [10, 20, 30, 40],
+      gap: 8,
+      children: [
+        { id: 'auto-item', type: 'rectangle', width: 80, height: 40 },
+        {
+          id: 'auto-fill',
+          type: 'rectangle',
+          width: 'fill_container',
+          height: 20,
+        },
+      ],
+    },
+    {
+      id: 'empty',
+      type: 'frame',
+      layout: 'vertical',
+      x: 0,
+      y: 240,
+      width: 50,
+      height: 50,
+    },
+  ],
+};
+
+const sizeModeDocument = {
+  version: 2,
+  children: [
+    {
+      id: 'hug',
+      type: 'frame',
+      layout: 'vertical',
+      width: 100,
+      height: 80,
+      children: [{ id: 'hug-child', type: 'rectangle', width: 30, height: 20 }],
+    },
+    {
+      id: 'fill-parent',
+      type: 'frame',
+      x: 200,
+      layout: 'vertical',
+      width: 120,
+      height: 80,
+      children: [
+        { id: 'fill-child', type: 'rectangle', width: 10, height: 10 },
+      ],
+    },
+  ],
+};
+
+const textDimensionDocument = {
+  version: 2,
+  children: [
+    {
+      id: 'fixed-title',
+      type: 'text',
+      textStyle: {
+        content: '标题',
+        textGrowth: 'fixed-width',
+        width: 100,
+        fontSize: 16,
+      },
+    },
+    {
+      id: 'auto-title',
+      type: 'text',
+      x: 0,
+      y: 50,
+      textStyle: { content: '自动', fontSize: 16 },
+    },
+  ],
+};
+
+const textTypographyDocument = {
+  version: 2,
+  children: [
+    {
+      id: 'title',
+      type: 'text',
+      textStyle: {
+        content: '标题',
+        fontFamily: 'Georgia',
+        fontSize: 20,
+        fontWeight: 600,
+        lineHeight: 1.5,
+        textAlign: 'center',
+        textGrowth: 'fixed-width',
+        width: 120,
+      },
+    },
+    {
+      id: 'plain',
+      type: 'text',
+      x: 0,
+      y: 40,
+      textStyle: { content: '纯文本' },
+    },
+    { id: 'box', type: 'rectangle', x: 200, width: 20, height: 20 },
+  ],
+};
+
+const autoGrowthDocument = {
+  version: 2,
+  children: [
+    {
+      id: 'grow',
+      type: 'text',
+      textStyle: { content: '自适应标题', fontSize: 16 },
+    },
+  ],
+};
+
+async function writeJson(name: string, value: unknown): Promise<string> {
+  const filePath = path.join(directory, name);
+  await writeFile(filePath, JSON.stringify(value), 'utf8');
+  return filePath;
+}
+
+async function openJson(filePath: string): Promise<void> {
+  const result = await readDesignFile(filePath);
+  if (result.status === 'opened') {
+    saver.rememberSaved(result.filePath, result.document);
+  }
+  openDesignFile = async () => result;
+}
+
+interface RenderOptions {
+  saveDelayMs?: number;
+  chooseImageAsset?: AppProps['chooseImageAsset'];
+  loadImageAssets?: AppProps['loadImageAssets'];
+  loadShaderAssets?: AppProps['loadShaderAssets'];
+  renderShaderFill?: AppProps['renderShaderFill'];
+}
+
+async function renderApp({
+  saveDelayMs,
+  chooseImageAsset,
+  loadImageAssets,
+  loadShaderAssets,
+  renderShaderFill,
+}: RenderOptions = {}): Promise<void> {
+  root = createRoot(container);
+  await act(async () => {
+    root.render(
+      <App
+        openDesignFile={() => openDesignFile()}
+        saveDesignFile={(input) => saveDesignFile(input)}
+        subscribeCloseRequest={(listener) => {
+          closeListeners.add(listener);
+          return () => closeListeners.delete(listener);
+        }}
+        confirmClose={() => {
+          confirmCloseCalls += 1;
+        }}
+        saveDelayMs={saveDelayMs}
+        createCanvasEngine={canvas.factory}
+        chooseImageAsset={chooseImageAsset}
+        loadImageAssets={loadImageAssets}
+        loadShaderAssets={loadShaderAssets}
+        renderShaderFill={renderShaderFill}
+      />,
+    );
+  });
+}
+
+async function startWithDocument(
+  name: string,
+  document: unknown,
+  options: RenderOptions = {},
+): Promise<string> {
+  const filePath = await writeJson(name, document);
+  await openJson(filePath);
+  await renderApp(options);
+  await clickButton('打开设计稿');
+  return filePath;
+}
+
+async function settle(rounds = 25): Promise<void> {
+  for (let round = 0; round < rounds; round += 1) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+}
+
+function buttonByText(text: string): HTMLButtonElement {
+  const button = [...container.querySelectorAll('button')].find((candidate) =>
+    candidate.textContent?.includes(text),
+  );
+  if (!button) {
+    throw new Error(`Button "${text}" not found`);
+  }
+  return button;
+}
+
+async function clickButton(text: string): Promise<void> {
+  const button = buttonByText(text);
+  await act(async () => {
+    button.closest('details')?.querySelector('summary')?.click();
+    button.click();
+  });
+  await settle();
+}
+
+async function click(element: HTMLElement | Element): Promise<void> {
+  await act(async () => {
+    (element as HTMLElement).click();
+  });
+  await settle(3);
+}
+
+function layerRow(id: string): HTMLElement {
+  const row = container.querySelector<HTMLElement>(
+    `[data-layer-id="${id}"] .layer-row`,
+  );
+  if (row === null) {
+    throw new Error(`Layer row ${id} not found`);
+  }
+  return row;
+}
+
+async function selectLayer(id: string): Promise<void> {
+  await act(async () => {
+    layerRow(id).click();
+  });
+  await settle();
+}
+
+function propertyInput(label: string): HTMLInputElement {
+  const input = container.querySelector<HTMLInputElement>(
+    `[data-testid="property-panel"] [aria-label="${label}"]`,
+  );
+  if (input === null) {
+    throw new Error(`Property input "${label}" not found`);
+  }
+  return input;
+}
+
+function propertySelect(label: string): HTMLSelectElement {
+  const select = container.querySelector<HTMLSelectElement>(
+    `[data-testid="property-panel"] select[aria-label="${label}"]`,
+  );
+  if (select === null) {
+    throw new Error(`Property select "${label}" not found`);
+  }
+  return select;
+}
+
+/** Sets a controlled input or select value through React's native setter. */
+async function setNativeValue(
+  element: HTMLInputElement | HTMLSelectElement,
+  value: string,
+  eventType: 'input' | 'change',
+): Promise<void> {
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(element) as object,
+      'value',
+    )?.set;
+    setter?.call(element, value);
+    element.dispatchEvent(new Event(eventType, { bubbles: true }));
+  });
+  await settle(3);
+}
+
+async function selectOption(label: string, value: string): Promise<void> {
+  await setNativeValue(propertySelect(label), value, 'change');
+}
+
+async function confirmColor(label: string): Promise<void> {
+  const input = propertyInput(label);
+  await act(async () => {
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await settle(3);
+}
+
+function propertyControl(testId: string): HTMLElement | null {
+  return container.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+}
+
+async function setInput(label: string, value: string): Promise<void> {
+  await setNativeValue(propertyInput(label), value, 'input');
+}
+
+/** Dispatches a cancelable keydown on a property field and returns it. */
+async function pressKey(
+  label: string,
+  key: string,
+  options: KeyboardEventInit = {},
+): Promise<KeyboardEvent> {
+  const event = new KeyboardEvent('keydown', {
+    key,
+    bubbles: true,
+    cancelable: true,
+    ...options,
+  });
+  await act(async () => {
+    propertyInput(label).dispatchEvent(event);
+  });
+  await settle(3);
+  return event;
+}
+
+async function blur(label: string): Promise<void> {
+  const input = propertyInput(label);
+  await act(async () => {
+    input.focus();
+    input.blur();
+  });
+  await settle(3);
+}
+
+async function requestClose(): Promise<void> {
+  await act(async () => {
+    for (const listener of closeListeners) {
+      listener();
+    }
+  });
+  await settle();
+}
+
+function sceneNode(id: string) {
+  return findSceneNode(canvas.engine?.scene ?? null, id);
+}
+
+async function readSaved(filePath: string): Promise<Record<string, unknown>> {
+  return JSON.parse(await readFile(filePath, 'utf8')) as Record<
+    string,
+    unknown
+  >;
+}
+
+function savedItem(saved: Record<string, unknown>): unknown {
+  return (saved.children as Array<Record<string, unknown>>)[0];
+}
+
+describe('config-driven property inspector', () => {
+  it('shows defaults with units without writing or adding history', async () => {
+    await startWithDocument('defaults.json', defaultsDocument);
+    await selectLayer('default-item');
+
+    expect(propertyInput('X').value).toBe('0');
+    expect(propertyInput('Y').value).toBe('0');
+    expect(propertyInput('旋转').value).toBe('0');
+    expect(propertyInput('不透明度').value).toBe('100');
+    expect(propertyInput('圆角').value).toBe('0');
+    for (const id of ['x', 'y', 'rotation', 'opacity', 'cornerRadius']) {
+      expect(propertyControl(`property-${id}-default`)).not.toBeNull();
+    }
+    expect(container.textContent).toContain('px');
+    expect(container.textContent).toContain('°');
+    expect(container.textContent).toContain('%');
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    await requestClose();
+    expect(confirmCloseCalls).toBe(1);
+    expect(writeLog).toHaveLength(0);
+  });
+
+  it('previews position immediately and commits one undo step on Enter', async () => {
+    const filePath = await startWithDocument('position.json', propertyDocument);
+    await selectLayer('item');
+    expect(propertyInput('X').value).toBe('10');
+
+    await setInput('X', '120');
+    expect(sceneNode('item').box).toMatchObject({ x: 120, y: 20 });
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    await pressKey('X', 'Enter');
+    expect(propertyInput('X').value).toBe('120');
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    await clickButton('撤销');
+    expect(propertyInput('X').value).toBe('10');
+    expect(sceneNode('item').box).toMatchObject({ x: 10, y: 20 });
+    expect(buttonByText('重做').disabled).toBe(false);
+
+    await clickButton('重做');
+    expect(propertyInput('X').value).toBe('120');
+    await requestClose();
+
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({ id: 'item', x: 120, y: 20 });
+    const reopened = await readDesignFile(filePath);
+    expect(reopened.status).toBe('opened');
+    if (reopened.status !== 'opened') {
+      return;
+    }
+    await pageReload(filePath);
+    expect(sceneNode('item').box).toMatchObject({ x: 120, y: 20 });
+  });
+
+  it('commits a numeric edit on blur', async () => {
+    await startWithDocument('blur.json', propertyDocument);
+    await selectLayer('item');
+
+    await setInput('旋转', '45');
+    await blur('旋转');
+
+    expect(buttonByText('撤销').disabled).toBe(false);
+    expect(sceneNode('item').node).toMatchObject({ rotation: 45 });
+    await clickButton('撤销');
+    expect(propertyInput('旋转').value).toBe('15');
+    expect(sceneNode('item').node).toMatchObject({ rotation: 15 });
+  });
+
+  it('restores the committed value on Escape without history', async () => {
+    const filePath = await startWithDocument('escape.json', propertyDocument);
+    await selectLayer('item');
+
+    await setInput('X', '120');
+    expect(sceneNode('item').box).toMatchObject({ x: 120 });
+    await pressKey('X', 'Escape');
+
+    expect(propertyInput('X').value).toBe('10');
+    expect(sceneNode('item').box).toMatchObject({ x: 10 });
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    await requestClose();
+    expect(writeLog).toHaveLength(0);
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({ x: 10 });
+  });
+
+  it('restores an invalid draft on blur, prompts and saves nothing', async () => {
+    const filePath = await startWithDocument(
+      'invalid-blur.json',
+      propertyDocument,
+    );
+    await selectLayer('item');
+
+    await setInput('不透明度', '120');
+    expect(propertyControl('property-opacity-invalid')).not.toBeNull();
+
+    await blur('不透明度');
+
+    expect(propertyInput('不透明度').value).toBe('80');
+    expect(propertyControl('property-opacity-invalid')).toBeNull();
+    expect(
+      container.querySelector('[data-testid="input-notice"]'),
+    ).not.toBeNull();
+    expect(container.textContent).toContain('输入无效');
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    await requestClose();
+    expect(writeLog).toHaveLength(0);
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({ opacity: 0.8 });
+  });
+
+  it('stores opacity as a fraction and clears it back to the default', async () => {
+    const filePath = await startWithDocument('opacity.json', propertyDocument);
+    await selectLayer('item');
+    expect(propertyInput('不透明度').value).toBe('80');
+
+    await setInput('不透明度', '40');
+    await pressKey('不透明度', 'Enter');
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({ opacity: 0.4 });
+
+    await setInput('不透明度', '');
+    await pressKey('不透明度', 'Enter');
+    expect(propertyInput('不透明度').value).toBe('100');
+    expect(propertyControl('property-opacity-default')).not.toBeNull();
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    // Clearing is one history step, so the first undo restores 40% and the
+    // second restores the originally saved 80%.
+    await clickButton('撤销');
+    expect(propertyInput('不透明度').value).toBe('40');
+    await clickButton('撤销');
+    expect(propertyInput('不透明度').value).toBe('80');
+    expect(propertyInput('X').value).toBe('10');
+  });
+
+  it('keeps values unchanged when an edit completes with no change', async () => {
+    await startWithDocument('unchanged.json', propertyDocument);
+    await selectLayer('item');
+
+    await setInput('X', '10');
+    await pressKey('X', 'Enter');
+
+    expect(buttonByText('撤销').disabled).toBe(true);
+    expect(propertyInput('X').value).toBe('10');
+  });
+
+  it('disables auto-layout coordinates and explains why', async () => {
+    await startWithDocument('auto-layout.json', autoLayoutDocument);
+    await selectLayer('auto-item');
+
+    expect(propertyInput('X').disabled).toBe(true);
+    expect(propertyInput('Y').disabled).toBe(true);
+    expect(
+      propertyControl('property-x-disabled-reason')?.textContent,
+    ).toContain('自动布局');
+    expect(propertyInput('不透明度').disabled).toBe(false);
+    expect(propertyInput('圆角').disabled).toBe(false);
+  });
+
+  it('commits a pending draft before switching selection', async () => {
+    await startWithDocument('switch.json', {
+      version: 2,
+      children: [
+        ...propertyDocument.children,
+        {
+          id: 'other',
+          type: 'rectangle',
+          x: 1,
+          y: 2,
+          width: 10,
+          height: 10,
+        },
+      ],
+    });
+    await selectLayer('item');
+
+    await setInput('X', '120');
+    await selectLayer('other');
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    await selectLayer('item');
+    expect(propertyInput('X').value).toBe('120');
+    await clickButton('撤销');
+    expect(propertyInput('X').value).toBe('10');
+  });
+
+  it('commits a pending draft before closing and saving', async () => {
+    const filePath = await startWithDocument(
+      'close-draft.json',
+      propertyDocument,
+    );
+    await selectLayer('item');
+
+    await setInput('X', '120');
+    await requestClose();
+
+    expect(confirmCloseCalls).toBe(1);
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({ x: 120 });
+  });
+
+  it('keeps an uncommitted draft out of an in-flight autosave', async () => {
+    await startWithDocument(
+      'draft-autosave.json',
+      {
+        version: 2,
+        children: [
+          ...propertyDocument.children,
+          { id: 'caption', type: 'text', textStyle: { content: '原标题' } },
+        ],
+      },
+      { saveDelayMs: 10 },
+    );
+    await selectLayer('caption');
+    await setInput('文案', '已提交文案');
+    await selectLayer('item');
+    await setInput('X', '120');
+
+    // The committed text edit triggers autosave while X is only a preview.
+    await settle(120);
+    expect(writeLog.length).toBeGreaterThan(0);
+    const autosaved = JSON.parse(writeLog[0] ?? '{}') as {
+      children: Array<Record<string, unknown>>;
+    };
+    expect(autosaved.children[0]).toMatchObject({ id: 'item', x: 10 });
+    expect(autosaved.children[1]).toMatchObject({
+      id: 'caption',
+      textStyle: { content: '已提交文案' },
+    });
+    expect(sceneNode('item').box).toMatchObject({ x: 120 });
+
+    await pressKey('X', 'Enter');
+    await settle(120);
+    const committed = JSON.parse(writeLog.at(-1) ?? '{}') as {
+      children: Array<Record<string, unknown>>;
+    };
+    expect(committed.children[0]).toMatchObject({ id: 'item', x: 120 });
+  });
+
+  it('collapses a property group and restores it on the second click', async () => {
+    await startWithDocument('collapse.json', propertyDocument);
+    await selectLayer('item');
+    const toggle = propertyControl('property-group-position-toggle');
+    expect(toggle?.getAttribute('aria-expanded')).toBe('true');
+
+    await click(toggle!);
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false');
+    expect(
+      container.querySelector(
+        '[data-testid="property-panel"] [aria-label="X"]',
+      ),
+    ).toBeNull();
+
+    await click(toggle!);
+    expect(propertyInput('X').value).toBe('10');
+  });
+});
+
+describe('config-driven stroke inspector', () => {
+  it('shows stored stroke fields in the shape group and maps them to the canvas', async () => {
+    await startWithDocument('stroke-values.json', strokedDocument);
+    await selectLayer('stroke-item');
+
+    expect(propertyInput('描边颜色').value).toBe('#123456');
+    expect(propertyInput('描边宽度').value).toBe('2');
+    expect(propertySelect('描边位置').value).toBe('center');
+    expect(propertySelect('描边线型').value).toBe('solid');
+    expect(propertyControl('property-group-shape')).not.toBeNull();
+    expect(sceneNode('stroke-item').node).toMatchObject({
+      stroke: '#123456',
+      strokeWidth: 2,
+      strokeAlign: 'center',
+      dashPattern: undefined,
+    });
+    expect(propertyControl('stroke-section')).toBeNull();
+  });
+
+  it('shows stroke defaults without writing them to the document', async () => {
+    const filePath = await startWithDocument('stroke-defaults.json', {
+      version: 2,
+      children: [
+        { id: 'plain-item', type: 'rectangle', width: 20, height: 20 },
+      ],
+    });
+    await selectLayer('plain-item');
+
+    expect(propertyInput('描边颜色').value).toBe('#000000');
+    expect(propertyInput('描边宽度').value).toBe('1');
+    expect(propertySelect('描边位置').value).toBe('');
+    expect(propertySelect('描边线型').value).toBe('');
+    for (const id of [
+      'strokeColor',
+      'strokeWidth',
+      'strokeAlignment',
+      'strokeStyle',
+    ]) {
+      expect(propertyControl(`property-${id}-default`)).not.toBeNull();
+    }
+    expect(sceneNode('plain-item').node.stroke).toBeFalsy();
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    await requestClose();
+    expect(confirmCloseCalls).toBe(1);
+    expect(writeLog).toHaveLength(0);
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({ id: 'plain-item' });
+    expect(savedItem(saved)).not.toHaveProperty('stroke');
+  });
+
+  it('removes the whole stroke and restores it with one undo step', async () => {
+    await startWithDocument('stroke-remove.json', strokedDocument);
+    await selectLayer('stroke-item');
+
+    await click(propertyControl('stroke-remove')!);
+    expect(sceneNode('stroke-item').node.stroke).toBeFalsy();
+    expect(propertyControl('property-strokeColor-default')).not.toBeNull();
+    expect(propertyControl('stroke-remove')).toBeNull();
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    await clickButton('撤销');
+    expect(sceneNode('stroke-item').node).toMatchObject({
+      stroke: '#123456',
+      strokeWidth: 2,
+    });
+    expect(propertyControl('stroke-remove')).not.toBeNull();
+  });
+
+  it('previews a color on input and commits it when the picker closes', async () => {
+    await startWithDocument('stroke-color.json', strokedDocument);
+    await selectLayer('stroke-item');
+
+    await setInput('描边颜色', '#ff0000');
+    expect(sceneNode('stroke-item').node.stroke).toBe('#ff0000');
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    await confirmColor('描边颜色');
+    expect(sceneNode('stroke-item').node.stroke).toBe('#ff0000');
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    await clickButton('撤销');
+    expect(propertyInput('描边颜色').value).toBe('#123456');
+    expect(sceneNode('stroke-item').node.stroke).toBe('#123456');
+  });
+
+  it('previews stroke width and commits one undo step on Enter', async () => {
+    await startWithDocument('stroke-width.json', strokedDocument);
+    await selectLayer('stroke-item');
+
+    await setInput('描边宽度', '6');
+    expect(sceneNode('stroke-item').node.strokeWidth).toBe(6);
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    await pressKey('描边宽度', 'Enter');
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    await clickButton('撤销');
+    expect(propertyInput('描边宽度').value).toBe('2');
+    expect(sceneNode('stroke-item').node.strokeWidth).toBe(2);
+  });
+
+  it('clears the optional width back to its default with one undo step', async () => {
+    await startWithDocument('stroke-clear.json', strokedDocument);
+    await selectLayer('stroke-item');
+
+    await setInput('描边宽度', '');
+    await pressKey('描边宽度', 'Enter');
+
+    expect(propertyInput('描边宽度').value).toBe('1');
+    expect(propertyControl('property-strokeWidth-default')).not.toBeNull();
+    expect(sceneNode('stroke-item').node.strokeWidth).toBe(1);
+
+    await clickButton('撤销');
+    expect(propertyInput('描边宽度').value).toBe('2');
+    expect(propertyControl('property-strokeWidth-default')).toBeNull();
+    expect(sceneNode('stroke-item').node.strokeWidth).toBe(2);
+  });
+
+  it('commits enum selections immediately and maps them to the canvas', async () => {
+    await startWithDocument('stroke-enums.json', strokedDocument);
+    await selectLayer('stroke-item');
+
+    await selectOption('描边位置', 'outer');
+    expect(buttonByText('撤销').disabled).toBe(false);
+    expect(sceneNode('stroke-item').node.strokeAlign).toBe('outside');
+
+    await selectOption('描边线型', 'dotted');
+    expect(sceneNode('stroke-item').node.dashPattern).toEqual([1, 3]);
+    expect(sceneNode('stroke-item').node.strokeCap).toBe('round');
+
+    await clickButton('撤销');
+    expect(propertySelect('描边线型').value).toBe('solid');
+    expect(sceneNode('stroke-item').node.dashPattern).toBeUndefined();
+    expect(sceneNode('stroke-item').node.strokeCap).toBe('none');
+
+    await clickButton('撤销');
+    expect(propertySelect('描边位置').value).toBe('center');
+    expect(sceneNode('stroke-item').node.strokeAlign).toBe('center');
+
+    await selectOption('描边位置', '');
+    expect(propertySelect('描边位置').value).toBe('');
+    expect(propertyControl('property-strokeAlignment-default')).not.toBeNull();
+    await clickButton('撤销');
+    expect(propertySelect('描边位置').value).toBe('center');
+    expect(propertyControl('property-strokeAlignment-default')).toBeNull();
+  });
+
+  it('edits text stroke and keeps it across save and reopen', async () => {
+    const filePath = await startWithDocument(
+      'stroke-text.json',
+      strokedDocument,
+    );
+    await selectLayer('stroke-item');
+
+    await setInput('描边颜色', '#ff0000');
+    await confirmColor('描边颜色');
+    await setInput('描边宽度', '3');
+    await pressKey('描边宽度', 'Enter');
+    await selectOption('描边位置', 'inner');
+    await selectOption('描边线型', 'dashed');
+
+    await selectLayer('caption');
+    await selectOption('描边位置', 'outer');
+    await selectOption('描边线型', 'solid');
+    expect(sceneNode('caption').node).toMatchObject({
+      stroke: '#000000',
+      strokeWidth: 1,
+      strokeAlign: 'outside',
+    });
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    const children = saved.children as Array<Record<string, unknown>>;
+    expect(children[0]).toMatchObject({
+      stroke: {
+        fill: [{ type: 'color', color: '#ff0000' }],
+        width: 3,
+        alignment: 'inner',
+        style: 'dashed',
+      },
+    });
+    expect(children[2]).toMatchObject({
+      stroke: {
+        fill: [{ type: 'color', color: '#000000' }],
+        width: 1,
+        alignment: 'outer',
+        style: 'solid',
+      },
+    });
+
+    await openJson(filePath);
+    await clickButton('打开设计稿');
+    await selectLayer('stroke-item');
+    expect(propertyInput('描边颜色').value).toBe('#ff0000');
+    expect(propertyInput('描边宽度').value).toBe('3');
+    expect(propertySelect('描边位置').value).toBe('inner');
+    expect(propertySelect('描边线型').value).toBe('dashed');
+    expect(sceneNode('stroke-item').node).toMatchObject({
+      stroke: '#ff0000',
+      strokeWidth: 3,
+      strokeAlign: 'inside',
+      dashPattern: [4, 4],
+    });
+  });
+});
+
+describe('config-driven layout properties', () => {
+  it('shows layout capabilities and disables inert leaf fields', async () => {
+    await startWithDocument('layout-capabilities.json', propertyDocument);
+    await selectLayer('item');
+
+    expect(propertyControl('property-group-layout')).not.toBeNull();
+    expect(propertyInput('宽度').value).toBe('80');
+    expect(propertyInput('高度').value).toBe('40');
+    expect(propertySelect('宽度模式').value).toBe('fixed');
+    expect(propertyInput('宽度').disabled).toBe(false);
+    expect(propertyInput('高度').disabled).toBe(false);
+
+    expect(propertyInput('间距').disabled).toBe(true);
+    expect(
+      propertyControl('property-gap-disabled-reason')?.textContent,
+    ).toContain('没有子节点');
+    expect(propertyInput('内边距').disabled).toBe(true);
+    expect(
+      propertyControl('property-padding-disabled-reason')?.textContent,
+    ).toContain('没有子节点');
+    expect(propertySelect('主轴对齐').disabled).toBe(true);
+    expect(propertySelect('交叉轴对齐').disabled).toBe(true);
+    expect(propertyInput('裁剪内容').disabled).toBe(false);
+    // Only frames expose the layout mode selector.
+    expect(propertyControl('property-layout')).toBeNull();
+  });
+
+  it('previews fixed sizes and saves them across reopening', async () => {
+    const filePath = await startWithDocument(
+      'fixed-size.json',
+      propertyDocument,
+    );
+    await selectLayer('item');
+
+    await setInput('宽度', '120');
+    expect(sceneNode('item').box).toMatchObject({ width: 120 });
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    await pressKey('宽度', 'Enter');
+    expect(buttonByText('撤销').disabled).toBe(false);
+    await setInput('高度', '60');
+    await pressKey('高度', 'Enter');
+    expect(sceneNode('item').box).toMatchObject({ width: 120, height: 60 });
+
+    await clickButton('撤销');
+    expect(propertyInput('高度').value).toBe('40');
+    await clickButton('重做');
+    expect(propertyInput('高度').value).toBe('60');
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      id: 'item',
+      width: 120,
+      height: 60,
+    });
+
+    await openJson(filePath);
+    await clickButton('打开设计稿');
+    await selectLayer('item');
+    expect(sceneNode('item').box).toMatchObject({ width: 120, height: 60 });
+  });
+
+  it('switches between fit-content and fill-parent modes', async () => {
+    const filePath = await startWithDocument(
+      'dimension-modes.json',
+      sizeModeDocument,
+    );
+    await selectLayer('hug');
+    expect(sceneNode('hug').box.width).toBe(100);
+
+    await selectOption('宽度模式', 'fit_content');
+    expect(sceneNode('hug').box.width).toBe(30);
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    await selectLayer('fill-child');
+    expect(propertySelect('宽度模式').value).toBe('fixed');
+    await selectOption('宽度模式', 'fill_container');
+    expect(sceneNode('fill-child').box.width).toBe(120);
+
+    await clickButton('撤销');
+    expect(sceneNode('fill-child').box.width).toBe(10);
+    await clickButton('重做');
+    expect(sceneNode('fill-child').box.width).toBe(120);
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(saved.children as Array<Record<string, unknown>>).toMatchObject([
+      { id: 'hug', width: 'fit_content' },
+      {
+        id: 'fill-parent',
+        children: [{ id: 'fill-child', width: 'fill_container' }],
+      },
+    ]);
+
+    await openJson(filePath);
+    await clickButton('打开设计稿');
+    await selectLayer('hug');
+    expect(propertySelect('宽度模式').value).toBe('fit_content');
+    expect(sceneNode('hug').box.width).toBe(30);
+    await selectLayer('fill-child');
+    expect(sceneNode('fill-child').box.width).toBe(120);
+  });
+
+  it('writes text dimensions into the text style', async () => {
+    const filePath = await startWithDocument(
+      'text-dimensions.json',
+      textDimensionDocument,
+    );
+    await selectLayer('fixed-title');
+
+    expect(propertyInput('宽度').value).toBe('100');
+    expect(propertyInput('宽度').disabled).toBe(false);
+    expect(propertyInput('高度').disabled).toBe(true);
+    expect(
+      propertyControl('property-height-disabled-reason')?.textContent,
+    ).toContain('文字内容');
+
+    await setInput('宽度', '140');
+    expect(sceneNode('fixed-title').box.width).toBe(140);
+    await pressKey('宽度', 'Enter');
+
+    await selectLayer('auto-title');
+    expect(propertyInput('宽度').disabled).toBe(true);
+    expect(propertyInput('高度').disabled).toBe(true);
+    expect(propertySelect('宽度模式').disabled).toBe(true);
+    expect(
+      propertyControl('property-width-disabled-reason')?.textContent,
+    ).toContain('自适应');
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    const children = saved.children as Array<Record<string, unknown>>;
+    expect(children[0]).toMatchObject({
+      id: 'fixed-title',
+      textStyle: { content: '标题', width: 140 },
+    });
+    expect(children[1]).toMatchObject({
+      id: 'auto-title',
+      textStyle: { content: '自动' },
+    });
+    const autoStyle = (children[1] as { textStyle: Record<string, unknown> })
+      .textStyle;
+    expect(autoStyle.width).toBeUndefined();
+
+    await openJson(filePath);
+    await clickButton('打开设计稿');
+    await selectLayer('fixed-title');
+    expect(propertyInput('宽度').value).toBe('140');
+    expect(sceneNode('fixed-title').box.width).toBe(140);
+  });
+
+  it('edits gap, justification, alignment and the layout mode', async () => {
+    const filePath = await startWithDocument(
+      'frame-layout.json',
+      layoutDocument,
+    );
+    await selectLayer('board');
+    expect(propertySelect('布局').value).toBe('vertical');
+    expect(propertyInput('间距').value).toBe('8');
+
+    await setInput('间距', '12');
+    await pressKey('间距', 'Enter');
+    expect(sceneNode('auto-fill').box.y).toBe(62);
+
+    await selectOption('主轴对齐', 'space_between');
+    await selectOption('交叉轴对齐', 'stretch');
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    await selectOption('布局', 'none');
+    expect(propertyInput('间距').disabled).toBe(true);
+    expect(
+      propertyControl('property-gap-disabled-reason')?.textContent,
+    ).toContain('自由布局');
+    expect(propertySelect('主轴对齐').disabled).toBe(true);
+    expect(propertySelect('交叉轴对齐').disabled).toBe(true);
+    await clickButton('撤销');
+    expect(propertySelect('布局').value).toBe('vertical');
+    expect(propertyInput('间距').disabled).toBe(false);
+
+    await selectLayer('empty');
+    expect(propertyInput('间距').disabled).toBe(true);
+    expect(
+      propertyControl('property-gap-disabled-reason')?.textContent,
+    ).toContain('没有子节点');
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect((saved.children as Array<Record<string, unknown>>)[0]).toMatchObject(
+      {
+        id: 'board',
+        layout: 'vertical',
+        gap: 12,
+        justifyContent: 'space_between',
+        alignItems: 'stretch',
+      },
+    );
+
+    await openJson(filePath);
+    await clickButton('打开设计稿');
+    await selectLayer('board');
+    expect(propertyInput('间距').value).toBe('12');
+    expect(propertySelect('主轴对齐').value).toBe('space_between');
+    expect(propertySelect('交叉轴对齐').value).toBe('stretch');
+  });
+
+  it('disables a fill size computed by the parent auto layout', async () => {
+    await startWithDocument('parent-fill.json', layoutDocument);
+    await selectLayer('auto-fill');
+
+    expect(propertySelect('宽度模式').value).toBe('fill_container');
+    expect(propertyInput('宽度').disabled).toBe(true);
+    expect(
+      propertyControl('property-width-disabled-reason')?.textContent,
+    ).toContain('父级自动布局');
+    // The mode selector still lets the element opt out of filling.
+    expect(propertySelect('宽度模式').disabled).toBe(false);
+    expect(sceneNode('auto-fill').box.width).toBe(240);
+  });
+
+  it('edits uniform and per-side padding without losing other sides', async () => {
+    const filePath = await startWithDocument('padding.json', layoutDocument);
+    await selectLayer('board');
+
+    expect(propertyInput('内边距').value).toBe('');
+    expect(container.textContent).toContain('各边不一致');
+    await click(propertyControl('property-padding-sides-toggle')!);
+    expect(propertyInput('上内边距').value).toBe('10');
+    expect(propertyInput('右内边距').value).toBe('20');
+    expect(propertyInput('下内边距').value).toBe('30');
+    expect(propertyInput('左内边距').value).toBe('40');
+
+    await setInput('上内边距', '12');
+    await pressKey('上内边距', 'Enter');
+    expect(propertyInput('左内边距').value).toBe('40');
+    expect(sceneNode('auto-item').box).toMatchObject({ x: 40, y: 12 });
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    await clickButton('撤销');
+    expect(propertyInput('上内边距').value).toBe('10');
+    expect(propertyInput('左内边距').value).toBe('40');
+    await clickButton('重做');
+    expect(propertyInput('上内边距').value).toBe('12');
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect((saved.children as Array<Record<string, unknown>>)[0]).toMatchObject(
+      { id: 'board', padding: [12, 20, 30, 40] },
+    );
+
+    await openJson(filePath);
+    await clickButton('打开设计稿');
+    await selectLayer('board');
+    await click(propertyControl('property-padding-sides-toggle')!);
+    expect(propertyInput('上内边距').value).toBe('12');
+    expect(propertyInput('右内边距').value).toBe('20');
+    expect(propertyInput('下内边距').value).toBe('30');
+    expect(propertyInput('左内边距').value).toBe('40');
+
+    await setInput('内边距', '5');
+    await pressKey('内边距', 'Enter');
+    expect(propertyInput('上内边距').value).toBe('5');
+    expect(propertyInput('左内边距').value).toBe('5');
+    expect(sceneNode('auto-item').box).toMatchObject({ x: 5, y: 5 });
+
+    await requestClose();
+    const uniform = await readSaved(filePath);
+    expect(
+      (uniform.children as Array<Record<string, unknown>>)[0],
+    ).toMatchObject({ id: 'board', padding: 5 });
+  });
+
+  it('keeps variable-bound padding sides when another side changes', async () => {
+    const filePath = await startWithDocument('bound-padding.json', {
+      version: 2,
+      variables: { inset: { type: 'number', value: 24 } },
+      children: [
+        {
+          id: 'board',
+          type: 'frame',
+          layout: 'vertical',
+          width: 100,
+          height: 100,
+          padding: ['$inset', 10, 20, 30],
+          children: [{ id: 'child', type: 'rectangle', width: 10, height: 10 }],
+        },
+      ],
+    });
+    await selectLayer('board');
+    await click(propertyControl('property-padding-sides-toggle')!);
+
+    expect(propertyInput('上内边距').value).toBe('24');
+    expect(propertyInput('右内边距').value).toBe('10');
+    await setInput('下内边距', '15');
+    await pressKey('下内边距', 'Enter');
+
+    expect(propertyInput('上内边距').value).toBe('24');
+    expect(propertyInput('右内边距').value).toBe('10');
+    expect(sceneNode('child').box).toMatchObject({ x: 30, y: 24 });
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect((saved.children as Array<Record<string, unknown>>)[0]).toMatchObject(
+      { id: 'board', padding: ['$inset', 10, 15, 30] },
+    );
+  });
+});
+
+describe('text typography inspector', () => {
+  it('shows the text group only for text elements', async () => {
+    await startWithDocument('text-group.json', textTypographyDocument);
+    await selectLayer('title');
+
+    expect(propertyControl('property-group-text')).not.toBeNull();
+    expect(propertyInput('文案').value).toBe('标题');
+    expect(propertyInput('字体').value).toBe('Georgia');
+    expect(propertyInput('字号').value).toBe('20');
+    expect(propertyInput('字重').value).toBe('600');
+    expect(propertyInput('行高').value).toBe('1.5');
+    expect(propertySelect('水平对齐').value).toBe('center');
+    expect(propertySelect('文本自适应').value).toBe('fixed-width');
+    expect(
+      propertyControl('property-fontSize')?.parentElement?.textContent,
+    ).toContain('px');
+    expect(
+      propertyControl('property-lineHeight')?.parentElement?.textContent,
+    ).toContain('×');
+
+    await selectLayer('box');
+    expect(propertyControl('property-group-text')).toBeNull();
+  });
+
+  it('shows text typography defaults without writing them', async () => {
+    const filePath = await startWithDocument('text-defaults.json', {
+      version: 2,
+      children: [
+        { id: 'default-text', type: 'text', textStyle: { content: '默认' } },
+      ],
+    });
+    await selectLayer('default-text');
+
+    expect(propertyInput('字体').value).toBe('sans-serif');
+    expect(propertyInput('字号').value).toBe('16');
+    expect(propertyInput('字重').value).toBe('400');
+    expect(propertyInput('行高').value).toBe('1.2');
+    expect(propertySelect('水平对齐').value).toBe('');
+    expect(propertySelect('文本自适应').value).toBe('');
+    for (const id of [
+      'fontFamily',
+      'fontSize',
+      'fontWeight',
+      'lineHeight',
+      'textAlign',
+      'textGrowth',
+    ]) {
+      expect(propertyControl(`property-${id}-default`)).not.toBeNull();
+    }
+
+    await requestClose();
+    expect(writeLog).toHaveLength(0);
+    const saved = await readSaved(filePath);
+    const textStyle = (
+      savedItem(saved) as { textStyle: Record<string, unknown> }
+    ).textStyle;
+    expect(textStyle).toEqual({ content: '默认' });
+  });
+
+  it('previews typography edits and commits one undo step per field', async () => {
+    const filePath = await startWithDocument(
+      'text-typography.json',
+      textTypographyDocument,
+    );
+    await selectLayer('title');
+
+    // Several keystrokes stay one draft and one history step.
+    await setInput('字号', '2');
+    await setInput('字号', '28');
+    expect(sceneNode('title').node).toMatchObject({ fontSize: 28 });
+    expect(sceneNode('title').box.height).toBe(42);
+    expect(buttonByText('撤销').disabled).toBe(true);
+    await pressKey('字号', 'Enter');
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    await setInput('行高', '2');
+    expect(sceneNode('title').node).toMatchObject({
+      lineHeight: { type: 'percent', value: 2 },
+    });
+    expect(sceneNode('title').box.height).toBe(56);
+    await pressKey('行高', 'Enter');
+
+    await setInput('字体', 'Inter');
+    await pressKey('字体', 'Enter');
+    expect(sceneNode('title').node).toMatchObject({ fontFamily: 'Inter' });
+
+    await setInput('字重', '700');
+    await pressKey('字重', 'Enter');
+    expect(sceneNode('title').node).toMatchObject({ fontWeight: 700 });
+
+    await selectOption('水平对齐', 'right');
+    expect(sceneNode('title').node).toMatchObject({ textAlign: 'right' });
+
+    // Each completed field restores separately.
+    await clickButton('撤销');
+    expect(propertySelect('水平对齐').value).toBe('center');
+    await clickButton('撤销');
+    expect(propertyInput('字重').value).toBe('600');
+    await clickButton('撤销');
+    expect(propertyInput('字体').value).toBe('Georgia');
+    await clickButton('撤销');
+    expect(propertyInput('行高').value).toBe('1.5');
+    expect(sceneNode('title').box.height).toBe(42);
+    await clickButton('撤销');
+    expect(propertyInput('字号').value).toBe('20');
+    expect(sceneNode('title').box.height).toBe(30);
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    for (let step = 0; step < 5; step += 1) {
+      await clickButton('重做');
+    }
+    expect(propertyInput('字号').value).toBe('28');
+    expect(propertyInput('字体').value).toBe('Inter');
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    const textStyle = (
+      savedItem(saved) as { textStyle: Record<string, unknown> }
+    ).textStyle;
+    expect(textStyle).toMatchObject({
+      content: '标题',
+      fontFamily: 'Inter',
+      fontSize: 28,
+      fontWeight: 700,
+      lineHeight: 2,
+      textAlign: 'right',
+      textGrowth: 'fixed-width',
+      width: 120,
+    });
+
+    await openJson(filePath);
+    await clickButton('打开设计稿');
+    await selectLayer('title');
+    expect(propertyInput('字体').value).toBe('Inter');
+    expect(propertyInput('字号').value).toBe('28');
+    expect(propertyInput('字重').value).toBe('700');
+    expect(propertyInput('行高').value).toBe('2');
+    expect(propertySelect('水平对齐').value).toBe('right');
+    expect(sceneNode('title').node).toMatchObject({
+      fontFamily: 'Inter',
+      fontSize: 28,
+      fontWeight: 700,
+      lineHeight: { type: 'percent', value: 2 },
+      textAlign: 'right',
+    });
+  });
+
+  it('keeps multiline Enter, commits on Ctrl+Enter and cancels with Escape', async () => {
+    const filePath = await startWithDocument(
+      'text-multiline.json',
+      textTypographyDocument,
+    );
+    await selectLayer('title');
+
+    await setInput('文案', '第一行\n第二行');
+    expect(propertyInput('文案').value).toBe('第一行\n第二行');
+    expect(sceneNode('title').text).toBe('第一行\n第二行');
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    // Enter stays inside the textarea and does not complete the edit.
+    const enter = await pressKey('文案', 'Enter');
+    expect(enter.defaultPrevented).toBe(false);
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    const commit = await pressKey('文案', 'Enter', { ctrlKey: true });
+    expect(commit.defaultPrevented).toBe(true);
+    expect(buttonByText('撤销').disabled).toBe(false);
+    expect(sceneNode('title').text).toBe('第一行\n第二行');
+
+    await clickButton('撤销');
+    expect(propertyInput('文案').value).toBe('标题');
+    expect(sceneNode('title').text).toBe('标题');
+    await clickButton('重做');
+    expect(propertyInput('文案').value).toBe('第一行\n第二行');
+
+    // Escape restores the committed content and the canvas.
+    await setInput('文案', '临时内容');
+    expect(sceneNode('title').text).toBe('临时内容');
+    const escape = await pressKey('文案', 'Escape');
+    expect(escape.defaultPrevented).toBe(true);
+    expect(propertyInput('文案').value).toBe('第一行\n第二行');
+    expect(sceneNode('title').text).toBe('第一行\n第二行');
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    // Losing focus also completes the multiline edit as one history step.
+    await setInput('文案', '失焦完成');
+    await blur('文案');
+    expect(sceneNode('title').text).toBe('失焦完成');
+    expect(buttonByText('撤销').disabled).toBe(false);
+    await clickButton('撤销');
+    expect(propertyInput('文案').value).toBe('第一行\n第二行');
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(
+      (savedItem(saved) as { textStyle: { content: string } }).textStyle
+        .content,
+    ).toBe('第一行\n第二行');
+
+    await openJson(filePath);
+    await clickButton('打开设计稿');
+    await selectLayer('title');
+    expect(propertyInput('文案').value).toBe('第一行\n第二行');
+    expect(sceneNode('title').text).toBe('第一行\n第二行');
+  });
+
+  it('syncs layout sizes and reasons when switching text growth', async () => {
+    const filePath = await startWithDocument(
+      'text-growth.json',
+      autoGrowthDocument,
+    );
+    await selectLayer('grow');
+
+    expect(propertyInput('宽度').disabled).toBe(true);
+    expect(propertyInput('高度').disabled).toBe(true);
+    expect(
+      propertyControl('property-width-disabled-reason')?.textContent,
+    ).toContain('自适应');
+    expect(sceneNode('grow').box).toMatchObject({ width: 80, height: 19.2 });
+
+    await selectOption('文本自适应', 'fixed-width');
+    expect(buttonByText('撤销').disabled).toBe(false);
+    expect(propertyInput('宽度').disabled).toBe(false);
+    expect(propertyInput('宽度').value).toBe('80');
+    expect(propertyInput('高度').disabled).toBe(true);
+    expect(
+      propertyControl('property-height-disabled-reason')?.textContent,
+    ).toContain('文字内容');
+
+    await setInput('宽度', '50');
+    await pressKey('宽度', 'Enter');
+    expect(sceneNode('grow').box).toMatchObject({ width: 50, height: 38.4 });
+
+    await selectOption('文本自适应', 'fixed-width-height');
+    expect(propertyInput('高度').disabled).toBe(false);
+    expect(propertyInput('高度').value).toBe('38.4');
+    expect(propertyInput('宽度').value).toBe('50');
+
+    await setInput('高度', '60');
+    await pressKey('高度', 'Enter');
+    expect(sceneNode('grow').box).toMatchObject({ width: 50, height: 60 });
+
+    await selectOption('文本自适应', 'auto');
+    expect(propertyInput('宽度').disabled).toBe(true);
+    expect(propertyInput('高度').disabled).toBe(true);
+    expect(
+      propertyControl('property-width-disabled-reason')?.textContent,
+    ).toContain('自适应');
+    expect(sceneNode('grow').box).toMatchObject({ width: 80, height: 19.2 });
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    const textStyle = (
+      savedItem(saved) as { textStyle: Record<string, unknown> }
+    ).textStyle;
+    expect(textStyle).toMatchObject({
+      content: '自适应标题',
+      fontSize: 16,
+      textGrowth: 'auto',
+    });
+    expect(textStyle.width).toBeUndefined();
+    expect(textStyle.height).toBeUndefined();
+
+    await openJson(filePath);
+    await clickButton('打开设计稿');
+    await selectLayer('grow');
+    expect(propertyInput('宽度').disabled).toBe(true);
+    expect(propertyInput('高度').disabled).toBe(true);
+    expect(sceneNode('grow').box).toMatchObject({ width: 80, height: 19.2 });
+  });
+});
+
+const multiFillDocument = {
+  version: 2,
+  children: [
+    {
+      id: 'shape',
+      type: 'rectangle',
+      width: 80,
+      height: 40,
+      fill: [
+        { type: 'color', color: '#112233' },
+        { type: 'color', color: '#dbeafe', opacity: 0.5 },
+      ],
+    },
+    {
+      id: 'caption',
+      type: 'text',
+      textStyle: { content: '标题', fontSize: 20 },
+    },
+    {
+      id: 'star',
+      type: 'icon',
+      library: 'lucide',
+      icon: 'star',
+      width: 24,
+      height: 24,
+    },
+  ],
+};
+
+function colorPicker(testId: string): HTMLInputElement {
+  const input = propertyControl(testId);
+  if (!(input instanceof HTMLInputElement)) {
+    throw new Error(`Color picker "${testId}" not found`);
+  }
+  return input;
+}
+
+async function setColorPicker(
+  testId: string,
+  value: string,
+  events: readonly ('input' | 'change')[] = ['input', 'change'],
+): Promise<void> {
+  const input = colorPicker(testId);
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(input) as object,
+      'value',
+    )?.set;
+    for (const type of events) {
+      setter?.call(input, value);
+      input.dispatchEvent(new Event(type, { bubbles: true }));
+    }
+  });
+  await settle(3);
+}
+
+function sceneFill(id: string): unknown {
+  return sceneNode(id).node.fill;
+}
+
+describe('multi-layer solid fills', () => {
+  it('shows applicable fill controls and lists layers top first', async () => {
+    await startWithDocument('fill-layers.json', multiFillDocument);
+    await selectLayer('shape');
+
+    expect(propertyControl('property-group-shape')).not.toBeNull();
+    expect(propertyControl('fill-section')).not.toBeNull();
+    expect(propertyControl('fill-add')).not.toBeNull();
+
+    // The panel lists the visually top-most layer first, while the document
+    // and the canvas keep the bottom-to-top order.
+    expect(propertyInput('第 1 层 HEX').value).toBe('#dbeafe');
+    expect(propertyInput('第 2 层 HEX').value).toBe('#112233');
+    expect(propertyInput('第 1 层不透明度').value).toBe('50');
+    expect(propertyInput('第 1 层颜色透明度').value).toBe('100');
+    expect(propertyInput('第 2 层不透明度').value).toBe('100');
+    expect(sceneFill('shape')).toEqual([
+      '#112233',
+      { type: 'solid', color: '#dbeafe', opacity: 0.5 },
+    ]);
+
+    await selectLayer('caption');
+    expect(propertyControl('fill-add')).not.toBeNull();
+    await click(propertyControl('fill-add')!);
+    expect(sceneFill('caption')).toBe('#f3f4f6');
+
+    await selectLayer('star');
+    expect(propertyControl('property-group-shape')).toBeNull();
+    expect(propertyControl('fill-add')).toBeNull();
+  });
+
+  it('adds a layer at the visual top as one undo step', async () => {
+    const filePath = await startWithDocument(
+      'fill-add.json',
+      multiFillDocument,
+    );
+    await selectLayer('shape');
+
+    await click(propertyControl('fill-add')!);
+
+    expect(propertyInput('第 1 层 HEX').value).toBe('#f3f4f6');
+    expect(propertyInput('第 2 层 HEX').value).toBe('#dbeafe');
+    expect(propertyInput('第 3 层 HEX').value).toBe('#112233');
+    expect(sceneFill('shape')).toEqual([
+      '#112233',
+      { type: 'solid', color: '#dbeafe', opacity: 0.5 },
+      '#f3f4f6',
+    ]);
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    await clickButton('撤销');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#dbeafe');
+    expect(sceneFill('shape')).toEqual([
+      '#112233',
+      { type: 'solid', color: '#dbeafe', opacity: 0.5 },
+    ]);
+
+    await clickButton('重做');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#f3f4f6');
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [
+        { type: 'color', color: '#112233' },
+        { type: 'color', color: '#dbeafe', opacity: 0.5 },
+        { type: 'color', color: '#f3f4f6' },
+      ],
+    });
+
+    await pageReload(filePath, 'shape');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#f3f4f6');
+    expect(propertyInput('第 3 层 HEX').value).toBe('#112233');
+  });
+
+  it('previews a HEX color and commits it as one undo step', async () => {
+    await startWithDocument('fill-hex.json', multiFillDocument);
+    await selectLayer('shape');
+
+    await setInput('第 1 层 HEX', '#ff0000');
+    expect(sceneFill('shape')).toEqual([
+      '#112233',
+      { type: 'solid', color: '#ff0000', opacity: 0.5 },
+    ]);
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    await pressKey('第 1 层 HEX', 'Enter');
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    await clickButton('撤销');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#dbeafe');
+    expect(sceneFill('shape')).toEqual([
+      '#112233',
+      { type: 'solid', color: '#dbeafe', opacity: 0.5 },
+    ]);
+  });
+
+  it('previews while picking a color and commits when the picker closes', async () => {
+    await startWithDocument('fill-picker.json', multiFillDocument);
+    await selectLayer('shape');
+
+    await setColorPicker('fill-color-1', '#00ff00', ['input']);
+    expect(sceneFill('shape')).toEqual([
+      '#112233',
+      { type: 'solid', color: '#00ff00', opacity: 0.5 },
+    ]);
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    await setColorPicker('fill-color-1', '#00ff00', ['change']);
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    await clickButton('撤销');
+    expect(sceneFill('shape')).toEqual([
+      '#112233',
+      { type: 'solid', color: '#dbeafe', opacity: 0.5 },
+    ]);
+  });
+
+  it('keeps color transparency and layer opacity independent across reopening', async () => {
+    const filePath = await startWithDocument('fill-transparency.json', {
+      version: 2,
+      children: [
+        {
+          id: 'shape',
+          type: 'rectangle',
+          width: 80,
+          height: 40,
+          fill: [{ type: 'color', color: '#dbeafe' }],
+        },
+      ],
+    });
+    await selectLayer('shape');
+
+    await setInput('第 1 层颜色透明度', '50');
+    expect(sceneFill('shape')).toBe('#dbeafe80');
+    await pressKey('第 1 层颜色透明度', 'Enter');
+    await setInput('第 1 层不透明度', '40');
+    await pressKey('第 1 层不透明度', 'Enter');
+
+    expect(sceneFill('shape')).toEqual({
+      type: 'solid',
+      color: '#dbeafe80',
+      opacity: 0.4,
+    });
+    await requestClose();
+
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [{ type: 'color', color: '#dbeafe80', opacity: 0.4 }],
+    });
+
+    await pageReload(filePath, 'shape');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#dbeafe80');
+    expect(propertyInput('第 1 层颜色透明度').value).toBe('50');
+    expect(propertyInput('第 1 层不透明度').value).toBe('40');
+    expect(sceneFill('shape')).toEqual({
+      type: 'solid',
+      color: '#dbeafe80',
+      opacity: 0.4,
+    });
+  });
+
+  it('reorders layers, saves the stored order and undoes the move', async () => {
+    const filePath = await startWithDocument(
+      'fill-reorder.json',
+      multiFillDocument,
+    );
+    await selectLayer('shape');
+
+    await click(propertyControl('fill-move-down-1')!);
+    expect(propertyInput('第 1 层 HEX').value).toBe('#112233');
+    expect(propertyInput('第 2 层 HEX').value).toBe('#dbeafe');
+    expect(sceneFill('shape')).toEqual([
+      { type: 'solid', color: '#dbeafe', opacity: 0.5 },
+      '#112233',
+    ]);
+
+    await clickButton('撤销');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#dbeafe');
+    expect(sceneFill('shape')).toEqual([
+      '#112233',
+      { type: 'solid', color: '#dbeafe', opacity: 0.5 },
+    ]);
+
+    await clickButton('重做');
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [
+        { type: 'color', color: '#dbeafe', opacity: 0.5 },
+        { type: 'color', color: '#112233' },
+      ],
+    });
+
+    await pageReload(filePath, 'shape');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#112233');
+    expect(propertyInput('第 2 层 HEX').value).toBe('#dbeafe');
+  });
+
+  it('deletes one layer and keeps the remaining order', async () => {
+    await startWithDocument('fill-delete-layer.json', multiFillDocument);
+    await selectLayer('shape');
+
+    await click(propertyControl('fill-remove-1')!);
+    expect(propertyControl('fill-layer-2')).toBeNull();
+    expect(propertyInput('第 1 层 HEX').value).toBe('#112233');
+    expect(sceneFill('shape')).toBe('#112233');
+
+    await clickButton('撤销');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#dbeafe');
+    expect(propertyInput('第 2 层 HEX').value).toBe('#112233');
+    expect(sceneFill('shape')).toEqual([
+      '#112233',
+      { type: 'solid', color: '#dbeafe', opacity: 0.5 },
+    ]);
+  });
+
+  it('cancels a fill preview with Escape without leaving a stale draft', async () => {
+    await startWithDocument('fill-escape.json', multiFillDocument);
+    await selectLayer('shape');
+
+    await setInput('第 1 层 HEX', '#ff0000');
+    expect(sceneFill('shape')).toEqual([
+      '#112233',
+      { type: 'solid', color: '#ff0000', opacity: 0.5 },
+    ]);
+
+    await pressKey('第 1 层 HEX', 'Escape');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#dbeafe');
+    expect(sceneFill('shape')).toEqual([
+      '#112233',
+      { type: 'solid', color: '#dbeafe', opacity: 0.5 },
+    ]);
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    await click(propertyControl('fill-add')!);
+    expect(propertyInput('第 1 层 HEX').value).toBe('#f3f4f6');
+    expect(propertyInput('第 2 层 HEX').value).toBe('#dbeafe');
+    expect(propertyInput('第 3 层 HEX').value).toBe('#112233');
+  });
+
+  it('keeps an invalid HEX out of the preview, history and saved file', async () => {
+    const filePath = await startWithDocument('fill-invalid.json', {
+      version: 2,
+      children: [
+        {
+          id: 'shape',
+          type: 'rectangle',
+          width: 80,
+          height: 40,
+          fill: [{ type: 'color', color: '#112233' }],
+        },
+      ],
+    });
+    await selectLayer('shape');
+
+    await setInput('第 1 层 HEX', 'not-a-color');
+    expect(sceneFill('shape')).toBe('#112233');
+    expect(buttonByText('撤销').disabled).toBe(true);
+    expect(propertyInput('第 1 层 HEX').getAttribute('aria-invalid')).toBe(
+      'true',
+    );
+
+    await blur('第 1 层 HEX');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#112233');
+    await requestClose();
+
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [{ type: 'color', color: '#112233' }],
+    });
+  });
+
+  it('removes the last layer into no fill and restores it with undo', async () => {
+    const filePath = await startWithDocument('fill-empty.json', {
+      version: 2,
+      children: [
+        {
+          id: 'shape',
+          type: 'rectangle',
+          width: 80,
+          height: 40,
+          fill: [{ type: 'color', color: '#112233' }],
+        },
+      ],
+    });
+    await selectLayer('shape');
+
+    await click(propertyControl('fill-remove-1')!);
+    expect(propertyControl('fill-layer-1')).toBeNull();
+    expect(sceneFill('shape')).toBeUndefined();
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    await clickButton('撤销');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#112233');
+    expect(sceneFill('shape')).toBe('#112233');
+
+    await click(propertyControl('fill-remove-1')!);
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).not.toHaveProperty('fill');
+  });
+});
+
+/** Re-renders the current app after reopening the saved file. */
+async function pageReload(filePath: string, elementId = 'item'): Promise<void> {
+  await openJson(filePath);
+  await clickButton('打开设计稿');
+  await selectLayer(elementId);
+}
+
+const linearGradientDocument = {
+  version: 2,
+  children: [
+    {
+      id: 'shape',
+      type: 'rectangle',
+      width: 100,
+      height: 50,
+      fill: [
+        { type: 'color', color: '#112233' },
+        {
+          type: 'gradient',
+          gradientType: 'linear',
+          start: { x: 0, y: 0 },
+          end: { x: 1, y: 1 },
+          stops: [
+            { offset: 0, color: '#ffffff' },
+            { offset: 1, color: '#000000' },
+          ],
+          opacity: 0.5,
+        },
+      ],
+    },
+  ],
+};
+
+function gradientPaint(id: string, index = 1): Record<string, unknown> {
+  const fill = sceneFill(id);
+  if (!Array.isArray(fill)) {
+    throw new Error(`Expected stacked fill paints for ${id}`);
+  }
+  return fill[index] as Record<string, unknown>;
+}
+
+/** Decoded SVG markup of the mesh gradient image painted for an element. */
+function meshSvgMarkup(id: string): string {
+  const { url } = sceneFill(id) as { url: string };
+  return decodeURIComponent(url.slice('data:image/svg+xml,'.length));
+}
+
+describe('gradient fills', () => {
+  it('edits linear geometry and stops and keeps them across reopening', async () => {
+    const filePath = await startWithDocument(
+      'gradient-linear.json',
+      linearGradientDocument,
+    );
+    await selectLayer('shape');
+
+    expect(propertySelect('第 1 层填充类型').value).toBe('gradient');
+    expect(propertySelect('第 1 层渐变类型').value).toBe('linear');
+    expect(propertyInput('第 1 层起点 X').value).toBe('0');
+    expect(propertyInput('第 1 层起点 Y').value).toBe('0');
+    expect(propertyInput('第 1 层终点 X').value).toBe('100');
+    expect(propertyInput('第 1 层终点 Y').value).toBe('100');
+    expect(propertyInput('第 1 层色标 1 位置').value).toBe('0');
+    expect(propertyInput('第 1 层色标 1 HEX').value).toBe('#ffffff');
+    expect(propertyInput('第 1 层色标 2 HEX').value).toBe('#000000');
+    expect(gradientPaint('shape')).toMatchObject({
+      type: 'linear',
+      from: { type: 'percent', x: 0, y: 0 },
+      to: { type: 'percent', x: 1, y: 1 },
+      opacity: 0.5,
+    });
+
+    await setInput('第 1 层起点 X', '25');
+    expect(gradientPaint('shape')).toMatchObject({
+      from: { type: 'percent', x: 0.25, y: 0 },
+    });
+    expect(buttonByText('撤销').disabled).toBe(true);
+    await pressKey('第 1 层起点 X', 'Enter');
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    await setInput('第 1 层色标 1 位置', '25');
+    await pressKey('第 1 层色标 1 位置', 'Enter');
+    expect(gradientPaint('shape')).toMatchObject({
+      stops: [
+        { offset: 0.25, color: '#ffffff' },
+        { offset: 1, color: '#000000' },
+      ],
+    });
+
+    await setInput('第 1 层色标 2 HEX', '#ff0000');
+    await pressKey('第 1 层色标 2 HEX', 'Enter');
+
+    await clickButton('撤销');
+    expect(gradientPaint('shape')).toMatchObject({
+      stops: [
+        { offset: 0.25, color: '#ffffff' },
+        { offset: 1, color: '#000000' },
+      ],
+    });
+    await clickButton('重做');
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [
+        { type: 'color', color: '#112233' },
+        {
+          type: 'gradient',
+          gradientType: 'linear',
+          start: { x: 0.25, y: 0 },
+          end: { x: 1, y: 1 },
+          stops: [
+            { offset: 0.25, color: '#ffffff' },
+            { offset: 1, color: '#ff0000' },
+          ],
+          opacity: 0.5,
+        },
+      ],
+    });
+
+    await pageReload(filePath, 'shape');
+    expect(propertyInput('第 1 层起点 X').value).toBe('25');
+    expect(propertyInput('第 1 层色标 1 位置').value).toBe('25');
+    expect(propertyInput('第 1 层色标 2 HEX').value).toBe('#ff0000');
+  });
+
+  it('rejects a stop offset that would overtake the next stop', async () => {
+    await startWithDocument('gradient-stop-order.json', {
+      version: 2,
+      children: [
+        {
+          id: 'shape',
+          type: 'rectangle',
+          width: 100,
+          height: 50,
+          fill: [
+            {
+              type: 'gradient',
+              gradientType: 'linear',
+              start: { x: 0, y: 0 },
+              end: { x: 1, y: 1 },
+              stops: [
+                { offset: 0, color: '#ffffff' },
+                { offset: 0.5, color: '#000000' },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    await selectLayer('shape');
+
+    await setInput('第 1 层色标 1 位置', '60');
+    expect(
+      propertyInput('第 1 层色标 1 位置').getAttribute('aria-invalid'),
+    ).toBe('true');
+    expect(sceneFill('shape')).toMatchObject({
+      stops: [
+        { offset: 0, color: '#ffffff' },
+        { offset: 0.5, color: '#000000' },
+      ],
+    });
+
+    await blur('第 1 层色标 1 位置');
+    expect(propertyInput('第 1 层色标 1 位置').value).toBe('0');
+    expect(buttonByText('撤销').disabled).toBe(true);
+  });
+
+  it('switches a solid layer to gradients and back with one undo step', async () => {
+    const filePath = await startWithDocument('gradient-switch.json', {
+      version: 2,
+      children: [
+        {
+          id: 'shape',
+          type: 'rectangle',
+          width: 100,
+          height: 50,
+          fill: [{ type: 'color', color: '#112233', opacity: 0.4 }],
+        },
+      ],
+    });
+    await selectLayer('shape');
+
+    expect(propertySelect('第 1 层填充类型').value).toBe('color');
+    expect(propertyControl('fill-gradient-type-1')).toBeNull();
+    await selectOption('第 1 层填充类型', 'gradient');
+
+    expect(propertySelect('第 1 层渐变类型').value).toBe('linear');
+    expect(propertyInput('第 1 层不透明度').value).toBe('40');
+    expect(sceneFill('shape')).toMatchObject({
+      type: 'linear',
+      from: { type: 'percent', x: 0, y: 0.5 },
+      to: { type: 'percent', x: 1, y: 0.5 },
+      opacity: 0.4,
+    });
+
+    await clickButton('撤销');
+    expect(propertySelect('第 1 层填充类型').value).toBe('color');
+    expect(propertyControl('fill-gradient-type-1')).toBeNull();
+    expect(sceneFill('shape')).toEqual({
+      type: 'solid',
+      color: '#112233',
+      opacity: 0.4,
+    });
+
+    await clickButton('重做');
+    await selectOption('第 1 层渐变类型', 'radial');
+    expect(sceneFill('shape')).toMatchObject({
+      type: 'radial',
+      from: { type: 'percent', x: 0.5, y: 0.5 },
+      to: { type: 'percent', x: 1, y: 0.5 },
+      opacity: 0.4,
+    });
+
+    await clickButton('撤销');
+    expect(propertySelect('第 1 层渐变类型').value).toBe('linear');
+    expect(sceneFill('shape')).toMatchObject({
+      type: 'linear',
+      from: { type: 'percent', x: 0, y: 0.5 },
+      to: { type: 'percent', x: 1, y: 0.5 },
+      opacity: 0.4,
+    });
+    await clickButton('重做');
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [
+        {
+          type: 'gradient',
+          gradientType: 'radial',
+          center: { x: 0.5, y: 0.5 },
+          radius: 0.5,
+          opacity: 0.4,
+        },
+      ],
+    });
+
+    await pageReload(filePath, 'shape');
+    expect(propertySelect('第 1 层填充类型').value).toBe('gradient');
+    expect(propertySelect('第 1 层渐变类型').value).toBe('radial');
+    expect(propertyInput('第 1 层不透明度').value).toBe('40');
+  });
+
+  it('switches a gradient back to a solid without keeping stale geometry', async () => {
+    const filePath = await startWithDocument(
+      'gradient-to-solid.json',
+      linearGradientDocument,
+    );
+    await selectLayer('shape');
+
+    await selectOption('第 1 层填充类型', 'color');
+    expect(propertyControl('fill-gradient-type-1')).toBeNull();
+    expect(sceneFill('shape')).toEqual([
+      '#112233',
+      { type: 'solid', color: '#f3f4f6', opacity: 0.5 },
+    ]);
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    const fill = (savedItem(saved) as { fill: Array<Record<string, unknown>> })
+      .fill;
+    expect(fill[1]).toEqual({ type: 'color', color: '#f3f4f6', opacity: 0.5 });
+  });
+
+  it('edits radial center and radius', async () => {
+    const filePath = await startWithDocument('gradient-radial.json', {
+      version: 2,
+      children: [
+        {
+          id: 'shape',
+          type: 'rectangle',
+          width: 100,
+          height: 50,
+          fill: [
+            {
+              type: 'gradient',
+              gradientType: 'radial',
+              center: { x: 0.5, y: 0.5 },
+              radius: 0.5,
+              stops: [
+                { offset: 0, color: '#ffffff' },
+                { offset: 1, color: '#000000' },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    await selectLayer('shape');
+
+    expect(propertyInput('第 1 层中心 X').value).toBe('50');
+    expect(propertyInput('第 1 层半径').value).toBe('50');
+    await setInput('第 1 层中心 X', '25');
+    await pressKey('第 1 层中心 X', 'Enter');
+    await setInput('第 1 层半径', '75');
+    await pressKey('第 1 层半径', 'Enter');
+
+    expect(sceneFill('shape')).toMatchObject({
+      type: 'radial',
+      from: { type: 'percent', x: 0.25, y: 0.5 },
+      to: { type: 'percent', x: 1, y: 0.5 },
+    });
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [
+        {
+          type: 'gradient',
+          gradientType: 'radial',
+          center: { x: 0.25, y: 0.5 },
+          radius: 0.75,
+        },
+      ],
+    });
+  });
+
+  it('edits angular rotation in degrees', async () => {
+    const filePath = await startWithDocument('gradient-angular.json', {
+      version: 2,
+      children: [
+        {
+          id: 'shape',
+          type: 'rectangle',
+          width: 100,
+          height: 50,
+          fill: [
+            {
+              type: 'gradient',
+              gradientType: 'angular',
+              center: { x: 0.5, y: 0.5 },
+              rotation: 0,
+              stops: [
+                { offset: 0, color: '#ff0000' },
+                { offset: 1, color: '#0000ff' },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    await selectLayer('shape');
+
+    expect(propertyInput('第 1 层旋转').value).toBe('0');
+    await setInput('第 1 层旋转', '45');
+    await pressKey('第 1 层旋转', 'Enter');
+    expect(sceneFill('shape')).toMatchObject({
+      type: 'angular',
+      from: { type: 'percent', x: 0.5, y: 0.5 },
+      rotation: 45,
+    });
+
+    await requestClose();
+    await pageReload(filePath, 'shape');
+    expect(propertyInput('第 1 层旋转').value).toBe('45');
+  });
+
+  it('edits mesh point positions and colors', async () => {
+    const filePath = await startWithDocument('gradient-mesh.json', {
+      version: 2,
+      children: [
+        {
+          id: 'shape',
+          type: 'rectangle',
+          width: 100,
+          height: 50,
+          fill: [
+            {
+              type: 'gradient',
+              gradientType: 'mesh',
+              points: [
+                [
+                  { x: 0, y: 0, color: '#ff0000' },
+                  { x: 1, y: 0, color: '#00ff00' },
+                ],
+                [
+                  { x: 0, y: 1, color: '#0000ff' },
+                  { x: 1, y: 1, color: '#ffffff' },
+                ],
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    await selectLayer('shape');
+
+    expect(propertySelect('第 1 层渐变类型').value).toBe('mesh');
+    expect(propertyInput('第 1 层网格点 1-1 X').value).toBe('0');
+    expect(propertyInput('第 1 层网格点 2-2 HEX').value).toBe('#ffffff');
+    expect(sceneFill('shape')).toMatchObject({ type: 'image' });
+
+    const before = meshSvgMarkup('shape');
+    await setInput('第 1 层网格点 1-1 X', '50');
+    await pressKey('第 1 层网格点 1-1 X', 'Enter');
+    await setInput('第 1 层网格点 2-2 HEX', '#000000');
+    await pressKey('第 1 层网格点 2-2 HEX', 'Enter');
+
+    const after = meshSvgMarkup('shape');
+    expect(after).not.toBe(before);
+    expect(after).toContain('points="50.00,0.00');
+
+    await clickButton('撤销');
+    expect(meshSvgMarkup('shape')).toContain('points="50.00,0.00');
+    await clickButton('重做');
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [
+        {
+          type: 'gradient',
+          gradientType: 'mesh',
+          points: [
+            [
+              { x: 0.5, y: 0, color: '#ff0000' },
+              { x: 1, y: 0, color: '#00ff00' },
+            ],
+            [
+              { x: 0, y: 1, color: '#0000ff' },
+              { x: 1, y: 1, color: '#000000' },
+            ],
+          ],
+        },
+      ],
+    });
+
+    await pageReload(filePath, 'shape');
+    expect(propertyInput('第 1 层网格点 1-1 X').value).toBe('50');
+    expect(propertyInput('第 1 层网格点 2-2 HEX').value).toBe('#000000');
+  });
+});
+
+const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const PNG_DATA_URL = `data:image/png;base64,${PNG_BYTES.toString('base64')}`;
+
+const solidShapeDocument = {
+  version: 2,
+  children: [
+    {
+      id: 'shape',
+      type: 'rectangle',
+      width: 100,
+      height: 50,
+      fill: [{ type: 'color', color: '#112233', opacity: 0.4 }],
+    },
+  ],
+};
+
+async function writeImage(name: string): Promise<string> {
+  const filePath = path.join(directory, name);
+  await writeFile(filePath, PNG_BYTES);
+  return filePath;
+}
+
+/** Echoes remote references as their own loadable source. */
+const echoImageAssets: AppProps['loadImageAssets'] = async ({ urls }) => ({
+  assets: urls.map((url) => ({ url, source: url })),
+});
+
+describe('image fills', () => {
+  it('keeps switching to an image as a draft until a local image is chosen', async () => {
+    const source = await writeImage('source-photo.png');
+    const filePath = await startWithDocument(
+      'image-local.json',
+      solidShapeDocument,
+      {
+        chooseImageAsset: (input) =>
+          copyImageAsset(source, input.filePath, directory),
+        loadImageAssets: (input) => loadImageAssets(input, directory),
+      },
+    );
+    await selectLayer('shape');
+
+    await selectOption('第 1 层填充类型', 'image');
+    expect(propertyInput('第 1 层图片地址').value).toBe('');
+    expect(propertySelect('第 1 层图片适配').value).toBe('cover');
+    // The uncommitted draft leaves the canvas, history and file untouched.
+    expect(sceneFill('shape')).toEqual({
+      type: 'solid',
+      color: '#112233',
+      opacity: 0.4,
+    });
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    await click(propertyControl('fill-image-choose-1')!);
+    expect(propertyInput('第 1 层图片地址').value).toBe(
+      'assets/source-photo.png',
+    );
+    expect(sceneFill('shape')).toEqual({
+      type: 'image',
+      url: PNG_DATA_URL,
+      mode: 'cover',
+      opacity: 0.4,
+    });
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    // One undo restores the original solid layer; the copied asset stays.
+    await clickButton('撤销');
+    expect(propertySelect('第 1 层填充类型').value).toBe('color');
+    expect(sceneFill('shape')).toEqual({
+      type: 'solid',
+      color: '#112233',
+      opacity: 0.4,
+    });
+    expect(await readdir(path.join(directory, 'assets'))).toEqual([
+      'source-photo.png',
+    ]);
+
+    await clickButton('重做');
+    expect(sceneFill('shape')).toMatchObject({ type: 'image' });
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [
+        {
+          type: 'image',
+          url: 'assets/source-photo.png',
+          mode: 'cover',
+          opacity: 0.4,
+        },
+      ],
+    });
+
+    // Reopening resolves the relative reference against the design file.
+    await pageReload(filePath, 'shape');
+    expect(propertySelect('第 1 层填充类型').value).toBe('image');
+    expect(propertyInput('第 1 层图片地址').value).toBe(
+      'assets/source-photo.png',
+    );
+    expect(sceneFill('shape')).toEqual({
+      type: 'image',
+      url: PNG_DATA_URL,
+      mode: 'cover',
+      opacity: 0.4,
+    });
+  });
+
+  it('stores a typed remote URL verbatim and edits the fit mode', async () => {
+    const filePath = await startWithDocument(
+      'image-remote.json',
+      solidShapeDocument,
+      { loadImageAssets: echoImageAssets },
+    );
+    await selectLayer('shape');
+
+    await selectOption('第 1 层填充类型', 'image');
+    await setInput('第 1 层图片地址', 'https://example.com/photo.png');
+    await pressKey('第 1 层图片地址', 'Enter');
+    expect(sceneFill('shape')).toEqual({
+      type: 'image',
+      url: 'https://example.com/photo.png',
+      mode: 'cover',
+      opacity: 0.4,
+    });
+
+    await selectOption('第 1 层图片适配', 'contain');
+    expect(sceneFill('shape')).toMatchObject({ mode: 'fit' });
+    await selectOption('第 1 层图片适配', 'stretch');
+    expect(sceneFill('shape')).toMatchObject({ mode: 'stretch' });
+
+    // One undo restores the previous fit mode only.
+    await clickButton('撤销');
+    expect(propertySelect('第 1 层图片适配').value).toBe('contain');
+    expect(sceneFill('shape')).toMatchObject({ mode: 'fit' });
+    await clickButton('重做');
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [
+        {
+          type: 'image',
+          url: 'https://example.com/photo.png',
+          mode: 'stretch',
+          opacity: 0.4,
+        },
+      ],
+    });
+  });
+
+  it('reports a load failure, saves other layers and recovers on retry', async () => {
+    const filePath = await startWithDocument(
+      'image-retry.json',
+      {
+        version: 2,
+        children: [
+          {
+            id: 'shape',
+            type: 'rectangle',
+            width: 100,
+            height: 50,
+            fill: [
+              { type: 'color', color: '#112233' },
+              { type: 'image', url: 'assets/missing.png', opacity: 0.5 },
+            ],
+          },
+        ],
+      },
+      { loadImageAssets: (input) => loadImageAssets(input, directory) },
+    );
+    await selectLayer('shape');
+
+    expect(propertyControl('fill-image-error-1')?.textContent).toContain(
+      '无法加载图片',
+    );
+    // The failed image layer is skipped while the solid layer still renders.
+    expect(sceneFill('shape')).toBe('#112233');
+
+    await setInput('第 2 层 HEX', '#445566');
+    await pressKey('第 2 层 HEX', 'Enter');
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [
+        { type: 'color', color: '#445566' },
+        { type: 'image', url: 'assets/missing.png', opacity: 0.5 },
+      ],
+    });
+
+    await mkdir(path.join(directory, 'assets'), { recursive: true });
+    await writeFile(path.join(directory, 'assets', 'missing.png'), PNG_BYTES);
+    await click(propertyControl('fill-image-retry-1')!);
+
+    expect(propertyControl('fill-image-error-1')).toBeNull();
+    expect(sceneFill('shape')).toEqual([
+      '#445566',
+      {
+        type: 'image',
+        url: PNG_DATA_URL,
+        mode: 'cover',
+        opacity: 0.5,
+      },
+    ]);
+  });
+
+  it('never commits an image layer that has no resource', async () => {
+    const filePath = await startWithDocument(
+      'image-empty-draft.json',
+      solidShapeDocument,
+      { loadImageAssets: echoImageAssets },
+    );
+    await selectLayer('shape');
+
+    await selectOption('第 1 层填充类型', 'image');
+    // Editing a draft field completes nothing while the image has no resource.
+    await setInput('第 1 层不透明度', '50');
+    await pressKey('第 1 层不透明度', 'Enter');
+    expect(propertyControl('fill-image-url-1')).not.toBeNull();
+    expect(sceneFill('shape')).toEqual({
+      type: 'solid',
+      color: '#112233',
+      opacity: 0.4,
+    });
+
+    // Adding a fill must not commit the empty image draft either.
+    await click(propertyControl('fill-add')!);
+
+    expect(propertyControl('fill-image-url-1')).toBeNull();
+    expect(propertyControl('fill-image-url-2')).toBeNull();
+    expect(propertyInput('第 1 层 HEX').value).toBe('#f3f4f6');
+    expect(propertyInput('第 2 层 HEX').value).toBe('#112233');
+    expect(sceneFill('shape')).toEqual([
+      { type: 'solid', color: '#112233', opacity: 0.4 },
+      '#f3f4f6',
+    ]);
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [
+        { type: 'color', color: '#112233', opacity: 0.4 },
+        { type: 'color', color: '#f3f4f6' },
+      ],
+    });
+  });
+});
+
+const SHADER_SOURCE = `precision mediump float;
+uniform float strength;
+void main() {
+  gl_FragColor = vec4(strength, 0.0, 0.0, 1.0);
+}`;
+
+async function writeShader(
+  name = 'shaders/glow.frag',
+  source = SHADER_SOURCE,
+): Promise<string> {
+  const filePath = path.join(directory, name);
+  await mkdir(path.dirname(filePath), { recursive: true });
+  await writeFile(filePath, source, 'utf8');
+  return filePath;
+}
+
+/** Encodes the render request so tests can see every parameter change. */
+const renderShaderForTest: NonNullable<AppProps['renderShaderFill']> = ({
+  source,
+  uniforms,
+  width,
+  height,
+}) =>
+  `data:image/png;base64,${Buffer.from(
+    JSON.stringify({ source, uniforms, width, height }),
+  ).toString('base64')}`;
+
+function shaderFill(
+  uniforms: ResolvedShaderUniforms,
+  opacity?: number,
+): Record<string, unknown> {
+  return {
+    type: 'image',
+    url: renderShaderForTest({
+      source: SHADER_SOURCE,
+      uniforms,
+      width: 100,
+      height: 50,
+    }),
+    mode: 'stretch',
+    ...(opacity === undefined ? {} : { opacity }),
+  };
+}
+
+const shaderOptions = (): RenderOptions => ({
+  loadShaderAssets: (input) => loadShaderAssets(input, directory),
+  renderShaderFill: renderShaderForTest,
+});
+
+describe('shader fills', () => {
+  it('keeps a shader without a resource as a draft and commits the URL once', async () => {
+    await writeShader();
+    const filePath = await startWithDocument(
+      'shader-draft.json',
+      solidShapeDocument,
+      shaderOptions(),
+    );
+    await selectLayer('shape');
+
+    await selectOption('第 1 层填充类型', 'shader');
+    expect(propertyInput('第 1 层着色器地址').value).toBe('');
+    expect(propertyControl('fill-shader-url-1')).not.toBeNull();
+    // The uncommitted draft leaves the canvas, history and file untouched.
+    expect(sceneFill('shape')).toEqual({
+      type: 'solid',
+      color: '#112233',
+      opacity: 0.4,
+    });
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    await setInput('第 1 层着色器地址', 'shaders/glow.frag');
+    await pressKey('第 1 层着色器地址', 'Enter');
+    await settle(10);
+    expect(propertyInput('第 1 层着色器地址').value).toBe('shaders/glow.frag');
+    expect(sceneFill('shape')).toEqual(shaderFill({}, 0.4));
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    // One undo restores the original solid layer, including its opacity.
+    await clickButton('撤销');
+    expect(propertySelect('第 1 层填充类型').value).toBe('color');
+    expect(sceneFill('shape')).toEqual({
+      type: 'solid',
+      color: '#112233',
+      opacity: 0.4,
+    });
+
+    await clickButton('重做');
+    expect(sceneFill('shape')).toEqual(shaderFill({}, 0.4));
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [
+        {
+          type: 'shader',
+          url: 'shaders/glow.frag',
+          opacity: 0.4,
+        },
+      ],
+    });
+
+    // Reopening resolves the relative reference against the design file.
+    await pageReload(filePath, 'shape');
+    await settle(10);
+    expect(propertySelect('第 1 层填充类型').value).toBe('shader');
+    expect(sceneFill('shape')).toEqual(shaderFill({}, 0.4));
+  });
+
+  it('adds, renames, retypes and deletes uniforms with one undo each', async () => {
+    await writeShader();
+    const filePath = await startWithDocument(
+      'shader-uniforms.json',
+      {
+        version: 2,
+        children: [
+          {
+            id: 'shape',
+            type: 'rectangle',
+            width: 100,
+            height: 50,
+            fill: [{ type: 'shader', url: 'shaders/glow.frag', opacity: 0.4 }],
+          },
+        ],
+      },
+      shaderOptions(),
+    );
+    await selectLayer('shape');
+    await settle(10);
+    expect(sceneFill('shape')).toEqual(shaderFill({}, 0.4));
+
+    await click(propertyControl('shader-uniform-add-1')!);
+    await settle(10);
+    expect(propertyInput('第 1 层参数 1 名称').value).toBe('uniform');
+    expect(propertySelect('第 1 层参数 1 类型').value).toBe('number');
+    expect(propertyInput('第 1 层参数 1 值').value).toBe('0');
+    expect(sceneFill('shape')).toEqual(shaderFill({ uniform: 0 }, 0.4));
+
+    await clickButton('撤销');
+    expect(propertyControl('shader-uniform-1-1')).toBeNull();
+    expect(sceneFill('shape')).toEqual(shaderFill({}, 0.4));
+    await clickButton('重做');
+
+    // A valid rename is one undoable edit and keeps the value.
+    await setInput('第 1 层参数 1 名称', 'strength');
+    await pressKey('第 1 层参数 1 名称', 'Enter');
+    await settle(10);
+    expect(propertyInput('第 1 层参数 1 名称').value).toBe('strength');
+    expect(sceneFill('shape')).toEqual(shaderFill({ strength: 0 }, 0.4));
+    await clickButton('撤销');
+    expect(propertyInput('第 1 层参数 1 名称').value).toBe('uniform');
+    await clickButton('重做');
+
+    // A second uniform gets a generated non-conflicting name.
+    await click(propertyControl('shader-uniform-add-1')!);
+    await settle(10);
+    expect(propertyInput('第 1 层参数 2 名称').value).toBe('uniform');
+
+    // Duplicate and empty names stay in the input and never reach the design.
+    await setInput('第 1 层参数 1 名称', 'uniform');
+    expect(
+      propertyInput('第 1 层参数 1 名称').getAttribute('aria-invalid'),
+    ).toBe('true');
+    expect(propertyControl('shader-uniform-name-1-1-error')?.textContent).toBe(
+      '参数名不能重复',
+    );
+    expect(sceneFill('shape')).toEqual(
+      shaderFill({ strength: 0, uniform: 0 }, 0.4),
+    );
+    await pressKey('第 1 层参数 1 名称', 'Escape');
+    expect(propertyInput('第 1 层参数 1 名称').value).toBe('strength');
+
+    await setInput('第 1 层参数 1 名称', '   ');
+    expect(propertyControl('shader-uniform-name-1-1-error')?.textContent).toBe(
+      '参数名不能为空',
+    );
+    await pressKey('第 1 层参数 1 名称', 'Escape');
+
+    // Numeric values preview and commit as one edit; Escape restores them.
+    await setInput('第 1 层参数 1 值', '0.75');
+    expect(sceneFill('shape')).toEqual(
+      shaderFill({ strength: 0.75, uniform: 0 }, 0.4),
+    );
+    await pressKey('第 1 层参数 1 值', 'Escape');
+    expect(propertyInput('第 1 层参数 1 值').value).toBe('0');
+    expect(sceneFill('shape')).toEqual(
+      shaderFill({ strength: 0, uniform: 0 }, 0.4),
+    );
+    await setInput('第 1 层参数 1 值', '0.75');
+    await pressKey('第 1 层参数 1 值', 'Enter');
+    await settle(10);
+    expect(sceneFill('shape')).toEqual(
+      shaderFill({ strength: 0.75, uniform: 0 }, 0.4),
+    );
+
+    // Switching a kind starts from the new kind's default and can be undone.
+    await selectOption('第 1 层参数 1 类型', 'vector2');
+    await settle(10);
+    expect(propertyInput('第 1 层参数 1 值 X').value).toBe('0');
+    expect(propertyInput('第 1 层参数 1 值 Y').value).toBe('0');
+    expect(sceneFill('shape')).toEqual(
+      shaderFill({ strength: [0, 0], uniform: 0 }, 0.4),
+    );
+    await clickButton('撤销');
+    expect(propertyInput('第 1 层参数 1 值').value).toBe('0.75');
+    await clickButton('重做');
+
+    await selectOption('第 1 层参数 1 类型', 'boolean');
+    await settle(10);
+    const checkbox = propertyInput('第 1 层参数 1 值');
+    expect(checkbox.checked).toBe(false);
+    await act(async () => {
+      checkbox.click();
+    });
+    await settle(10);
+    expect(sceneFill('shape')).toEqual(
+      shaderFill({ strength: true, uniform: 0 }, 0.4),
+    );
+    await clickButton('撤销');
+    expect(propertyInput('第 1 层参数 1 值').checked).toBe(false);
+
+    // Deleting one uniform is one undoable edit.
+    await click(propertyControl('shader-uniform-remove-1-2')!);
+    await settle(10);
+    expect(sceneFill('shape')).toEqual(shaderFill({ strength: false }, 0.4));
+    await clickButton('撤销');
+    expect(sceneFill('shape')).toEqual(
+      shaderFill({ strength: false, uniform: 0 }, 0.4),
+    );
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [
+        {
+          type: 'shader',
+          url: 'shaders/glow.frag',
+          opacity: 0.4,
+          uniforms: { strength: false, uniform: 0 },
+        },
+      ],
+    });
+
+    await pageReload(filePath, 'shape');
+    await settle(10);
+    expect(propertyInput('第 1 层参数 1 名称').value).toBe('strength');
+    expect(propertySelect('第 1 层参数 1 类型').value).toBe('boolean');
+    expect(sceneFill('shape')).toEqual(
+      shaderFill({ strength: false, uniform: 0 }, 0.4),
+    );
+  });
+
+  it('reports a shader load failure, saves other layers and recovers on retry', async () => {
+    const filePath = await startWithDocument(
+      'shader-retry.json',
+      {
+        version: 2,
+        children: [
+          {
+            id: 'shape',
+            type: 'rectangle',
+            width: 100,
+            height: 50,
+            fill: [
+              { type: 'color', color: '#112233' },
+              {
+                type: 'shader',
+                url: 'shaders/missing.frag',
+                opacity: 0.5,
+                uniforms: { strength: 0.25 },
+              },
+            ],
+          },
+        ],
+      },
+      shaderOptions(),
+    );
+    await selectLayer('shape');
+    await settle(10);
+
+    expect(propertyControl('fill-shader-error-1')?.textContent).toContain(
+      '无法加载着色器',
+    );
+    // The failed shader layer is skipped while the solid layer still renders.
+    expect(sceneFill('shape')).toBe('#112233');
+
+    await setInput('第 2 层 HEX', '#445566');
+    await pressKey('第 2 层 HEX', 'Enter');
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [
+        { type: 'color', color: '#445566' },
+        {
+          type: 'shader',
+          url: 'shaders/missing.frag',
+          opacity: 0.5,
+          uniforms: { strength: 0.25 },
+        },
+      ],
+    });
+
+    await writeShader('shaders/missing.frag');
+    await click(propertyControl('fill-shader-retry-1')!);
+    await settle(10);
+    expect(propertyControl('fill-shader-error-1')).toBeNull();
+    expect(sceneFill('shape')).toEqual([
+      '#445566',
+      shaderFill({ strength: 0.25 }, 0.5),
+    ]);
+  });
+
+  it('reports a shader render failure and recovers on retry', async () => {
+    await writeShader();
+    let failRender = true;
+    await startWithDocument(
+      'shader-render-retry.json',
+      {
+        version: 2,
+        children: [
+          {
+            id: 'shape',
+            type: 'rectangle',
+            width: 100,
+            height: 50,
+            fill: [
+              { type: 'color', color: '#112233' },
+              { type: 'shader', url: 'shaders/glow.frag', opacity: 0.5 },
+            ],
+          },
+        ],
+      },
+      {
+        loadShaderAssets: (input) => loadShaderAssets(input, directory),
+        renderShaderFill: (input) => {
+          if (failRender) {
+            throw new Error('着色器编译失败：test');
+          }
+          return renderShaderForTest(input);
+        },
+      },
+    );
+    await selectLayer('shape');
+    await settle(10);
+
+    expect(propertyControl('fill-shader-error-1')?.textContent).toContain(
+      '无法渲染着色器',
+    );
+    expect(sceneFill('shape')).toBe('#112233');
+
+    failRender = false;
+    await click(propertyControl('fill-shader-retry-1')!);
+    await settle(10);
+    expect(propertyControl('fill-shader-error-1')).toBeNull();
+    expect(sceneFill('shape')).toEqual(['#112233', shaderFill({}, 0.5)]);
+  });
+
+  it('discards an empty shader draft when another structural edit starts', async () => {
+    const filePath = await startWithDocument(
+      'shader-empty-draft.json',
+      solidShapeDocument,
+      shaderOptions(),
+    );
+    await selectLayer('shape');
+
+    await selectOption('第 1 层填充类型', 'shader');
+    await setInput('第 1 层不透明度', '50');
+    await pressKey('第 1 层不透明度', 'Enter');
+    expect(propertyControl('fill-shader-url-1')).not.toBeNull();
+    expect(sceneFill('shape')).toEqual({
+      type: 'solid',
+      color: '#112233',
+      opacity: 0.4,
+    });
+
+    await click(propertyControl('fill-add')!);
+    await settle(10);
+    expect(propertyControl('fill-shader-url-1')).toBeNull();
+    expect(propertyInput('第 1 层 HEX').value).toBe('#f3f4f6');
+    expect(sceneFill('shape')).toEqual([
+      { type: 'solid', color: '#112233', opacity: 0.4 },
+      '#f3f4f6',
+    ]);
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [
+        { type: 'color', color: '#112233', opacity: 0.4 },
+        { type: 'color', color: '#f3f4f6' },
+      ],
+    });
+  });
+});

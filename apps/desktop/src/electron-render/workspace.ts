@@ -15,6 +15,7 @@ import {
   applyOpenResult,
   applySaveResult,
   CREATE_FAILURE_TITLE,
+  discardUnsavedChanges,
   documentName,
   initialEditorState,
   OPEN_FAILURE_TITLE,
@@ -250,6 +251,15 @@ export function setPendingActionForActive(
 ): WorkspaceState {
   return updateProjectState(workspace, workspace.activeTabId, (state) =>
     setPendingAction(state, action),
+  );
+}
+
+/** Drops the active tab's unsaved changes before closing without saving. */
+export function discardActiveChanges(
+  workspace: WorkspaceState,
+): WorkspaceState {
+  return updateProjectState(workspace, workspace.activeTabId, (state) =>
+    discardUnsavedChanges(state),
   );
 }
 

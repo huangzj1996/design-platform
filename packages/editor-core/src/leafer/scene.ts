@@ -9,9 +9,20 @@ import {
   type LayoutBox,
   type LayoutNode,
 } from '@design-ai/design-schema';
+import {
+  DEFAULT_IMAGE_FIT_MODE,
+  resolveShaderUniforms,
+  type FillLayer,
+  type GradientFillLayer,
+  type GradientPoint,
+  type GradientStop,
+  type ImageFillLayer,
+  type ImageFitMode,
+  type ShaderFillLayer,
+  type ShaderFillSourceRequest,
+} from '../fill-layers';
 import { ICON_VIEWBOX_SIZE, iconPaintKey, type IconPaintMap } from './icons';
-
-type FillLayer = NonNullable<DesignElement['fill']>[number];
+import { meshGradientImageUrl } from './mesh-gradient';
 
 /** Resolved drawing data of one icon element. */
 export interface LeaferSceneIcon {
@@ -36,7 +47,7 @@ export interface LeaferSceneNode {
    * auto-layout children are arranged on release by their container.
    */
   movable: boolean;
-  /** Whether the frame clips its children, resolved from a bound boolean. */
+  /** Whether the element clips its content, resolved from a bound boolean. */
   clips: boolean;
   /** Mountable LeaferJS node, including its child nodes. */
   node: UI;
@@ -58,6 +69,17 @@ export interface LeaferScene {
 export interface LeaferSceneOptions {
   /** Resolved icon paints keyed by `iconPaintKey`. Missing icons use a placeholder. */
   icons?: IconPaintMap;
+  /**
+   * Maps a declared image reference to a loadable source, such as a data URL
+   * for a copied local asset. Returning `undefined` hides that image layer;
+   * omitted, declarations are passed to the canvas verbatim.
+   */
+  resolveImageUrl?: (url: string) => string | undefined;
+  /**
+   * Renders one shader fill into a loadable image source. Returning
+   * `undefined` hides that shader layer while other layers keep rendering.
+   */
+  resolveShaderFill?: (request: ShaderFillSourceRequest) => string | undefined;
 }
 
 const DEFAULT_FOREGROUND_COLOR = '#1f2328';
@@ -73,7 +95,52 @@ const ICON_PLACEHOLDER_FRAME = 'M 3 3 H 21 V 21 H 3 Z';
 const ICON_PLACEHOLDER_MARK =
   'M 9 9 A 3 3 0 1 1 15 9 C 15 12 12 11.5 12 14 M 12 17 L 12 17.1';
 
-type Paint = string | { type: 'solid'; color: string; opacity: number };
+/** Normalized point in Leafer's percent coordinate space. */
+interface SceneGradientPoint {
+  type: 'percent';
+  x: number;
+  y: number;
+}
+
+/** One resolved color stop ready for Leafer's gradient paint. */
+interface SceneGradientStop {
+  offset: number;
+  color: string;
+}
+
+/** Native Leafer gradient paint built from a configured gradient layer. */
+interface SceneGradientPaint {
+  type: 'linear' | 'radial' | 'angular';
+  from: SceneGradientPoint;
+  to?: SceneGradientPoint;
+  rotation?: number;
+  stops: SceneGradientStop[];
+  opacity?: number;
+}
+
+/** Image paint mode understood by Leafer's fill renderer. */
+type SceneImagePaintMode = 'cover' | 'fit' | 'stretch';
+
+/** Image paint used by image layers and rasterized mesh gradients. */
+interface SceneImagePaint {
+  type: 'image';
+  url: string;
+  mode: SceneImagePaintMode;
+  opacity?: number;
+}
+
+/** Design fit modes mapped onto Leafer paint modes. */
+const IMAGE_PAINT_MODES: Readonly<Record<ImageFitMode, SceneImagePaintMode>> = {
+  cover: 'cover',
+  contain: 'fit',
+  stretch: 'stretch',
+};
+
+type Paint =
+  | string
+  | { type: 'solid'; color: string; opacity: number }
+  | SceneGradientPaint
+  | SceneImagePaint;
 
 function resolvedString(
   value: unknown,
@@ -98,22 +165,219 @@ function resolvedBoolean(
   return resolveVariableValue(value, variables) === true;
 }
 
-/** Maps v2 color fill layers onto Leafer paints, preserving their order. */
+/** Layer opacity as a paint field; the fully opaque default is omitted. */
+function paintOpacity(
+  layer: FillLayer,
+  variables: Readonly<DesignVariables>,
+): { opacity?: number } {
+  const opacity = resolvedNumber(layer.opacity, variables) ?? 1;
+  return opacity < 1 ? { opacity } : {};
+}
+
+function gradientPoint(
+  point: GradientPoint,
+  variables: Readonly<DesignVariables>,
+): SceneGradientPoint | undefined {
+  const x = resolvedNumber(point.x, variables);
+  const y = resolvedNumber(point.y, variables);
+  return x === undefined || y === undefined
+    ? undefined
+    : { type: 'percent', x, y };
+}
+
+function gradientStops(
+  stops: readonly GradientStop[],
+  variables: Readonly<DesignVariables>,
+): SceneGradientStop[] | undefined {
+  const resolved: SceneGradientStop[] = [];
+  for (const stop of stops) {
+    const offset = resolvedNumber(stop.offset, variables);
+    const color = resolvedString(stop.color, variables);
+    if (offset === undefined || color === undefined) {
+      return undefined;
+    }
+    resolved.push({ offset, color });
+  }
+  return resolved;
+}
+
+/** Native Leafer paint for the three geometric gradient types. */
+function geometricGradientPaint(
+  layer: Exclude<GradientFillLayer, { gradientType: 'mesh' }>,
+  variables: Readonly<DesignVariables>,
+): SceneGradientPaint | undefined {
+  const stops = gradientStops(layer.stops, variables);
+  if (stops === undefined) {
+    return undefined;
+  }
+  switch (layer.gradientType) {
+    case 'linear': {
+      const from = gradientPoint(layer.start, variables);
+      const to = gradientPoint(layer.end, variables);
+      return from === undefined || to === undefined
+        ? undefined
+        : {
+            type: 'linear',
+            from,
+            to,
+            stops,
+            ...paintOpacity(layer, variables),
+          };
+    }
+    case 'radial': {
+      const center = gradientPoint(layer.center, variables);
+      const radius = resolvedNumber(layer.radius, variables);
+      if (center === undefined || radius === undefined || radius < 0) {
+        return undefined;
+      }
+      return {
+        type: 'radial',
+        from: center,
+        to: { type: 'percent', x: center.x + radius, y: center.y },
+        stops,
+        ...paintOpacity(layer, variables),
+      };
+    }
+    case 'angular': {
+      const center = gradientPoint(layer.center, variables);
+      const rotation = resolvedNumber(layer.rotation, variables);
+      return center === undefined || rotation === undefined
+        ? undefined
+        : {
+            type: 'angular',
+            from: center,
+            rotation,
+            stops,
+            ...paintOpacity(layer, variables),
+          };
+    }
+  }
+}
+
+/** One paint for a gradient layer; mesh gradients become stretched images. */
+function gradientPaint(
+  layer: GradientFillLayer,
+  variables: Readonly<DesignVariables>,
+): SceneGradientPaint | SceneImagePaint | undefined {
+  if (layer.gradientType !== 'mesh') {
+    return geometricGradientPaint(layer, variables);
+  }
+  const url = meshGradientImageUrl(layer, variables);
+  return url === undefined
+    ? undefined
+    : {
+        type: 'image',
+        url,
+        mode: 'stretch',
+        ...paintOpacity(layer, variables),
+      };
+}
+
+/**
+ * Image paint for one image layer. An empty reference or a source the caller
+ * cannot resolve (for example, a failed local asset) produces no paint.
+ */
+function imagePaint(
+  layer: ImageFillLayer,
+  variables: Readonly<DesignVariables>,
+  resolveImageUrl: LeaferSceneOptions['resolveImageUrl'],
+): SceneImagePaint | undefined {
+  const url = resolvedString(layer.url, variables);
+  if (url === undefined || url === '') {
+    return undefined;
+  }
+  const source = resolveImageUrl === undefined ? url : resolveImageUrl(url);
+  if (source === undefined) {
+    return undefined;
+  }
+  return {
+    type: 'image',
+    url: source,
+    mode: IMAGE_PAINT_MODES[layer.mode ?? DEFAULT_IMAGE_FIT_MODE],
+    ...paintOpacity(layer, variables),
+  };
+}
+
+/**
+ * Image paint for one shader layer. The caller renders the GLSL source and
+ * resolved uniforms into a bitmap; failed or missing renders hide the layer.
+ */
+function shaderPaint(
+  layer: ShaderFillLayer,
+  variables: Readonly<DesignVariables>,
+  box: LayoutBox,
+  resolveShaderFill: LeaferSceneOptions['resolveShaderFill'],
+): SceneImagePaint | undefined {
+  const url = resolvedString(layer.url, variables);
+  if (url === undefined || url === '' || resolveShaderFill === undefined) {
+    return undefined;
+  }
+  const uniforms = resolveShaderUniforms(layer.uniforms, variables);
+  if (uniforms === undefined) {
+    return undefined;
+  }
+  const source = resolveShaderFill({
+    url,
+    uniforms,
+    width: box.width,
+    height: box.height,
+  });
+  if (source === undefined) {
+    return undefined;
+  }
+  return {
+    type: 'image',
+    url: source,
+    mode: 'stretch',
+    ...paintOpacity(layer, variables),
+  };
+}
+
+/** Maps v2 fill layers onto Leafer paints, preserving their order. */
 function fillPaint(
   layers: readonly FillLayer[] | undefined,
   variables: Readonly<DesignVariables>,
+  box: LayoutBox,
+  options: LeaferSceneOptions,
 ): Paint | Paint[] | undefined {
   const paints: Paint[] = [];
   for (const layer of layers ?? []) {
-    if (layer.type !== 'color') {
+    if (layer.type === 'color') {
+      const color = resolvedString(layer.color, variables);
+      if (color === undefined) {
+        continue;
+      }
+      const { opacity } = paintOpacity(layer, variables);
+      paints.push(
+        opacity === undefined ? color : { type: 'solid', color, opacity },
+      );
       continue;
     }
-    const color = resolvedString(layer.color, variables);
-    if (color === undefined) {
+    if (layer.type === 'gradient') {
+      const paint = gradientPaint(layer, variables);
+      if (paint !== undefined) {
+        paints.push(paint);
+      }
       continue;
     }
-    const opacity = resolvedNumber(layer.opacity, variables) ?? 1;
-    paints.push(opacity < 1 ? { type: 'solid', color, opacity } : color);
+    if (layer.type === 'image') {
+      const paint = imagePaint(layer, variables, options.resolveImageUrl);
+      if (paint !== undefined) {
+        paints.push(paint);
+      }
+      continue;
+    }
+    if (layer.type === 'shader') {
+      const paint = shaderPaint(
+        layer,
+        variables,
+        box,
+        options.resolveShaderFill,
+      );
+      if (paint !== undefined) {
+        paints.push(paint);
+      }
+    }
   }
   if (paints.length === 0) {
     return undefined;
@@ -137,20 +401,60 @@ function firstColor(
   return undefined;
 }
 
+/** Design stroke alignment mapped onto Leafer's stroke placement. */
+const STROKE_ALIGNMENTS = {
+  inner: 'inside',
+  center: 'center',
+  outer: 'outside',
+} as const;
+
+/** Dash lengths in design pixels for the non-solid line styles. */
+const DASHED_PATTERN = [4, 4];
+const DOTTED_PATTERN = [1, 3];
+
+type StrokeLineStyle = NonNullable<
+  NonNullable<DesignElement['stroke']>['style']
+>;
+
+/** Leafer dash lengths for a design line style; solid lines stay continuous. */
+function dashPatternFor(style: StrokeLineStyle): number[] | undefined {
+  switch (style) {
+    case 'dashed':
+      return DASHED_PATTERN;
+    case 'dotted':
+      return DOTTED_PATTERN;
+    case 'solid':
+      return undefined;
+  }
+}
+
+interface StrokeInput {
+  stroke?: Paint | Paint[];
+  strokeWidth?: number;
+  strokeAlign?: 'inside' | 'center' | 'outside';
+  dashPattern?: number[];
+  strokeCap?: 'round';
+}
+
+/** Stroke fields for a Leafer node; an element without paint gets none. */
 function elementStroke(
   element: DesignElement,
   variables: Readonly<DesignVariables>,
-): {
-  stroke: Paint | Paint[] | undefined;
-  strokeWidth: number | undefined;
-} {
+  box: LayoutBox,
+  options: LeaferSceneOptions,
+): StrokeInput {
   const stroke = element.stroke;
   if (stroke === undefined) {
-    return { stroke: undefined, strokeWidth: undefined };
+    return {};
   }
+  const style = stroke.style ?? 'solid';
   return {
-    stroke: fillPaint(stroke.fill, variables),
+    stroke: fillPaint(stroke.fill, variables, box, options),
     strokeWidth: resolvedNumber(stroke.width, variables) ?? 1,
+    strokeAlign: STROKE_ALIGNMENTS[stroke.alignment ?? 'center'],
+    dashPattern: dashPatternFor(style),
+    // Dots need rounded caps; dashes keep the node's default cap.
+    strokeCap: style === 'dotted' ? 'round' : undefined,
   };
 }
 
@@ -182,6 +486,11 @@ function baseNodeInput(
     rotation: resolvedNumber(element.rotation, variables) ?? 0,
     origin: 'center' as const,
     hitFill: 'all' as const,
+    // Clipping is a shared layout declaration, so every adapted node carries
+    // it; box-like nodes honour it for their content.
+    overflow: resolvedBoolean(element.clip, variables)
+      ? ('hide' as const)
+      : undefined,
     data: { elementId: element.id },
   };
 }
@@ -190,13 +499,12 @@ function nodeInput(
   element: DesignElement,
   box: LayoutBox,
   variables: Readonly<DesignVariables>,
+  options: LeaferSceneOptions,
 ) {
-  const { stroke, strokeWidth } = elementStroke(element, variables);
   return {
     ...baseNodeInput(element, box, variables),
-    fill: fillPaint(element.fill, variables),
-    stroke,
-    strokeWidth,
+    fill: fillPaint(element.fill, variables, box, options),
+    ...elementStroke(element, variables, box, options),
     cornerRadius: elementCornerRadius(element, variables),
   };
 }
@@ -221,6 +529,9 @@ function textInput(
     },
     textAlign: style.textAlign,
     textWrap: growth === 'auto' ? ('none' as const) : ('break' as const),
+    textOverflow: resolvedBoolean(element.clip, variables)
+      ? ('hide' as const)
+      : undefined,
     verticalAlign: 'top' as const,
   };
 }
@@ -321,20 +632,13 @@ function createElementNode(
 ): { node: UI; text?: string; icon?: LeaferSceneIcon } {
   switch (element.type) {
     case 'frame':
-      return {
-        node: new Box({
-          ...nodeInput(element, box, variables),
-          overflow: resolvedBoolean(element.clip, variables)
-            ? 'hide'
-            : undefined,
-        }),
-      };
+      return { node: new Box(nodeInput(element, box, variables, options)) };
     case 'rectangle':
-      return { node: new Rect(nodeInput(element, box, variables)) };
+      return { node: new Rect(nodeInput(element, box, variables, options)) };
     case 'ellipse':
-      return { node: new Ellipse(nodeInput(element, box, variables)) };
+      return { node: new Ellipse(nodeInput(element, box, variables, options)) };
     case 'text': {
-      const input = nodeInput(element, box, variables);
+      const input = nodeInput(element, box, variables, options);
       const textFields = textInput(element, box, variables);
       return {
         node: new Text({
@@ -383,7 +687,7 @@ function sceneNode(
     element,
     box: { ...node.box },
     movable: true,
-    clips: element.type === 'frame' && resolvedBoolean(element.clip, variables),
+    clips: resolvedBoolean(element.clip, variables),
     node: leaferNode,
     ...(text === undefined ? {} : { text }),
     ...(icon === undefined ? {} : { icon }),

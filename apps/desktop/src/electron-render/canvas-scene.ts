@@ -1,15 +1,21 @@
 import {
+  layoutDesignDocument,
   measureText,
   resolveVariableValue,
   type DesignDocument,
   type DesignElement,
   type DesignVariables,
   type LayoutBox,
+  type LayoutNode,
 } from '@design-ai/design-schema';
 import {
   autoLayoutInsertion,
   isContainerElement,
+  resolveShaderUniforms,
+  shaderFillKey,
   type AutoLayoutDirection,
+  type FillLayer,
+  type ShaderFillSourceRequest,
 } from '@design-ai/editor-core';
 import {
   createLeaferScene,
@@ -73,12 +79,26 @@ export interface CanvasSelection {
   sizeTag: CanvasSizeTag;
 }
 
+/** Maps a stored image reference to a loadable canvas source. */
+export type CanvasImageResolver = (url: string) => string | undefined;
+
+/** Maps a rendered shader fill request to a loadable canvas source. */
+export type CanvasShaderResolver = (
+  request: ShaderFillSourceRequest,
+) => string | undefined;
+
 /** Builds the mountable node tree consumed by the canvas engine. */
 export function buildCanvasScene(
   document: DesignDocument,
   icons?: IconPaintMap,
+  resolveImageUrl?: CanvasImageResolver,
+  resolveShaderFill?: CanvasShaderResolver,
 ): CanvasScene {
-  return createLeaferScene(document, { icons });
+  return createLeaferScene(document, {
+    icons,
+    ...(resolveImageUrl === undefined ? {} : { resolveImageUrl }),
+    ...(resolveShaderFill === undefined ? {} : { resolveShaderFill }),
+  });
 }
 
 function resolvedString(
@@ -113,6 +133,107 @@ export function collectCanvasIconKeys(document: DesignDocument): string[] {
 
   visit(document.children);
   return [...keys].sort();
+}
+
+/** Fill layers declared by one element's fill and stroke. */
+function elementFillLayers(element: DesignElement): FillLayer[] {
+  return [...(element.fill ?? []), ...(element.stroke?.fill ?? [])];
+}
+
+/** Image references declared by one element's fill and stroke. */
+function elementImageUrls(
+  element: DesignElement,
+  variables: Readonly<DesignVariables>,
+): string[] {
+  const urls: string[] = [];
+  for (const layer of elementFillLayers(element)) {
+    if (layer.type !== 'image') {
+      continue;
+    }
+    const url = resolvedString(layer.url, variables);
+    if (url !== undefined && url !== '') {
+      urls.push(url);
+    }
+  }
+  return urls;
+}
+
+/**
+ * Unique image references the document needs loaded, in traversal order.
+ * Variable-bound references are resolved to their declared value.
+ */
+export function collectCanvasImageUrls(document: DesignDocument): string[] {
+  const urls = new Set<string>();
+
+  const visit = (elements: readonly DesignElement[]): void => {
+    for (const element of elements) {
+      for (const url of elementImageUrls(element, document.variables)) {
+        urls.add(url);
+      }
+      if (element.type === 'frame') {
+        visit(element.children ?? []);
+      }
+    }
+  };
+
+  visit(document.children);
+  return [...urls];
+}
+
+/** Shader layers declared by one element's fill and stroke. */
+function elementShaderFills(
+  element: DesignElement,
+  box: LayoutBox,
+  variables: Readonly<DesignVariables>,
+): ShaderFillSourceRequest[] {
+  const requests: ShaderFillSourceRequest[] = [];
+  for (const layer of elementFillLayers(element)) {
+    if (layer.type !== 'shader') {
+      continue;
+    }
+    const url = resolvedString(layer.url, variables);
+    if (url === undefined || url === '') {
+      continue;
+    }
+    const uniforms = resolveShaderUniforms(layer.uniforms, variables);
+    if (uniforms === undefined) {
+      continue;
+    }
+    requests.push({ url, uniforms, width: box.width, height: box.height });
+  }
+  return requests;
+}
+
+/**
+ * Unique shader fills the document needs rendered, in traversal order. The
+ * element box is included because shaders may depend on the render size.
+ */
+export function collectCanvasShaderFills(
+  document: DesignDocument,
+): ShaderFillSourceRequest[] {
+  const layout = layoutDesignDocument(document);
+  const requests: ShaderFillSourceRequest[] = [];
+  const seen = new Set<string>();
+
+  const visit = (nodes: readonly LayoutNode<DesignElement>[]): void => {
+    for (const node of nodes) {
+      for (const request of elementShaderFills(
+        node.element,
+        node.box,
+        document.variables,
+      )) {
+        const key = shaderFillKey(request);
+        if (!seen.has(key)) {
+          seen.add(key);
+          requests.push(request);
+        }
+      }
+      visit(node.children);
+    }
+  };
+
+  visit(layout.roots);
+  return requests;
 }
 
 /** Loads the resolved paints for every icon key a document references. */

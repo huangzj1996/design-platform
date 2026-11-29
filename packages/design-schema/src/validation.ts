@@ -133,7 +133,16 @@ function createElementSchema(variables?: Readonly<DesignVariables>) {
     z.tuple([number, number, number]),
     z.tuple([number, number, number, number]),
   ]);
-  const uniforms = jsonRecord(z.string(), uniform);
+  const uniformName = z.string().superRefine((name, context) => {
+    if (name.trim() === '') {
+      context.addIssue({
+        code: 'custom',
+        params: { diagnosticCode: DiagnosticCodes.invalidValue },
+        message: '着色器参数名必须非空',
+      });
+    }
+  });
+  const uniforms = jsonRecord(uniformName, uniform);
   const gradientLayer = { type: z.literal('gradient'), opacity: fillOpacity };
   const fillLayer = z.discriminatedUnion('type', [
     z.strictObject({
@@ -249,6 +258,29 @@ function createElementSchema(variables?: Readonly<DesignVariables>) {
       }
     });
 
+  /**
+   * Layout fields shared by every element type. Only frames can own children,
+   * so these declarations are inert on leaves; only `layout` itself is a
+   * frame capability.
+   */
+  const layoutFields = {
+    clip: bound(z.boolean(), ['boolean']).optional(),
+    gap: nonNegativeNumber.optional(),
+    padding: z
+      .union([
+        nonNegativeNumber,
+        z.tuple([nonNegativeNumber, nonNegativeNumber]),
+        z.tuple([
+          nonNegativeNumber,
+          nonNegativeNumber,
+          nonNegativeNumber,
+          nonNegativeNumber,
+        ]),
+      ])
+      .optional(),
+    justifyContent: z.enum(frameJustifyContent).optional(),
+    alignItems: z.enum([...frameAlignItems, 'stretch']).optional(),
+  };
   const commonFields = {
     id: z
       .string()
@@ -262,6 +294,7 @@ function createElementSchema(variables?: Readonly<DesignVariables>) {
     stroke: stroke.optional(),
     cornerRadius: cornerRadius.optional(),
     effect: effect.optional(),
+    ...layoutFields,
   };
   const sizedFields = {
     ...commonFields,
@@ -274,23 +307,7 @@ function createElementSchema(variables?: Readonly<DesignVariables>) {
       ...sizedFields,
       type: z.literal('frame'),
       children: rawChildrenSchema.optional(),
-      clip: bound(z.boolean(), ['boolean']).optional(),
       layout: z.enum(frameLayouts).optional(),
-      gap: nonNegativeNumber.optional(),
-      padding: z
-        .union([
-          nonNegativeNumber,
-          z.tuple([nonNegativeNumber, nonNegativeNumber]),
-          z.tuple([
-            nonNegativeNumber,
-            nonNegativeNumber,
-            nonNegativeNumber,
-            nonNegativeNumber,
-          ]),
-        ])
-        .optional(),
-      justifyContent: z.enum(frameJustifyContent).optional(),
-      alignItems: z.enum([...frameAlignItems, 'stretch']).optional(),
     }),
     z.strictObject({ ...sizedFields, type: z.literal('rectangle') }),
     z.strictObject({ ...sizedFields, type: z.literal('ellipse') }),

@@ -14,14 +14,22 @@ import {
   updateElement,
   type ElementAlignment,
   type ElementPatch,
+  type ElementPreview,
 } from '@design-ai/editor-core';
 import { CircleUser, Play } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type {
   AppSession,
+  ChooseImageAssetInput,
+  ChooseImageAssetResult,
   CreateDesignFileResult,
   DesignAiApi,
   DeleteDesignFileResult,
+  LoadImageAssetsInput,
+  LoadImageAssetsResult,
+  LoadShaderAssetsInput,
+  LoadShaderAssetsResult,
   OpenDesignFileResult,
   RenameDesignFileInput,
   RenameDesignFileResult,
@@ -35,6 +43,8 @@ import {
   applySaveFailure,
   canRedoOf,
   canUndoOf,
+  cancelPreviewInState,
+  commitPreviewInState,
   deleteElementInState,
   documentName,
   documentOf,
@@ -43,10 +53,14 @@ import {
   inspectorExpandedOf,
   markSaving,
   placeElementInState,
+  previewDocumentOf,
+  previewPropertiesInState,
   redoInState,
   renameElementInState,
+  selectElements,
   selectElement,
   selectionIdOf,
+  selectionIdsOf,
   toggleInspectorExpanded,
   undoInState,
   type EditorState,
@@ -55,8 +69,18 @@ import {
 import { Home } from './Home';
 import { errorMessage } from './error-message';
 import type { LayerDropPlacement } from './layer-drop';
+import {
+  PropertyDraftContext,
+  type PropertyDraftRegistry,
+} from './property-drafts';
 import { TabBar } from './TabBar';
+import {
+  renderShaderFill as renderShaderFillToDataUrl,
+  type ShaderFillRenderer,
+} from './shader-render';
 import { useAutosave } from './use-autosave';
+import { useImageAssets } from './use-image-assets';
+import { useShaderFills } from './use-shader-fills';
 import {
   HOME_TAB_ID,
   activateProjectTab,
@@ -70,6 +94,7 @@ import {
   applyOpenToWorkspace,
   applySaveToActiveProject,
   closeProjectTab,
+  discardActiveChanges,
   emptySession,
   hasSessionContent,
   homeRecords,
@@ -97,6 +122,20 @@ export interface AppProps {
     input: RenameDesignFileInput,
   ) => Promise<RenameDesignFileResult>;
   deleteDesignFile?: (filePath: string) => Promise<DeleteDesignFileResult>;
+  /** Lets the user pick a local image and copies it beside the design. */
+  chooseImageAsset?: (
+    input: ChooseImageAssetInput,
+  ) => Promise<ChooseImageAssetResult>;
+  /** Resolves stored image references into sources the canvas can load. */
+  loadImageAssets?: (
+    input: LoadImageAssetsInput,
+  ) => Promise<LoadImageAssetsResult>;
+  /** Reads stored shader references as GLSL source text. */
+  loadShaderAssets?: (
+    input: LoadShaderAssetsInput,
+  ) => Promise<LoadShaderAssetsResult>;
+  /** Rasterizes one shader fill; injectable for tests. */
+  renderShaderFill?: ShaderFillRenderer;
   loadSession?: () => Promise<AppSession>;
   saveSession?: (session: AppSession) => Promise<void>;
   subscribeCloseRequest?: (listener: () => void) => () => void;
@@ -145,6 +184,24 @@ async function deleteThroughBridge(
   return requireDesignAi('删除').deleteDesignFile(filePath);
 }
 
+async function chooseImageThroughBridge(
+  input: ChooseImageAssetInput,
+): Promise<ChooseImageAssetResult> {
+  return requireDesignAi('选择图片').chooseImageAsset(input);
+}
+
+async function loadImagesThroughBridge(
+  input: LoadImageAssetsInput,
+): Promise<LoadImageAssetsResult> {
+  return requireDesignAi('加载图片').loadImageAssets(input);
+}
+
+async function loadShadersThroughBridge(
+  input: LoadShaderAssetsInput,
+): Promise<LoadShaderAssetsResult> {
+  return requireDesignAi('加载着色器').loadShaderAssets(input);
+}
+
 async function loadSessionThroughBridge(): Promise<AppSession> {
   if (window.designAi === undefined) {
     return emptySession;
@@ -184,7 +241,7 @@ function saveStatusText(state: EditorState): string {
     return '正在保存…';
   }
   if (state.saveStatus === 'error') {
-    return '保存失败';
+    return state.dirty ? '保存失败，修改未保存' : '保存失败';
   }
   if (state.dirty) {
     return '未保存的修改';
@@ -214,6 +271,10 @@ export function App({
   saveDesignFile = saveThroughBridge,
   renameDesignFile = renameThroughBridge,
   deleteDesignFile = deleteThroughBridge,
+  chooseImageAsset = chooseImageThroughBridge,
+  loadImageAssets = loadImagesThroughBridge,
+  loadShaderAssets = loadShadersThroughBridge,
+  renderShaderFill = renderShaderFillToDataUrl,
   loadSession = loadSessionThroughBridge,
   saveSession = saveSessionThroughBridge,
   subscribeCloseRequest = subscribeThroughBridge,
@@ -224,6 +285,44 @@ export function App({
   const [workspace, setWorkspace] = useState<WorkspaceState>(
     initialWorkspaceState,
   );
+  /** Correction prompt for an invalid property draft, shown across tabs. */
+  const [inputNotice, setInputNotice] = useState<string | null>(null);
+  const invalidDraftsRef = useRef(new Map<string, string>());
+  // Draft changes live in the ref so action handlers see them synchronously;
+  // this revision only makes the open-draft state visible to render.
+  const [, setDraftRevision] = useState(0);
+  const draftRegistry = useMemo<PropertyDraftRegistry>(() => {
+    const changed = () => {
+      setDraftRevision((revision) => revision + 1);
+    };
+    const prompt = (label: string) => {
+      setInputNotice(`“${label}”的输入无效，请修正后再继续。`);
+    };
+    return {
+      markInvalid(propertyId, label) {
+        const drafts = invalidDraftsRef.current;
+        if (drafts.get(propertyId) === label) {
+          return;
+        }
+        drafts.set(propertyId, label);
+        changed();
+      },
+      clear(propertyId) {
+        if (invalidDraftsRef.current.delete(propertyId)) {
+          changed();
+        }
+      },
+      promptInvalid: prompt,
+      promptFirstInvalid() {
+        const label = invalidDraftsRef.current.values().next().value;
+        if (label === undefined) {
+          return false;
+        }
+        prompt(label);
+        return true;
+      },
+    };
+  }, []);
   const [opening, setOpening] = useState(false);
   const [creating, setCreating] = useState(false);
   const [managing, setManaging] = useState(false);
@@ -234,6 +333,7 @@ export function App({
 
   const activeProject = activeProjectOf(workspace);
   const editorState = activeProject?.state ?? initialEditorState;
+  const document = documentOf(editorState);
   const editorStateRef = useRef(editorState);
   editorStateRef.current = editorState;
   const workspaceRef = useRef(workspace);
@@ -247,6 +347,27 @@ export function App({
   /** Keeps the initial empty state from overwriting the stored session. */
   const sessionReadyRef = useRef(false);
   const lastSavedSessionRef = useRef<string | null>(null);
+
+  // Image references resolve through the main process; only a changed set
+  // re-reads assets, so typing and element edits stay cheap.
+  const {
+    sources: imageSources,
+    errors: imageErrors,
+    retry: retryImages,
+  } = useImageAssets(document, editorState.filePath, loadImageAssets);
+  const previewDocument = previewDocumentOf(editorState);
+  // Shader renders follow the preview document so uniform edits reach the
+  // canvas before the field commits.
+  const {
+    sources: shaderSources,
+    errors: shaderErrors,
+    retry: retryShaders,
+  } = useShaderFills(
+    previewDocument ?? document,
+    editorState.filePath,
+    loadShaderAssets,
+    renderShaderFill,
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -322,10 +443,14 @@ export function App({
     );
   };
 
+  // A legal preview and an invalid draft both keep the edit open: neither may
+  // let a delayed save run before the user finishes or cancels.
+  const invalidDraftOpen = invalidDraftsRef.current.size > 0;
   const { flush } = useAutosave({
     document: documentOf(editorState),
     filePath: editorState.filePath,
     dirty: editorState.dirty,
+    paused: previewDocumentOf(editorState) !== null || invalidDraftOpen,
     editVersion: editorState.editVersion,
     saveDesignFile,
     delayMs: saveDelayMs,
@@ -373,11 +498,30 @@ export function App({
   };
 
   /**
+   * Commits an open property preview. The flush that follows reads rendered
+   * state, so render the committed snapshot synchronously before saving.
+   */
+  const commitOpenPreview = () => {
+    if (previewDocumentOf(editorStateRef.current) === null) {
+      return;
+    }
+    flushSync(() => {
+      updateActiveEditor(commitPreviewInState);
+    });
+  };
+
+  /**
    * Flushes pending edits before an action that closes, replaces or leaves the
    * current design. A failed save keeps the design open and records the action
    * for the retry entry.
    */
   const saveBeforeAction = async (action: PendingAction): Promise<boolean> => {
+    // An invalid draft never touched the document and its committed values
+    // are already restored, so keep its correction prompt visible while the
+    // navigation proceeds. Otherwise, commit the legal draft before saving.
+    if (!draftRegistry.promptFirstInvalid()) {
+      commitOpenPreview();
+    }
     if (documentOf(editorStateRef.current) === null) {
       return true;
     }
@@ -387,6 +531,19 @@ export function App({
     }
     setWorkspace((current) => setPendingActionForActive(current, action));
     return false;
+  };
+
+  /**
+   * Ctrl+S completes a legal property draft, cancels the pending delay and
+   * saves immediately. An invalid draft stays in its input and keeps the
+   * committed values; its correction prompt replaces the commit.
+   */
+  const handleSave = async () => {
+    if (!draftRegistry.promptFirstInvalid()) {
+      setInputNotice(null);
+      commitOpenPreview();
+    }
+    await flush();
   };
 
   /** Reads a known design file and applies its result to the workspace. */
@@ -621,8 +778,59 @@ export function App({
     }
   };
 
-  const handleSelect = (id: string | null) => {
-    updateActiveEditor((current) => selectElement(current, id));
+  /** Continues a failed close with the last complete file on disk. */
+  const handleDiscardClose = async () => {
+    setWorkspace((current) => discardActiveChanges(current));
+    await finishClose();
+  };
+
+  /** Keeps the editor open after a failed close so the save can be retried. */
+  const handleCancelClose = () => {
+    setWorkspace((current) => setPendingActionForActive(current, null));
+  };
+
+  /**
+   * Selection changes complete a pending property edit first, so a legal
+   * draft becomes one history step instead of being discarded. An additive
+   * click toggles one element in the existing multi-selection.
+   */
+  const handleSelect = (id: string | null, additive = false) => {
+    // An invalid input has already restored the committed preview. Its value
+    // is dropped with the selection, so explain why before moving on.
+    draftRegistry.promptFirstInvalid();
+    updateActiveEditor((current) => {
+      const committed = commitPreviewInState(current);
+      if (id === null) {
+        return selectElements(committed, []);
+      }
+      if (!additive) {
+        return selectElement(committed, id);
+      }
+      const selected = selectionIdsOf(committed);
+      const next = selected.includes(id)
+        ? selected.filter((selectedId) => selectedId !== id)
+        : [...selected, id];
+      return selectElements(committed, next);
+    });
+  };
+
+  const handlePreviewProperties = (previews: readonly ElementPreview[]) => {
+    // Only legal values reach a preview, so typing one clears the correction
+    // prompt from an earlier invalid attempt.
+    setInputNotice(null);
+    updateActiveEditor((current) =>
+      previewPropertiesInState(current, previews),
+    );
+  };
+
+  const handleCommitProperty = () => {
+    setInputNotice(null);
+    updateActiveEditor(commitPreviewInState);
+  };
+
+  const handleCancelProperty = () => {
+    setInputNotice(null);
+    updateActiveEditor(cancelPreviewInState);
   };
 
   const handleToggleInspector = () => {
@@ -660,9 +868,10 @@ export function App({
     // The canvas needs the answer synchronously, but the commit must resolve
     // against the latest tab state in case the document changed mid-drag.
     updateActiveEditor((latest) => {
-      const latestDocument = documentOf(latest);
+      const committed = commitPreviewInState(latest);
+      const latestDocument = documentOf(committed);
       if (latestDocument === null) {
-        return latest;
+        return committed;
       }
       const latestPlacement = resolveCanvasPlacement(
         latestDocument,
@@ -672,10 +881,10 @@ export function App({
         drop.pointer,
       );
       if (latestPlacement === null) {
-        return latest;
+        return committed;
       }
       return applyCanvasPlacementInState(
-        latest,
+        committed,
         drop.elementId,
         latestPlacement,
       );
@@ -683,26 +892,46 @@ export function App({
     return true;
   };
 
+  /** Copies a local image beside the design and returns its stored reference. */
+  const handleChooseImage = async (): Promise<string | undefined> => {
+    try {
+      const result = await chooseImageAsset({
+        filePath: editorStateRef.current.filePath,
+      });
+      if (result.status === 'chosen') {
+        return result.url;
+      }
+      if (result.status === 'failed') {
+        setInputNotice(result.errors[0]?.message ?? '无法复制图片资源');
+      }
+    } catch (error) {
+      setInputNotice(errorMessage(error));
+    }
+    return undefined;
+  };
+
   const handleUpdate = (patch: ElementPatch) => {
     updateActiveEditor((current) => {
-      const document = documentOf(current);
-      const selectionId = selectionIdOf(current);
+      const committed = commitPreviewInState(current);
+      const document = documentOf(committed);
+      const selectionId = selectionIdOf(committed);
       if (document === null || selectionId === null) {
-        return current;
+        return committed;
       }
-      return commitEdit(current, updateElement(document, selectionId, patch));
+      return commitEdit(committed, updateElement(document, selectionId, patch));
     });
   };
 
   const handleAlign = (alignment: ElementAlignment) => {
     updateActiveEditor((current) => {
-      const document = documentOf(current);
-      const selectionId = selectionIdOf(current);
+      const committed = commitPreviewInState(current);
+      const document = documentOf(committed);
+      const selectionId = selectionIdOf(committed);
       if (document === null || selectionId === null) {
-        return current;
+        return committed;
       }
       return commitEdit(
-        current,
+        committed,
         alignElement(document, selectionId, alignment),
       );
     });
@@ -710,13 +939,14 @@ export function App({
 
   const handleAddRoot = (type: ElementType) => {
     updateActiveEditor((current) => {
-      const document = documentOf(current);
+      const committed = commitPreviewInState(current);
+      const document = documentOf(committed);
       if (document === null) {
-        return current;
+        return committed;
       }
       const id = createElementId(document, type);
       return commitEdit(
-        current,
+        committed,
         addElement(document, null, createDefaultElement(type, id)),
         id,
       );
@@ -725,14 +955,15 @@ export function App({
 
   const handleAddChild = (type: ElementType) => {
     updateActiveEditor((current) => {
-      const document = documentOf(current);
-      const selectionId = selectionIdOf(current);
+      const committed = commitPreviewInState(current);
+      const document = documentOf(committed);
+      const selectionId = selectionIdOf(committed);
       if (document === null || selectionId === null) {
-        return current;
+        return committed;
       }
       const id = createElementId(document, type);
       return commitEdit(
-        current,
+        committed,
         addElement(document, selectionId, createDefaultElement(type, id)),
         id,
       );
@@ -740,32 +971,36 @@ export function App({
   };
 
   const handleRename = (id: string, name: string) => {
-    updateActiveEditor((current) => renameElementInState(current, id, name));
+    updateActiveEditor((current) =>
+      renameElementInState(commitPreviewInState(current), id, name),
+    );
   };
 
   const handlePlaceElement = (placement: LayerDropPlacement) => {
-    updateActiveEditor((current) => placeElementInState(current, placement));
+    updateActiveEditor((current) =>
+      placeElementInState(commitPreviewInState(current), placement),
+    );
   };
 
   const handleDelete = () => {
     updateActiveEditor((current) => {
-      const selectionId = selectionIdOf(current);
+      const committed = commitPreviewInState(current);
+      const selectionId = selectionIdOf(committed);
       if (selectionId === null) {
-        return current;
+        return committed;
       }
-      return deleteElementInState(current, selectionId);
+      return deleteElementInState(committed, selectionId);
     });
   };
 
   const handleUndo = () => {
-    updateActiveEditor(undoInState);
+    updateActiveEditor((current) => undoInState(cancelPreviewInState(current)));
   };
 
   const handleRedo = () => {
-    updateActiveEditor(redoInState);
+    updateActiveEditor((current) => redoInState(cancelPreviewInState(current)));
   };
 
-  const document = documentOf(editorState);
   const showingHome = workspace.activeTabId === HOME_TAB_ID;
   const diagnostics = showingHome
     ? workspace.homeDiagnostics
@@ -787,103 +1022,143 @@ export function App({
   );
 
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-[#F6F6F6] text-[#1A1A1A]">
-      {diagnostics.length > 0 ? (
-        <section className="diagnostics" role="alert" aria-live="polite">
-          <h2>{diagnosticsTitle}</h2>
-          <DiagnosticList diagnostics={diagnostics} />
-        </section>
-      ) : null}
-
-      {showingHome ? (
-        <>
-          <header
-            data-testid="window-chrome"
-            className="relative flex h-[63px] shrink-0 items-center justify-center bg-[#F6F6F6] px-3 md:px-24"
+    <PropertyDraftContext.Provider value={draftRegistry}>
+      <div className="flex h-full flex-col overflow-hidden bg-[#F6F6F6] text-[#1A1A1A]">
+        {inputNotice === null ? null : (
+          <section
+            className="diagnostics input-notice"
+            role="alert"
+            aria-live="assertive"
+            data-testid="input-notice"
           >
-            {tabBar}
-            <div
-              aria-hidden="true"
-              className="absolute right-3 hidden h-8 items-center gap-5 rounded-full bg-[#F6F6F6] px-2 text-[#222222] md:flex"
-            >
-              <CircleUser size={16} strokeWidth={2} />
-              <Play size={16} strokeWidth={2} />
-            </div>
-          </header>
-          <Home
-            records={homeRecords(workspace)}
-            opening={opening}
-            creating={creating}
-            managing={managing || closingProject}
-            onOpen={handleOpen}
-            onCreate={handleCreate}
-            onOpenRecord={handleOpenRecord}
-            onRenameRecord={handleRenameRecord}
-            onDeleteRecord={handleDeleteRecord}
-          />
-        </>
-      ) : (
-        <>
-          {editorState.saveStatus === 'error' ? (
-            <section
-              className="diagnostics save-error"
-              role="alert"
-              aria-live="assertive"
-              data-testid="save-error"
-            >
-              <h2>保存失败</h2>
-              <DiagnosticList diagnostics={editorState.saveErrors} />
-              <p className="save-error-hint">
-                最近一次成功保存的文件保持不变，当前编辑仍在编辑器中。
-              </p>
-              <button type="button" onClick={handleRetry}>
-                重试保存
-              </button>
-            </section>
-          ) : null}
+            <h2>请修正输入</h2>
+            <p>{inputNotice}</p>
+          </section>
+        )}
 
-          {editorState.warnings.length > 0 ? (
-            <section
-              className="diagnostics import-warnings"
-              role="status"
-              aria-live="polite"
-              data-testid="import-warnings"
-            >
-              <h2>导入提示</h2>
-              <DiagnosticList diagnostics={editorState.warnings} />
-            </section>
-          ) : null}
+        {diagnostics.length > 0 ? (
+          <section className="diagnostics" role="alert" aria-live="polite">
+            <h2>{diagnosticsTitle}</h2>
+            <DiagnosticList diagnostics={diagnostics} />
+          </section>
+        ) : null}
 
-          <Editor
-            document={document}
-            selectionId={selectionIdOf(editorState)}
-            inspectorExpanded={inspectorExpandedOf(editorState)}
-            tabBar={tabBar}
-            documentName={documentName(
-              editorState.filePath ?? editorState.sourcePath,
-            )}
-            saveStatus={document === null ? null : saveStatusText(editorState)}
-            busy={busy}
-            onOpen={handleOpen}
-            onCreate={handleCreate}
-            onSelect={handleSelect}
-            onToggleInspector={handleToggleInspector}
-            onDropElement={handleDropElement}
-            onAddRoot={handleAddRoot}
-            onUpdate={handleUpdate}
-            onAlign={handleAlign}
-            onAddChild={handleAddChild}
-            onRename={handleRename}
-            onPlaceElement={handlePlaceElement}
-            onDelete={handleDelete}
-            canUndo={canUndoOf(editorState)}
-            canRedo={canRedoOf(editorState)}
-            onUndo={handleUndo}
-            onRedo={handleRedo}
-            createCanvasEngine={createCanvasEngine}
-          />
-        </>
-      )}
-    </div>
+        {showingHome ? (
+          <>
+            <header
+              data-testid="window-chrome"
+              className="relative flex h-[63px] shrink-0 items-center justify-center bg-[#F6F6F6] px-3 md:px-24"
+            >
+              {tabBar}
+              <div
+                aria-hidden="true"
+                className="absolute right-3 hidden h-8 items-center gap-5 rounded-full bg-[#F6F6F6] px-2 text-[#222222] md:flex"
+              >
+                <CircleUser size={16} strokeWidth={2} />
+                <Play size={16} strokeWidth={2} />
+              </div>
+            </header>
+            <Home
+              records={homeRecords(workspace)}
+              opening={opening}
+              creating={creating}
+              managing={managing || closingProject}
+              onOpen={handleOpen}
+              onCreate={handleCreate}
+              onOpenRecord={handleOpenRecord}
+              onRenameRecord={handleRenameRecord}
+              onDeleteRecord={handleDeleteRecord}
+            />
+          </>
+        ) : (
+          <>
+            {editorState.saveStatus === 'error' ? (
+              <section
+                className="diagnostics save-error"
+                role="alert"
+                aria-live="assertive"
+                data-testid="save-error"
+              >
+                <h2>保存失败</h2>
+                <DiagnosticList diagnostics={editorState.saveErrors} />
+                <p className="save-error-hint">
+                  最近一次成功保存的文件保持不变，当前编辑仍在编辑器中。
+                </p>
+                <div className="flex gap-2">
+                  <button type="button" onClick={handleRetry}>
+                    重试保存
+                  </button>
+                  {editorState.pendingAction?.type === 'close' ? (
+                    <>
+                      <button type="button" onClick={handleDiscardClose}>
+                        放弃修改并关闭
+                      </button>
+                      <button type="button" onClick={handleCancelClose}>
+                        取消关闭
+                      </button>
+                    </>
+                  ) : null}
+                </div>
+              </section>
+            ) : null}
+
+            {editorState.warnings.length > 0 ? (
+              <section
+                className="diagnostics import-warnings"
+                role="status"
+                aria-live="polite"
+                data-testid="import-warnings"
+              >
+                <h2>导入提示</h2>
+                <DiagnosticList diagnostics={editorState.warnings} />
+              </section>
+            ) : null}
+
+            <Editor
+              document={document}
+              previewDocument={previewDocument}
+              imageSources={imageSources}
+              imageErrors={imageErrors}
+              shaderSources={shaderSources}
+              shaderErrors={shaderErrors}
+              onRetryImage={retryImages}
+              onRetryShader={retryShaders}
+              onChooseImage={handleChooseImage}
+              selectionIds={selectionIdsOf(editorState)}
+              inspectorExpanded={inspectorExpandedOf(editorState)}
+              tabBar={tabBar}
+              documentName={documentName(
+                editorState.filePath ?? editorState.sourcePath,
+              )}
+              saveStatus={
+                document === null ? null : saveStatusText(editorState)
+              }
+              busy={busy}
+              onOpen={handleOpen}
+              onCreate={handleCreate}
+              onSelect={handleSelect}
+              onToggleInspector={handleToggleInspector}
+              onDropElement={handleDropElement}
+              onAddRoot={handleAddRoot}
+              onUpdate={handleUpdate}
+              onPreviewProperties={handlePreviewProperties}
+              onCommitProperty={handleCommitProperty}
+              onCancelProperty={handleCancelProperty}
+              onAlign={handleAlign}
+              onAddChild={handleAddChild}
+              onRename={handleRename}
+              onPlaceElement={handlePlaceElement}
+              onDelete={handleDelete}
+              canUndo={canUndoOf(editorState)}
+              canRedo={canRedoOf(editorState)}
+              onUndo={handleUndo}
+              onRedo={handleRedo}
+              onSave={handleSave}
+              createCanvasEngine={createCanvasEngine}
+            />
+          </>
+        )}
+      </div>
+    </PropertyDraftContext.Provider>
   );
 }

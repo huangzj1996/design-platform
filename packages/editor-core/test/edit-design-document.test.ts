@@ -189,6 +189,76 @@ describe('updateElement', () => {
     expect(validate(updated).children[0]).toMatchObject({ gap: 8 });
   });
 
+  it('removes declarations whose patch value is undefined', () => {
+    const document = validate({
+      version: 2,
+      children: [
+        {
+          id: 'item',
+          type: 'rectangle',
+          x: 10,
+          y: 20,
+          width: 20,
+          height: 20,
+        },
+      ],
+    });
+
+    const updated = updateElement(document, 'item', { x: undefined });
+
+    expect(findElement(updated, 'item')).toMatchObject({ y: 20 });
+    expect(findElement(updated, 'item')).not.toHaveProperty('x');
+    expect(validate(updated)).toEqual(updated);
+  });
+
+  it('merges nested objects so sibling subfields survive a leaf edit', () => {
+    const document = validate({
+      version: 2,
+      children: [
+        {
+          id: 'title',
+          type: 'text',
+          textStyle: { content: '旧文案', fontSize: 16, fontWeight: 500 },
+          stroke: { fill: [{ type: 'color', color: '#111111' }], width: 1 },
+        },
+      ],
+    });
+
+    const updated = updateElement(document, 'title', {
+      textStyle: { fontSize: 20 },
+      stroke: { width: 3 },
+    });
+
+    expect(findElement(updated, 'title')).toMatchObject({
+      textStyle: { content: '旧文案', fontSize: 20, fontWeight: 500 },
+      stroke: { fill: [{ type: 'color', color: '#111111' }], width: 3 },
+    });
+  });
+
+  it('removes a nested leaf without dropping its sibling subfields', () => {
+    const document = validate({
+      version: 2,
+      children: [
+        {
+          id: 'title',
+          type: 'text',
+          textStyle: { content: '旧文案', fontSize: 16, fontWeight: 500 },
+        },
+      ],
+    });
+
+    const updated = updateElement(document, 'title', {
+      textStyle: { fontSize: undefined },
+    });
+
+    expect(findElement(updated, 'title')).toMatchObject({
+      textStyle: { content: '旧文案', fontWeight: 500 },
+    });
+    expect(
+      (findElement(updated, 'title') as { textStyle: object }).textStyle,
+    ).not.toHaveProperty('fontSize');
+  });
+
   it('does not change the document when the id is unknown', () => {
     const document = validate({
       version: 2,

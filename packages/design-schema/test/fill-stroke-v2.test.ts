@@ -221,6 +221,28 @@ describe('v2 fill and stroke', () => {
     });
   });
 
+  it.each(['', '  '])('rejects the empty shader uniform name %j', (name) => {
+    expect(
+      parseBox({
+        fill: [
+          {
+            type: 'shader',
+            url: 'a.frag',
+            uniforms: { [name]: 1 },
+          },
+        ],
+      }),
+    ).toMatchObject({
+      ok: false,
+      errors: [
+        {
+          code: 'invalid_value',
+          path: `$.children[0].fill[0].uniforms[${JSON.stringify(name)}]`,
+        },
+      ],
+    });
+  });
+
   it('quotes shader uniform keys containing path punctuation', () => {
     expect(
       parseBox({
