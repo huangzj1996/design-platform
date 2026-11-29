@@ -2,9 +2,11 @@ import type { Diagnostic } from '@design-ai/design-schema';
 import type {
   AppSession,
   CreateDesignFileResult,
+  DeleteDesignFileResult,
   OpenDesignFileResult,
   SaveDesignFileResult,
   SessionProject,
+  RenameDesignFileResult,
 } from '../electron-preload/contract';
 import {
   applyCreateError,
@@ -86,15 +88,15 @@ export function recordRecent(
 
 /** Rebuilds the project tabs and recent list persisted by the previous run. */
 export function restoreWorkspace(session: AppSession): WorkspaceState {
-  const projects = session.projects.map(
-    (record, index): ProjectTab => ({
+  const projects = session.projects.map((record, index): ProjectTab => {
+    return {
       id: `project-${index + 1}`,
       label: documentName(record.filePath),
       openedAt: record.openedAt,
       // The document stays unloaded until the user selects the tab.
       state: { ...initialEditorState, filePath: record.filePath },
-    }),
-  );
+    };
+  });
   const active = projects.find(
     (project) => project.state.filePath === session.activeTab,
   );
@@ -430,6 +432,116 @@ export function activateProjectTab(
 
 export function showHome(workspace: WorkspaceState): WorkspaceState {
   return { ...workspace, activeTabId: HOME_TAB_ID, homeDiagnostics: [] };
+}
+
+/** Closing a tab keeps its recent record so it can be reopened from home. */
+export function closeProjectTab(
+  workspace: WorkspaceState,
+  projectId: string,
+): WorkspaceState {
+  const index = workspace.projects.findIndex(
+    (project) => project.id === projectId,
+  );
+  if (index === -1) {
+    return workspace;
+  }
+  const projects = workspace.projects.filter(
+    (project) => project.id !== projectId,
+  );
+  return {
+    ...workspace,
+    projects,
+    activeTabId:
+      workspace.activeTabId === projectId
+        ? (projects[index]?.id ?? projects[index - 1]?.id ?? HOME_TAB_ID)
+        : workspace.activeTabId,
+  };
+}
+
+/** A renamed file keeps its editor session, history and recent-use time. */
+export function renameWorkspaceFile(
+  workspace: WorkspaceState,
+  previousPath: string,
+  filePath: string,
+): WorkspaceState {
+  return {
+    ...workspace,
+    homeDiagnostics: [],
+    recent: renameRecentPath(workspace.recent, previousPath, filePath),
+    projects: workspace.projects.map((project) =>
+      projectPath(project) === previousPath
+        ? {
+            ...project,
+            label: documentName(filePath),
+            state: {
+              ...project.state,
+              filePath:
+                project.state.filePath === previousPath
+                  ? filePath
+                  : project.state.filePath,
+              sourcePath:
+                project.state.sourcePath === previousPath
+                  ? filePath
+                  : project.state.sourcePath,
+            },
+          }
+        : project,
+    ),
+  };
+}
+
+/** Applies one rename result while preserving the open editor session. */
+export function applyRenameDesignFileResult(
+  workspace: WorkspaceState,
+  result: RenameDesignFileResult,
+): WorkspaceState {
+  if (result.status === 'renamed') {
+    return renameWorkspaceFile(workspace, result.previousPath, result.filePath);
+  }
+  if (result.status === 'failed') {
+    return showHomeWithDiagnostics(
+      workspace,
+      result.errors,
+      '无法重命名设计稿',
+    );
+  }
+  return workspace;
+}
+
+/** A trashed file disappears from both open tabs and the home records. */
+export function removeWorkspaceFile(
+  workspace: WorkspaceState,
+  filePath: string,
+): WorkspaceState {
+  let next = workspace;
+  for (const project of workspace.projects) {
+    if (projectPath(project) === filePath) {
+      next = closeProjectTab(next, project.id);
+    }
+  }
+  return {
+    ...next,
+    recent: next.recent.filter((record) => record.filePath !== filePath),
+    homeDiagnostics: [],
+  };
+}
+
+/**
+ * Applies one delete result. Cancel and failure keep every open project and
+ * its dirty editor state; only a successful trash removes the home record and
+ * all matching tabs.
+ */
+export function applyDeleteDesignFileResult(
+  workspace: WorkspaceState,
+  result: DeleteDesignFileResult,
+): WorkspaceState {
+  if (result.status === 'deleted') {
+    return removeWorkspaceFile(workspace, result.filePath);
+  }
+  if (result.status === 'failed') {
+    return showHomeWithDiagnostics(workspace, result.errors, '无法删除设计稿');
+  }
+  return workspace;
 }
 
 /** Shows restore failures on the home page, where the user can retry a file. */

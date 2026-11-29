@@ -27,6 +27,7 @@ export type PendingAction =
   | { type: 'create' }
   | { type: 'close' }
   | { type: 'home' }
+  | { type: 'close-project'; projectId: string }
   | { type: 'project'; projectId: string };
 
 export type SaveStatus = 'idle' | 'saving' | 'error';
