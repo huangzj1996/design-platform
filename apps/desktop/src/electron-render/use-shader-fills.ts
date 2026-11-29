@@ -1,8 +1,5 @@
 import type { DesignDocument } from '@design-ai/design-schema';
-import {
-  shaderFillKey,
-  type ShaderFillSourceRequest,
-} from '@design-ai/editor-core';
+import { shaderFillKey } from '@design-ai/editor-core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   LoadShaderAssetsInput,
@@ -62,7 +59,7 @@ export function useShaderFills(
     }
     let cancelled = false;
 
-    const render = async (): Promise<void> => {
+    const loadAndRender = async (): Promise<void> => {
       const urls = [...new Set(current.map((fill) => fill.url))];
       let result: LoadShaderAssetsResult;
       try {
@@ -73,7 +70,7 @@ export function useShaderFills(
         }
         const nextErrors = new Map<string, string>();
         for (const url of urls) {
-          nextErrors.set(url, `无法加载着色器：${errorMessage(error)}`);
+          nextErrors.set(url, `无法加载着色器“${url}”：${errorMessage(error)}`);
         }
         setSources(NO_SHADER_SOURCES);
         setErrors(nextErrors);
@@ -94,7 +91,7 @@ export function useShaderFills(
       }
 
       const rendered = await Promise.all(
-        current.map(async (fill: ShaderFillSourceRequest) => {
+        current.map(async (fill) => {
           const source = sourceByUrl.get(fill.url);
           if (source === undefined) {
             return undefined;
@@ -129,7 +126,7 @@ export function useShaderFills(
       setErrors(nextErrors);
     };
 
-    void render();
+    void loadAndRender();
     return () => {
       cancelled = true;
     };

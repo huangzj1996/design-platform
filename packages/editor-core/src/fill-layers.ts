@@ -529,24 +529,18 @@ export function setFillLayerShaderUrl(
 }
 
 /**
- * Adds one numeric uniform to a shader layer. Without an explicit name, the
- * first free generated name is used; empty or duplicate names are rejected.
+ * Adds one numeric uniform to a shader layer, using the first free generated
+ * name such as `uniform` or `uniform-2`.
  */
 export function addShaderUniform(
   layers: readonly FillLayer[],
   index: number,
-  name?: string,
 ): FillLayer[] {
   return replaceShaderFillLayer(layers, index, (layer) => {
     const uniforms = layer.uniforms ?? {};
-    const candidate =
-      name === undefined ? nextShaderUniformName(uniforms) : name.trim();
-    if (candidate === '' || Object.hasOwn(uniforms, candidate)) {
-      return layer;
-    }
     return withShaderUniforms(layer, [
       ...Object.entries(uniforms),
-      [candidate, 0],
+      [nextShaderUniformName(uniforms), 0],
     ]);
   });
 }
@@ -748,7 +742,7 @@ export function setFillLayerOpacity(
 export function setFillLayerType(
   layers: readonly FillLayer[],
   index: number,
-  type: 'color' | 'gradient' | 'image' | 'shader',
+  type: FillLayer['type'],
   options: {
     readonly url?: string;
     readonly mode?: ImageFitMode;

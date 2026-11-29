@@ -1116,7 +1116,7 @@ export function App({
 
             <Editor
               document={document}
-              previewDocument={previewDocumentOf(editorState)}
+              previewDocument={previewDocument}
               imageSources={imageSources}
               imageErrors={imageErrors}
               shaderSources={shaderSources}

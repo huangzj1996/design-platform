@@ -14,6 +14,7 @@ import {
   resolveShaderUniforms,
   shaderFillKey,
   type AutoLayoutDirection,
+  type FillLayer,
   type ShaderFillSourceRequest,
 } from '@design-ai/editor-core';
 import {
@@ -134,25 +135,26 @@ export function collectCanvasIconKeys(document: DesignDocument): string[] {
   return [...keys].sort();
 }
 
+/** Fill layers declared by one element's fill and stroke. */
+function elementFillLayers(element: DesignElement): FillLayer[] {
+  return [...(element.fill ?? []), ...(element.stroke?.fill ?? [])];
+}
+
 /** Image references declared by one element's fill and stroke. */
 function elementImageUrls(
   element: DesignElement,
   variables: Readonly<DesignVariables>,
 ): string[] {
   const urls: string[] = [];
-  const collect = (layers: DesignElement['fill']): void => {
-    for (const layer of layers ?? []) {
-      if (layer.type !== 'image') {
-        continue;
-      }
-      const url = resolvedString(layer.url, variables);
-      if (url !== undefined && url !== '') {
-        urls.push(url);
-      }
+  for (const layer of elementFillLayers(element)) {
+    if (layer.type !== 'image') {
+      continue;
     }
-  };
-  collect(element.fill);
-  collect(element.stroke?.fill);
+    const url = resolvedString(layer.url, variables);
+    if (url !== undefined && url !== '') {
+      urls.push(url);
+    }
+  }
   return urls;
 }
 
@@ -185,29 +187,20 @@ function elementShaderFills(
   variables: Readonly<DesignVariables>,
 ): ShaderFillSourceRequest[] {
   const requests: ShaderFillSourceRequest[] = [];
-  const collect = (layers: DesignElement['fill']): void => {
-    for (const layer of layers ?? []) {
-      if (layer.type !== 'shader') {
-        continue;
-      }
-      const url = resolvedString(layer.url, variables);
-      if (url === undefined || url === '') {
-        continue;
-      }
-      const uniforms = resolveShaderUniforms(layer.uniforms, variables);
-      if (uniforms === undefined) {
-        continue;
-      }
-      requests.push({
-        url,
-        uniforms,
-        width: box.width,
-        height: box.height,
-      });
+  for (const layer of elementFillLayers(element)) {
+    if (layer.type !== 'shader') {
+      continue;
     }
-  };
-  collect(element.fill);
-  collect(element.stroke?.fill);
+    const url = resolvedString(layer.url, variables);
+    if (url === undefined || url === '') {
+      continue;
+    }
+    const uniforms = resolveShaderUniforms(layer.uniforms, variables);
+    if (uniforms === undefined) {
+      continue;
+    }
+    requests.push({ url, uniforms, width: box.width, height: box.height });
+  }
   return requests;
 }
 

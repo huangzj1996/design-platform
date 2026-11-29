@@ -1,4 +1,7 @@
-import type { ResolvedShaderUniforms } from '@design-ai/editor-core';
+import type {
+  ResolvedShaderUniformValue,
+  ResolvedShaderUniforms,
+} from '@design-ai/editor-core';
 
 /** Largest bitmap side a shader fill is rasterized at. */
 const MAX_SHADER_RENDER_SIZE = 1024;
@@ -117,7 +120,7 @@ function scalarOf(value: number | boolean | number[]): number {
   if (Array.isArray(value)) {
     return value[0] ?? 0;
   }
-  return value === true ? 1 : value === false ? 0 : value;
+  return typeof value === 'boolean' ? Number(value) : value;
 }
 
 function vectorOf(value: number | boolean | number[], size: number): number[] {
@@ -161,6 +164,29 @@ function setUniform(
   }
 }
 
+/** Value of a host-provided uniform a Shadertoy-style shader may declare. */
+function builtInUniformValue(
+  name: string,
+  width: number,
+  height: number,
+): ResolvedShaderUniformValue | undefined {
+  switch (name) {
+    case 'uResolution':
+      return [width, height];
+    case 'iResolution':
+      return [width, height, 1];
+    case 'uTime':
+    case 'iTime':
+      return 0;
+    case 'uMouse':
+      return [0, 0];
+    case 'iMouse':
+      return [0, 0, 0, 0];
+    default:
+      return undefined;
+  }
+}
+
 function applyUniforms(
   gl: WebGLRenderingContext,
   program: WebGLProgram,
@@ -175,18 +201,8 @@ function applyUniforms(
       continue;
     }
     const name = info.name.replace(/\[0\]$/, '');
-    const declared =
-      name === 'uResolution'
-        ? [width, height]
-        : name === 'iResolution'
-          ? [width, height, 1]
-          : name === 'uTime' || name === 'iTime'
-            ? 0
-            : name === 'uMouse'
-              ? [0, 0]
-              : name === 'iMouse'
-                ? [0, 0, 0, 0]
-                : uniforms[name];
+    // Built-in values win over a user parameter with the same name.
+    const declared = builtInUniformValue(name, width, height) ?? uniforms[name];
     if (declared === undefined) {
       continue;
     }

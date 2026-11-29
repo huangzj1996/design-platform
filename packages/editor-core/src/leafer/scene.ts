@@ -338,8 +338,7 @@ function fillPaint(
   layers: readonly FillLayer[] | undefined,
   variables: Readonly<DesignVariables>,
   box: LayoutBox,
-  resolveImageUrl: LeaferSceneOptions['resolveImageUrl'],
-  resolveShaderFill: LeaferSceneOptions['resolveShaderFill'],
+  options: LeaferSceneOptions,
 ): Paint | Paint[] | undefined {
   const paints: Paint[] = [];
   for (const layer of layers ?? []) {
@@ -362,14 +361,19 @@ function fillPaint(
       continue;
     }
     if (layer.type === 'image') {
-      const paint = imagePaint(layer, variables, resolveImageUrl);
+      const paint = imagePaint(layer, variables, options.resolveImageUrl);
       if (paint !== undefined) {
         paints.push(paint);
       }
       continue;
     }
     if (layer.type === 'shader') {
-      const paint = shaderPaint(layer, variables, box, resolveShaderFill);
+      const paint = shaderPaint(
+        layer,
+        variables,
+        box,
+        options.resolveShaderFill,
+      );
       if (paint !== undefined) {
         paints.push(paint);
       }
@@ -437,8 +441,7 @@ function elementStroke(
   element: DesignElement,
   variables: Readonly<DesignVariables>,
   box: LayoutBox,
-  resolveImageUrl: LeaferSceneOptions['resolveImageUrl'],
-  resolveShaderFill: LeaferSceneOptions['resolveShaderFill'],
+  options: LeaferSceneOptions,
 ): StrokeInput {
   const stroke = element.stroke;
   if (stroke === undefined) {
@@ -446,13 +449,7 @@ function elementStroke(
   }
   const style = stroke.style ?? 'solid';
   return {
-    stroke: fillPaint(
-      stroke.fill,
-      variables,
-      box,
-      resolveImageUrl,
-      resolveShaderFill,
-    ),
+    stroke: fillPaint(stroke.fill, variables, box, options),
     strokeWidth: resolvedNumber(stroke.width, variables) ?? 1,
     strokeAlign: STROKE_ALIGNMENTS[stroke.alignment ?? 'center'],
     dashPattern: dashPatternFor(style),
@@ -502,25 +499,12 @@ function nodeInput(
   element: DesignElement,
   box: LayoutBox,
   variables: Readonly<DesignVariables>,
-  resolveImageUrl: LeaferSceneOptions['resolveImageUrl'],
-  resolveShaderFill: LeaferSceneOptions['resolveShaderFill'],
+  options: LeaferSceneOptions,
 ) {
   return {
     ...baseNodeInput(element, box, variables),
-    fill: fillPaint(
-      element.fill,
-      variables,
-      box,
-      resolveImageUrl,
-      resolveShaderFill,
-    ),
-    ...elementStroke(
-      element,
-      variables,
-      box,
-      resolveImageUrl,
-      resolveShaderFill,
-    ),
+    fill: fillPaint(element.fill, variables, box, options),
+    ...elementStroke(element, variables, box, options),
     cornerRadius: elementCornerRadius(element, variables),
   };
 }
@@ -648,49 +632,13 @@ function createElementNode(
 ): { node: UI; text?: string; icon?: LeaferSceneIcon } {
   switch (element.type) {
     case 'frame':
-      return {
-        node: new Box(
-          nodeInput(
-            element,
-            box,
-            variables,
-            options.resolveImageUrl,
-            options.resolveShaderFill,
-          ),
-        ),
-      };
+      return { node: new Box(nodeInput(element, box, variables, options)) };
     case 'rectangle':
-      return {
-        node: new Rect(
-          nodeInput(
-            element,
-            box,
-            variables,
-            options.resolveImageUrl,
-            options.resolveShaderFill,
-          ),
-        ),
-      };
+      return { node: new Rect(nodeInput(element, box, variables, options)) };
     case 'ellipse':
-      return {
-        node: new Ellipse(
-          nodeInput(
-            element,
-            box,
-            variables,
-            options.resolveImageUrl,
-            options.resolveShaderFill,
-          ),
-        ),
-      };
+      return { node: new Ellipse(nodeInput(element, box, variables, options)) };
     case 'text': {
-      const input = nodeInput(
-        element,
-        box,
-        variables,
-        options.resolveImageUrl,
-        options.resolveShaderFill,
-      );
+      const input = nodeInput(element, box, variables, options);
       const textFields = textInput(element, box, variables);
       return {
         node: new Text({
