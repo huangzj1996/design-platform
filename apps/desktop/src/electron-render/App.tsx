@@ -21,9 +21,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type {
   AppSession,
+  ChooseImageAssetInput,
+  ChooseImageAssetResult,
   CreateDesignFileResult,
   DesignAiApi,
   DeleteDesignFileResult,
+  LoadImageAssetsInput,
+  LoadImageAssetsResult,
   OpenDesignFileResult,
   RenameDesignFileInput,
   RenameDesignFileResult,
@@ -31,6 +35,7 @@ import type {
   SaveDesignFileResult,
 } from '../electron-preload/contract';
 import type { CanvasDrop, CanvasEngineFactory } from './canvas-engine';
+import { collectCanvasImageUrls } from './canvas-scene';
 import { Editor } from './Editor';
 import {
   applyCanvasPlacementInState,
@@ -110,6 +115,14 @@ export interface AppProps {
     input: RenameDesignFileInput,
   ) => Promise<RenameDesignFileResult>;
   deleteDesignFile?: (filePath: string) => Promise<DeleteDesignFileResult>;
+  /** Lets the user pick a local image and copies it beside the design. */
+  chooseImageAsset?: (
+    input: ChooseImageAssetInput,
+  ) => Promise<ChooseImageAssetResult>;
+  /** Resolves stored image references into sources the canvas can load. */
+  loadImageAssets?: (
+    input: LoadImageAssetsInput,
+  ) => Promise<LoadImageAssetsResult>;
   loadSession?: () => Promise<AppSession>;
   saveSession?: (session: AppSession) => Promise<void>;
   subscribeCloseRequest?: (listener: () => void) => () => void;
@@ -158,6 +171,18 @@ async function deleteThroughBridge(
   return requireDesignAi('删除').deleteDesignFile(filePath);
 }
 
+async function chooseImageThroughBridge(
+  input: ChooseImageAssetInput,
+): Promise<ChooseImageAssetResult> {
+  return requireDesignAi('选择图片').chooseImageAsset(input);
+}
+
+async function loadImagesThroughBridge(
+  input: LoadImageAssetsInput,
+): Promise<LoadImageAssetsResult> {
+  return requireDesignAi('加载图片').loadImageAssets(input);
+}
+
 async function loadSessionThroughBridge(): Promise<AppSession> {
   if (window.designAi === undefined) {
     return emptySession;
@@ -176,6 +201,9 @@ function subscribeThroughBridge(listener: () => void): () => void {
 function confirmThroughBridge(): void {
   window.designAi?.confirmClose();
 }
+
+/** Shared empty asset maps, so an untouched design keeps stable identities. */
+const NO_IMAGE_ASSETS: ReadonlyMap<string, string> = new Map();
 
 function DiagnosticList({ diagnostics }: { diagnostics: Diagnostic[] }) {
   return (
@@ -227,6 +255,8 @@ export function App({
   saveDesignFile = saveThroughBridge,
   renameDesignFile = renameThroughBridge,
   deleteDesignFile = deleteThroughBridge,
+  chooseImageAsset = chooseImageThroughBridge,
+  loadImageAssets = loadImagesThroughBridge,
   loadSession = loadSessionThroughBridge,
   saveSession = saveSessionThroughBridge,
   subscribeCloseRequest = subscribeThroughBridge,
@@ -285,6 +315,7 @@ export function App({
 
   const activeProject = activeProjectOf(workspace);
   const editorState = activeProject?.state ?? initialEditorState;
+  const document = documentOf(editorState);
   const editorStateRef = useRef(editorState);
   editorStateRef.current = editorState;
   const workspaceRef = useRef(workspace);
@@ -298,6 +329,70 @@ export function App({
   /** Keeps the initial empty state from overwriting the stored session. */
   const sessionReadyRef = useRef(false);
   const lastSavedSessionRef = useRef<string | null>(null);
+
+  /** Loadable sources for the design's image fills, keyed by declaration. */
+  const [imageSources, setImageSources] =
+    useState<ReadonlyMap<string, string>>(NO_IMAGE_ASSETS);
+  /** Reasons of image references that could not be loaded. */
+  const [imageErrors, setImageErrors] =
+    useState<ReadonlyMap<string, string>>(NO_IMAGE_ASSETS);
+  /** Retry counter; a failed reference reloads when it changes. */
+  const [imageLoadVersion, setImageLoadVersion] = useState(0);
+  const imageUrls = useMemo(
+    () => (document === null ? [] : collectCanvasImageUrls(document)),
+    [document],
+  );
+  const imageUrlSignature = imageUrls.join('\n');
+  const imageUrlsRef = useRef(imageUrls);
+  imageUrlsRef.current = imageUrls;
+
+  // Image references change far less often than property previews, so a
+  // signature keeps typing from re-reading or re-fetching every asset.
+  useEffect(() => {
+    const urls = imageUrlsRef.current;
+    if (urls.length === 0) {
+      setImageSources(NO_IMAGE_ASSETS);
+      setImageErrors(NO_IMAGE_ASSETS);
+      return;
+    }
+    let cancelled = false;
+    void loadImageAssets({ filePath: editorState.filePath, urls })
+      .then((result) => {
+        if (cancelled) {
+          return;
+        }
+        const sources = new Map<string, string>();
+        const errors = new Map<string, string>();
+        for (const asset of result.assets) {
+          if (asset.error !== undefined) {
+            errors.set(asset.url, asset.error.message);
+          } else if (asset.source !== undefined) {
+            sources.set(asset.url, asset.source);
+          }
+        }
+        setImageSources(sources);
+        setImageErrors(errors);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) {
+          return;
+        }
+        const errors = new Map<string, string>();
+        for (const url of urls) {
+          errors.set(url, errorMessage(error));
+        }
+        setImageSources(NO_IMAGE_ASSETS);
+        setImageErrors(errors);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    imageUrlSignature,
+    editorState.filePath,
+    imageLoadVersion,
+    loadImageAssets,
+  ]);
 
   useEffect(() => {
     let cancelled = false;
@@ -822,6 +917,29 @@ export function App({
     return true;
   };
 
+  /** Copies a local image beside the design and returns its stored reference. */
+  const handleChooseImage = async (): Promise<string | undefined> => {
+    try {
+      const result = await chooseImageAsset({
+        filePath: editorStateRef.current.filePath,
+      });
+      if (result.status === 'chosen') {
+        return result.url;
+      }
+      if (result.status === 'failed') {
+        setInputNotice(result.errors[0]?.message ?? '无法复制图片资源');
+      }
+    } catch (error) {
+      setInputNotice(errorMessage(error));
+    }
+    return undefined;
+  };
+
+  /** Re-reads image references after a failed load. */
+  const handleRetryImage = () => {
+    setImageLoadVersion((version) => version + 1);
+  };
+
   const handleUpdate = (patch: ElementPatch) => {
     updateActiveEditor((current) => {
       const committed = commitPreviewInState(current);
@@ -913,7 +1031,6 @@ export function App({
     updateActiveEditor((current) => redoInState(cancelPreviewInState(current)));
   };
 
-  const document = documentOf(editorState);
   const showingHome = workspace.activeTabId === HOME_TAB_ID;
   const diagnostics = showingHome
     ? workspace.homeDiagnostics
@@ -1030,6 +1147,10 @@ export function App({
             <Editor
               document={document}
               previewDocument={previewDocumentOf(editorState)}
+              imageSources={imageSources}
+              imageErrors={imageErrors}
+              onRetryImage={handleRetryImage}
+              onChooseImage={handleChooseImage}
               selectionIds={selectionIdsOf(editorState)}
               inspectorExpanded={inspectorExpandedOf(editorState)}
               tabBar={tabBar}

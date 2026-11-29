@@ -16,21 +16,27 @@ import {
 import { readDesignFile } from './read-design-file';
 import { DesignFileSaver } from './save-design-file';
 import { SessionStore } from './session-store';
+import { copyImageAsset, loadImageAssets } from './image-assets';
 import { renameDesignFile, trashDesignFile } from './manage-design-file';
 import {
+  CHOOSE_IMAGE_ASSET_CHANNEL,
   CLOSE_REQUEST_CHANNEL,
   CONFIRM_CLOSE_CHANNEL,
   CREATE_DESIGN_FILE_CHANNEL,
   DELETE_DESIGN_FILE_CHANNEL,
   DesktopDiagnosticCodes,
+  LOAD_IMAGE_ASSETS_CHANNEL,
   LOAD_SESSION_CHANNEL,
   OPEN_DESIGN_FILE_CHANNEL,
   OPEN_DESIGN_FILE_PATH_CHANNEL,
   RENAME_DESIGN_FILE_CHANNEL,
   SAVE_DESIGN_FILE_CHANNEL,
   SAVE_SESSION_CHANNEL,
+  type ChooseImageAssetResult,
   type CreateDesignFileResult,
   type DeleteDesignFileResult,
+  type LoadImageAssetsInput,
+  type LoadImageAssetsResult,
   type OpenDesignFileResult,
   type SaveDesignFileInput,
   type SaveDesignFileResult,
@@ -187,6 +193,78 @@ const registerDesignFileHandlers = (projectDirectory: string) => {
 
   ipcMain.handle(RENAME_DESIGN_FILE_CHANNEL, (_event, input: unknown) =>
     renameDesignFile(input),
+  );
+
+  ipcMain.handle(
+    CHOOSE_IMAGE_ASSET_CHANNEL,
+    async (event, input: unknown): Promise<ChooseImageAssetResult> => {
+      const filePath =
+        typeof input === 'object' && input !== null
+          ? (input as { filePath?: unknown }).filePath
+          : undefined;
+      if (filePath !== null && typeof filePath !== 'string') {
+        return {
+          status: 'failed',
+          errors: [
+            createDiagnostic(
+              DesktopDiagnosticCodes.imageCopyError,
+              '$',
+              '无效的图片选择请求',
+            ),
+          ],
+        };
+      }
+
+      const options: OpenDialogOptions = {
+        title: '选择图片',
+        properties: ['openFile'],
+        filters: [
+          {
+            name: '图片',
+            extensions: [
+              'png',
+              'jpg',
+              'jpeg',
+              'gif',
+              'webp',
+              'svg',
+              'bmp',
+              'avif',
+            ],
+          },
+        ],
+      };
+      const browserWindow = BrowserWindow.fromWebContents(event.sender);
+      const selection = browserWindow
+        ? await dialog.showOpenDialog(browserWindow, options)
+        : await dialog.showOpenDialog(options);
+      if (selection.canceled || selection.filePaths.length === 0) {
+        return { status: 'cancelled' };
+      }
+
+      return copyImageAsset(selection.filePaths[0], filePath, projectDirectory);
+    },
+  );
+
+  ipcMain.handle(
+    LOAD_IMAGE_ASSETS_CHANNEL,
+    async (_event, input: unknown): Promise<LoadImageAssetsResult> => {
+      const candidate = input as Partial<LoadImageAssetsInput> | null;
+      if (
+        candidate === null ||
+        typeof candidate !== 'object' ||
+        (candidate.filePath !== null &&
+          typeof candidate.filePath !== 'string') ||
+        !Array.isArray(candidate.urls) ||
+        !candidate.urls.every((url) => typeof url === 'string')
+      ) {
+        return { assets: [] };
+      }
+      return loadImageAssets(
+        { filePath: candidate.filePath ?? null, urls: candidate.urls },
+        projectDirectory,
+      );
+    },
   );
 
   ipcMain.handle(

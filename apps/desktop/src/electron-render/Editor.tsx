@@ -87,6 +87,14 @@ export interface EditorProps {
   document: DesignDocument | null;
   /** Uncommitted property preview rendered instead of the committed document. */
   previewDocument: DesignDocument | null;
+  /** Declared image references mapped to sources the canvas can load. */
+  imageSources?: ReadonlyMap<string, string>;
+  /** Image references whose load failed, mapped to their reason. */
+  imageErrors?: ReadonlyMap<string, string>;
+  /** Retries loading every failed image reference. */
+  onRetryImage: () => void;
+  /** Lets the user pick a local image and returns its stored reference. */
+  onChooseImage: () => Promise<string | undefined>;
   /** Selected element ids in selection order. */
   selectionIds: readonly string[];
   /** The active tab's inspector expansion, owned by its session snapshot. */
@@ -136,6 +144,10 @@ export interface EditorProps {
 export function Editor({
   document,
   previewDocument,
+  imageSources,
+  imageErrors,
+  onRetryImage,
+  onChooseImage,
   selectionIds,
   inspectorExpanded,
   tabBar,
@@ -334,6 +346,8 @@ export function Editor({
         <Canvas
           document={previewDocument ?? document}
           selectionId={selectionId}
+          imageSources={imageSources}
+          imageErrors={imageErrors}
           viewport={viewport}
           selectable={tool === 'pointer'}
           onSelect={onSelect}
@@ -595,6 +609,9 @@ export function Editor({
                 onAlign={onAlign}
                 onAddChild={onAddChild}
                 onDelete={onDelete}
+                imageErrors={imageErrors}
+                onRetryImage={onRetryImage}
+                onChooseImage={onChooseImage}
               />
             ) : null}
           </div>

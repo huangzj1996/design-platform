@@ -868,7 +868,16 @@ function StringDraftInput({
   );
 }
 
-interface PropertyControlProps {
+interface PropertyImageProps {
+  /** Image references whose load failed, mapped to their reason. */
+  imageErrors?: ReadonlyMap<string, string>;
+  /** Retries loading every failed image reference. */
+  onRetryImage: () => void;
+  /** Lets the user pick a local image and returns its stored reference. */
+  onChooseImage: () => Promise<string | undefined>;
+}
+
+interface PropertyControlProps extends PropertyImageProps {
   property: PropertyDefinition;
   document: DesignDocument;
   contexts: readonly PropertyRuleContext[];
@@ -1743,6 +1752,9 @@ function FillPropertyGroupControl({
   onPreview,
   onCommit,
   onCancel,
+  imageErrors,
+  onRetryImage,
+  onChooseImage,
 }: PropertyControlProps) {
   const first = contexts[0];
   if (first === undefined) {
@@ -1753,6 +1765,9 @@ function FillPropertyGroupControl({
       path={resolvePropertyPath(property, first.element.type)}
       element={first.element}
       variables={first.variables}
+      imageErrors={imageErrors}
+      onRetryImage={onRetryImage}
+      onChooseImage={onChooseImage}
       onPreview={(patch) =>
         onPreview(
           contexts.map((context) => ({
@@ -1796,7 +1811,7 @@ function PropertyControl(props: PropertyControlProps) {
   }
 }
 
-interface PropertyGroupSectionProps {
+interface PropertyGroupSectionProps extends PropertyImageProps {
   group: PropertyGroupDefinition;
   document: DesignDocument;
   contexts: readonly PropertyRuleContext[];
@@ -1819,6 +1834,9 @@ function PropertyGroupSection({
   onPreview,
   onCommit,
   onCancel,
+  imageErrors,
+  onRetryImage,
+  onChooseImage,
 }: PropertyGroupSectionProps) {
   const [collapsed, setCollapsed] = useState(false);
   const contentId = useId();
@@ -1869,6 +1887,9 @@ function PropertyGroupSection({
               onPreview={onPreview}
               onCommit={onCommit}
               onCancel={onCancel}
+              imageErrors={imageErrors}
+              onRetryImage={onRetryImage}
+              onChooseImage={onChooseImage}
             />
           ))}
           {removableStroke ? (
@@ -1903,7 +1924,7 @@ export interface PropertyElementContext {
   readonly resolvedHeight: number | undefined;
 }
 
-export interface PropertyFieldsProps {
+export interface PropertyFieldsProps extends PropertyImageProps {
   document: DesignDocument;
   elements: readonly PropertyElementContext[];
   groupId: PropertyGroupId;
@@ -1920,6 +1941,9 @@ export function PropertyFields({
   onPreview,
   onCommit,
   onCancel,
+  imageErrors,
+  onRetryImage,
+  onChooseImage,
 }: PropertyFieldsProps) {
   const group = PROPERTY_GROUPS.find((candidate) => candidate.id === groupId);
   if (group === undefined || elements.length === 0) {
@@ -1953,6 +1977,9 @@ export function PropertyFields({
       onPreview={onPreview}
       onCommit={onCommit}
       onCancel={onCancel}
+      imageErrors={imageErrors}
+      onRetryImage={onRetryImage}
+      onChooseImage={onChooseImage}
     />
   );
 }

@@ -59,6 +59,12 @@ interface InspectorFieldsProps {
   onAlign: (alignment: ElementAlignment) => void;
   onAddChild: (type: ElementType) => void;
   onDelete: () => void;
+  /** Image references whose load failed, mapped to their reason. */
+  imageErrors?: ReadonlyMap<string, string>;
+  /** Retries loading every failed image reference. */
+  onRetryImage: () => void;
+  /** Lets the user pick a local image and returns its stored reference. */
+  onChooseImage: () => Promise<string | undefined>;
 }
 
 interface PropertiesPanelProps extends InspectorFieldsProps {
@@ -333,6 +339,9 @@ function InspectorFields({
   onAlign,
   onAddChild,
   onDelete,
+  imageErrors,
+  onRetryImage,
+  onChooseImage,
 }: InspectorFieldsProps) {
   const layout = useMemo(() => layoutDesignDocument(document), [document]);
   const propertyElements = elements.map((element) => {
@@ -361,6 +370,9 @@ function InspectorFields({
     onPreview: onPreviewProperties,
     onCommit: onCommitProperty,
     onCancel: onCancelProperty,
+    imageErrors,
+    onRetryImage,
+    onChooseImage,
   };
 
   return (

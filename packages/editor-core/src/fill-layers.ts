@@ -9,6 +9,22 @@ export type ColorFillLayer = Extract<FillLayer, { type: 'color' }>;
 /** One gradient fill layer of any geometry. */
 export type GradientFillLayer = Extract<FillLayer, { type: 'gradient' }>;
 
+/** One image fill layer. */
+export type ImageFillLayer = Extract<FillLayer, { type: 'image' }>;
+
+/** How an image is fitted into its element box. */
+export type ImageFitMode = NonNullable<ImageFillLayer['mode']>;
+
+/** Fit modes offered by the inspector, in display order. */
+export const IMAGE_FIT_MODES: readonly ImageFitMode[] = [
+  'cover',
+  'contain',
+  'stretch',
+];
+
+/** Fit mode of a newly created image layer. */
+export const DEFAULT_IMAGE_FIT_MODE: ImageFitMode = 'cover';
+
 /** Gradient geometries supported by the design document. */
 export type GradientType = GradientFillLayer['gradientType'];
 
@@ -282,6 +298,70 @@ export function createGradientFillLayer(
 }
 
 /**
+ * Creates an image layer from a resource reference. Local image assets use a
+ * path relative to the design document, while remote URLs are kept verbatim.
+ */
+export function createImageFillLayer(
+  url: string,
+  options: {
+    readonly opacity?: FillLayer['opacity'];
+    readonly mode?: ImageFitMode;
+  } = {},
+): ImageFillLayer {
+  return {
+    type: 'image',
+    url,
+    mode: options.mode ?? DEFAULT_IMAGE_FIT_MODE,
+    ...(options.opacity === undefined ? {} : { opacity: options.opacity }),
+  };
+}
+
+/** Replaces one image layer through `update`; other layer types stay intact. */
+function replaceImageFillLayer(
+  layers: readonly FillLayer[],
+  index: number,
+  update: (layer: ImageFillLayer) => ImageFillLayer,
+): FillLayer[] {
+  return replaceFillLayer(layers, index, (layer) =>
+    layer.type === 'image' ? update(layer) : layer,
+  );
+}
+
+/**
+ * Replaces one image layer's resource reference while keeping its fit mode
+ * and layer opacity.
+ */
+export function setFillLayerImageUrl(
+  layers: readonly FillLayer[],
+  index: number,
+  url: string,
+): FillLayer[] {
+  return replaceImageFillLayer(layers, index, (layer) => ({
+    ...layer,
+    url,
+  }));
+}
+
+/**
+ * Replaces one image layer's fit mode. `undefined` removes the declaration so
+ * the default fit applies again.
+ */
+export function setFillLayerImageMode(
+  layers: readonly FillLayer[],
+  index: number,
+  mode: ImageFitMode | undefined,
+): FillLayer[] {
+  return replaceImageFillLayer(layers, index, (layer) => {
+    if (mode !== undefined) {
+      return { ...layer, mode };
+    }
+    const next = { ...layer };
+    delete next.mode;
+    return next;
+  });
+}
+
+/**
  * Replaces one solid layer's color while keeping its layer opacity. Layers of
  * other types are left untouched.
  */
@@ -316,13 +396,19 @@ export function setFillLayerOpacity(
 }
 
 /**
- * Switches one layer between a solid color and a gradient. The new type starts
+ * Switches one layer to a solid color, gradient or image. The new type starts
  * from valid defaults and keeps the layer opacity; other layers stay intact.
+ * An image switch without a resource keeps an empty reference, which the
+ * inspector treats as an uncommitted draft.
  */
 export function setFillLayerType(
   layers: readonly FillLayer[],
   index: number,
-  type: 'color' | 'gradient',
+  type: 'color' | 'gradient' | 'image',
+  options: {
+    readonly url?: string;
+    readonly mode?: ImageFitMode;
+  } = {},
 ): FillLayer[] {
   return replaceFillLayer(layers, index, (layer) => {
     if (type === 'color') {
@@ -330,6 +416,14 @@ export function setFillLayerType(
         ? layer
         : withOpacity(
             { type: 'color', color: DEFAULT_SOLID_FILL_COLOR },
+            layer.opacity,
+          );
+    }
+    if (type === 'image') {
+      return layer.type === 'image'
+        ? layer
+        : withOpacity(
+            createImageFillLayer(options.url ?? '', { mode: options.mode }),
             layer.opacity,
           );
     }

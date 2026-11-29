@@ -4,6 +4,7 @@ import {
   type DesignVariables,
 } from '@design-ai/design-schema';
 import {
+  IMAGE_FIT_MODES,
   addSolidFillLayer,
   hexColorAlphaPercent,
   hexColorRgb,
@@ -11,6 +12,8 @@ import {
   normalizeHexColor,
   removeFillLayer,
   setFillLayerColor,
+  setFillLayerImageMode,
+  setFillLayerImageUrl,
   setFillLayerOpacity,
   setFillLayerType,
   setGradientFillType,
@@ -25,8 +28,9 @@ import {
   type FillLayer,
   type GradientFillLayer,
   type GradientType,
+  type ImageFitMode,
 } from '@design-ai/editor-core';
-import { ArrowDown, ArrowUp, Minus, Plus } from 'lucide-react';
+import { ArrowDown, ArrowUp, ImagePlus, Minus, Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   CONTROL_CLASS,
@@ -56,6 +60,15 @@ const ADD_BUTTON_CLASS =
 
 const SELECT_CLASS =
   'min-w-0 flex-1 cursor-pointer rounded border border-[#E4E4E4] bg-white px-1.5 py-0.5 text-[11px] text-[#333333] outline-none';
+const SMALL_BUTTON_CLASS =
+  'flex shrink-0 cursor-pointer items-center gap-1 rounded border border-[#E4E4E4] bg-white px-1.5 py-0.5 text-[11px] whitespace-nowrap text-[#555555] hover:bg-[#ECEDEF]';
+const IMAGE_ERROR_CLASS = 'text-[10px] text-destructive';
+
+const IMAGE_FIT_LABELS: Readonly<Record<ImageFitMode, string>> = {
+  cover: '裁剪填充',
+  contain: '完整显示',
+  stretch: '拉伸',
+};
 
 const LAYER_KIND_LABELS: Readonly<Record<FillLayer['type'], string>> = {
   color: '纯色',
@@ -108,6 +121,15 @@ function resolvedFillColor(
   return typeof resolved === 'string' ? resolved : '#000000';
 }
 
+/** Resolved string value, or undefined when it is missing or bound away. */
+function resolvedStringValue(
+  value: unknown,
+  variables: Readonly<DesignVariables>,
+): string | undefined {
+  const resolved = resolveVariableValue(value, variables);
+  return typeof resolved === 'string' ? resolved : undefined;
+}
+
 /** Resolved layer opacity, or undefined when the declaration is absent. */
 function resolvedLayerOpacity(
   layer: FillLayer,
@@ -115,6 +137,11 @@ function resolvedLayerOpacity(
 ): number | undefined {
   const resolved = resolveVariableValue(layer.opacity, variables);
   return typeof resolved === 'number' ? resolved : undefined;
+}
+
+/** Whether a layer is an image draft that has no resource to commit yet. */
+function isIncompleteImageLayer(layer: FillLayer): boolean {
+  return layer.type === 'image' && layer.url.trim() === '';
 }
 
 /** Parses one HEX keystroke; incomplete colors cannot be previewed. */
@@ -332,6 +359,121 @@ function FillHexField({
         onKeyDown={handleKeyDown}
         onBlur={handleBlur}
         className={HEX_CLASS}
+      />
+    </label>
+  );
+}
+
+interface ImageUrlFieldProps {
+  label: string;
+  testId: string;
+  /** Stored reference; empty while the image layer is still a draft. */
+  url: string;
+  /** Committed element identity; a new object discards the local draft. */
+  resetKey: unknown;
+  onPreview: (url: string) => void;
+  onCommit: () => void;
+  /** Clears the local draft and the session preview. */
+  onCancel: () => void;
+  /** Drops the session preview but keeps the uncommitted image draft. */
+  onEmpty: () => void;
+}
+
+/**
+ * Image reference editor. A non-empty reference previews as it is typed and
+ * commits on Enter or blur; an empty field keeps the image layer as a draft
+ * without writing it to the design.
+ */
+function ImageUrlField({
+  label,
+  testId,
+  url,
+  resetKey,
+  onPreview,
+  onCommit,
+  onCancel,
+  onEmpty,
+}: ImageUrlFieldProps) {
+  const [draft, setDraftState] = useState<string | null>(null);
+  const draftRef = useRef<string | null>(null);
+  const cancelledRef = useRef(false);
+
+  useEffect(() => {
+    draftRef.current = null;
+    cancelledRef.current = false;
+    setDraftState(null);
+  }, [resetKey]);
+
+  const setDraft = (next: string | null) => {
+    draftRef.current = next;
+    setDraftState(next);
+  };
+
+  const preview = (text: string) => {
+    cancelledRef.current = false;
+    setDraft(text);
+    const trimmed = text.trim();
+    if (trimmed === '') {
+      onEmpty();
+    } else {
+      onPreview(trimmed);
+    }
+  };
+
+  const commit = () => {
+    if (draftRef.current === null) {
+      return;
+    }
+    const trimmed = draftRef.current.trim();
+    // Without a resource the layer stays an uncommitted draft.
+    if (trimmed === '') {
+      onEmpty();
+      return;
+    }
+    onPreview(trimmed);
+    onCommit();
+    setDraft(null);
+  };
+
+  const cancel = () => {
+    cancelledRef.current = true;
+    setDraft(null);
+    onCancel();
+  };
+
+  return (
+    <label className={CONTROL_CLASS}>
+      <span className="shrink-0">{label}</span>
+      <input
+        type="text"
+        aria-label={label}
+        data-testid={testId}
+        value={draft ?? url}
+        placeholder="填写图片 URL 或选择本地图片"
+        spellCheck={false}
+        onChange={(event) => preview(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            commit();
+            event.currentTarget.blur();
+            return;
+          }
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            cancel();
+            event.currentTarget.blur();
+          }
+        }}
+        onBlur={() => {
+          if (cancelledRef.current) {
+            cancelledRef.current = false;
+            return;
+          }
+          commit();
+        }}
+        className={INPUT_CLASS}
       />
     </label>
   );
@@ -707,6 +849,12 @@ export interface FillPropertyControlProps {
   path: string;
   element: DesignElement;
   variables: Readonly<DesignVariables>;
+  /** Image load failures keyed by the stored reference. */
+  imageErrors?: ReadonlyMap<string, string>;
+  /** Retries loading failed image references. */
+  onRetryImage: () => void;
+  /** Picks a local image and returns its stored reference. */
+  onChooseImage: () => Promise<string | undefined>;
   /** Publishes an uncommitted fill preview. */
   onPreview: (patch: ElementPatch) => void;
   /** Commits the accumulated preview as one history step. */
@@ -716,20 +864,27 @@ export interface FillPropertyControlProps {
 }
 
 /**
- * Multi-layer solid fill editor. The panel lists the visually top-most layer
- * first while the document keeps the bottom-to-top order, new layers go on
- * top, and removing every layer clears the declaration.
+ * Multi-layer fill editor for solid colors, gradients and images. The panel
+ * lists the visually top-most layer first while the document keeps the
+ * bottom-to-top order, new layers go on top, and removing every layer clears
+ * the declaration. An image layer without a resource stays an uncommitted
+ * draft until a local asset is copied or a URL is entered.
  */
 export function FillPropertyControl({
   path,
   element,
   variables,
+  imageErrors,
+  onRetryImage,
+  onChooseImage,
   onPreview,
   onCommit,
   onCancel,
 }: FillPropertyControlProps) {
   const [draft, setDraftState] = useState<FillLayer[] | null>(null);
   const draftRef = useRef<FillLayer[] | null>(null);
+  const elementRef = useRef(element);
+  elementRef.current = element;
 
   // A new selected element starts from its committed fill.
   useEffect(() => {
@@ -751,12 +906,34 @@ export function FillPropertyControl({
   const currentLayers = (): FillLayer[] =>
     draftRef.current ?? element.fill ?? [];
 
+  /**
+   * Layers a structural edit builds on. An image draft without a resource is
+   * not in the document, so the edit starts from the committed layers instead.
+   */
+  const structuralLayers = (): FillLayer[] => {
+    const current = currentLayers();
+    return current.some(isIncompleteImageLayer)
+      ? [...(element.fill ?? [])]
+      : current;
+  };
+
   const previewFill = (next: FillLayer[]) => {
     setDraft(next);
+    // An image layer without a resource stays a local draft: publishing it
+    // would let a later save write an unusable fill into the design.
+    if (next.some(isIncompleteImageLayer)) {
+      onCancel();
+      return;
+    }
     onPreview({ [path]: next.length === 0 ? undefined : next });
   };
 
   const commitFill = () => {
+    // An image without a resource cannot be published; keep its draft open
+    // instead of committing a fill the design cannot render.
+    if (currentLayers().some(isIncompleteImageLayer)) {
+      return;
+    }
     onCommit();
     setDraft(null);
   };
@@ -786,6 +963,46 @@ export function FillPropertyControl({
     previewFill(setFillLayerOpacity(currentLayers(), storageIndex, opacity));
   };
 
+  /**
+   * Switching to an image keeps an uncommitted layer until a resource exists,
+   * so an empty image fill never reaches the document or its history.
+   */
+  const changeLayerType = (
+    storageIndex: number,
+    type: 'color' | 'gradient' | 'image',
+  ) => {
+    const next = setFillLayerType(structuralLayers(), storageIndex, type);
+    if (type === 'image') {
+      setDraft(next);
+      return;
+    }
+    applyStructuralFill(next);
+  };
+
+  /** A fit mode completes immediately once the layer has a resource. */
+  const updateImageMode = (
+    storageIndex: number,
+    url: string,
+    mode: ImageFitMode,
+  ) => {
+    const next = setFillLayerImageMode(currentLayers(), storageIndex, mode);
+    if (url === '') {
+      setDraft(next);
+      return;
+    }
+    applyStructuralFill(next);
+  };
+
+  /** Copies the chosen local image and commits the reference as one edit. */
+  const chooseLocalImage = async (storageIndex: number) => {
+    const chosen = await onChooseImage();
+    if (chosen === undefined || elementRef.current !== element) {
+      return;
+    }
+    previewFill(setFillLayerImageUrl(currentLayers(), storageIndex, chosen));
+    commitFill();
+  };
+
   return (
     <div
       data-testid="fill-section"
@@ -800,7 +1017,7 @@ export function FillPropertyControl({
           title="添加填充"
           data-testid="fill-add"
           onClick={() =>
-            applyStructuralFill(addSolidFillLayer(currentLayers()))
+            applyStructuralFill(addSolidFillLayer(structuralLayers()))
           }
           className={ADD_BUTTON_CLASS}
         >
@@ -835,6 +1052,14 @@ export function FillPropertyControl({
             onCancel={cancelFill}
           />
         );
+        const imageUrl =
+          layer.type === 'image'
+            ? (resolvedStringValue(layer.url, variables) ?? '')
+            : undefined;
+        const imageError =
+          imageUrl === undefined || imageUrl === ''
+            ? undefined
+            : imageErrors?.get(imageUrl);
         const canMoveUp = storageIndex < layers.length - 1;
         const canMoveDown = storageIndex > 0;
         return (
@@ -857,7 +1082,7 @@ export function FillPropertyControl({
                   onClick={() =>
                     applyStructuralFill(
                       moveFillLayer(
-                        currentLayers(),
+                        structuralLayers(),
                         storageIndex,
                         storageIndex + 1,
                       ),
@@ -876,7 +1101,7 @@ export function FillPropertyControl({
                   onClick={() =>
                     applyStructuralFill(
                       moveFillLayer(
-                        currentLayers(),
+                        structuralLayers(),
                         storageIndex,
                         storageIndex - 1,
                       ),
@@ -893,7 +1118,7 @@ export function FillPropertyControl({
                   data-testid={`fill-remove-${number}`}
                   onClick={() =>
                     applyStructuralFill(
-                      removeFillLayer(currentLayers(), storageIndex),
+                      removeFillLayer(structuralLayers(), storageIndex),
                     )
                   }
                   className={ICON_BUTTON_CLASS}
@@ -903,25 +1128,25 @@ export function FillPropertyControl({
               </div>
             </div>
 
-            {layer.type === 'color' || layer.type === 'gradient' ? (
+            {layer.type === 'color' ||
+            layer.type === 'gradient' ||
+            layer.type === 'image' ? (
               <div className={ROW_CONTROLS_CLASS}>
                 <select
                   aria-label={`第 ${number} 层填充类型`}
                   data-testid={`fill-type-${number}`}
                   value={layer.type}
                   onChange={(event) =>
-                    applyStructuralFill(
-                      setFillLayerType(
-                        currentLayers(),
-                        storageIndex,
-                        event.target.value as 'color' | 'gradient',
-                      ),
+                    changeLayerType(
+                      storageIndex,
+                      event.target.value as 'color' | 'gradient' | 'image',
                     )
                   }
                   className={SELECT_CLASS}
                 >
                   <option value="color">纯色</option>
                   <option value="gradient">渐变</option>
+                  <option value="image">图片</option>
                 </select>
                 {layer.type === 'gradient' ? (
                   <select
@@ -1008,6 +1233,82 @@ export function FillPropertyControl({
                   onCommit={commitFill}
                   onCancel={cancelFill}
                 />
+                <div className={ROW_CONTROLS_CLASS}>{opacityField}</div>
+              </>
+            ) : null}
+
+            {layer.type === 'image' ? (
+              <>
+                <div className={ROW_CONTROLS_CLASS}>
+                  <ImageUrlField
+                    label={`第 ${number} 层图片地址`}
+                    testId={`fill-image-url-${number}`}
+                    url={imageUrl ?? ''}
+                    resetKey={element}
+                    onPreview={(url) =>
+                      previewFill(
+                        setFillLayerImageUrl(
+                          currentLayers(),
+                          storageIndex,
+                          url,
+                        ),
+                      )
+                    }
+                    onCommit={commitFill}
+                    onCancel={cancelFill}
+                    onEmpty={onCancel}
+                  />
+                  <button
+                    type="button"
+                    aria-label={`第 ${number} 层选择本地图片`}
+                    title="选择本地图片"
+                    data-testid={`fill-image-choose-${number}`}
+                    onClick={() => void chooseLocalImage(storageIndex)}
+                    className={SMALL_BUTTON_CLASS}
+                  >
+                    <ImagePlus size={12} />
+                    本地图片
+                  </button>
+                </div>
+                <div className={ROW_CONTROLS_CLASS}>
+                  <select
+                    aria-label={`第 ${number} 层图片适配`}
+                    data-testid={`fill-image-mode-${number}`}
+                    value={layer.mode ?? 'cover'}
+                    onChange={(event) =>
+                      updateImageMode(
+                        storageIndex,
+                        imageUrl ?? '',
+                        event.target.value as ImageFitMode,
+                      )
+                    }
+                    className={SELECT_CLASS}
+                  >
+                    {IMAGE_FIT_MODES.map((mode) => (
+                      <option key={mode} value={mode}>
+                        {IMAGE_FIT_LABELS[mode]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {imageError === undefined ? null : (
+                  <div className="flex flex-col gap-1">
+                    <span
+                      data-testid={`fill-image-error-${number}`}
+                      className={IMAGE_ERROR_CLASS}
+                    >
+                      {imageError}
+                    </span>
+                    <button
+                      type="button"
+                      data-testid={`fill-image-retry-${number}`}
+                      onClick={onRetryImage}
+                      className={`${SMALL_BUTTON_CLASS} self-start`}
+                    >
+                      重试加载
+                    </button>
+                  </div>
+                )}
                 <div className={ROW_CONTROLS_CLASS}>{opacityField}</div>
               </>
             ) : null}

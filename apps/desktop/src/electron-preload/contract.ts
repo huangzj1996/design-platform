@@ -6,6 +6,8 @@ export const CREATE_DESIGN_FILE_CHANNEL = 'design-ai:create-design-file';
 export const SAVE_DESIGN_FILE_CHANNEL = 'design-ai:save-design-file';
 export const RENAME_DESIGN_FILE_CHANNEL = 'design-ai:rename-design-file';
 export const DELETE_DESIGN_FILE_CHANNEL = 'design-ai:delete-design-file';
+export const CHOOSE_IMAGE_ASSET_CHANNEL = 'design-ai:choose-image-asset';
+export const LOAD_IMAGE_ASSETS_CHANNEL = 'design-ai:load-image-assets';
 export const LOAD_SESSION_CHANNEL = 'design-ai:load-session';
 export const SAVE_SESSION_CHANNEL = 'design-ai:save-session';
 export const CLOSE_REQUEST_CHANNEL = 'design-ai:close-request';
@@ -18,6 +20,8 @@ export const DesktopDiagnosticCodes = {
   fileReadError: 'file_read_error',
   fileWriteError: 'file_write_error',
   openFailed: 'open_failed',
+  imageCopyError: 'image_copy_error',
+  imageLoadError: 'image_load_error',
 } as const;
 
 export type DesktopDiagnosticCode =
@@ -63,6 +67,45 @@ export type DeleteDesignFileResult =
   | { status: 'cancelled' }
   | { status: 'failed'; filePath: string; errors: Diagnostic[] };
 
+export interface ChooseImageAssetInput {
+  /**
+   * Save target of the active design. Assets are copied next to it; `null`
+   * uses the configured project directory of an unsaved draft.
+   */
+  filePath: string | null;
+}
+
+export type ChooseImageAssetResult =
+  | {
+      status: 'chosen';
+      /** Reference stored in the design, relative to the design file. */
+      url: string;
+      /** Absolute path of the copied asset. */
+      filePath: string;
+    }
+  | { status: 'cancelled' }
+  | { status: 'failed'; errors: Diagnostic[] };
+
+export interface LoadImageAssetsInput {
+  /** Save target of the active design; `null` uses the project directory. */
+  filePath: string | null;
+  /** Image references stored in the design, without duplicates. */
+  urls: readonly string[];
+}
+
+export interface LoadedImageAsset {
+  /** Reference as stored in the design document. */
+  url: string;
+  /** Loadable source for the canvas; absent when loading failed. */
+  source?: string;
+  /** Reason shown next to the image fill when loading failed. */
+  error?: Diagnostic;
+}
+
+export interface LoadImageAssetsResult {
+  assets: LoadedImageAsset[];
+}
+
 /** One design the app can reopen, with the time it was last opened. */
 export interface SessionProject {
   /** Native design file or the Pencil source of an imported draft. */
@@ -92,6 +135,12 @@ export interface DesignAiApi {
   ): Promise<RenameDesignFileResult>;
   /** Confirms deletion and moves the file to the system trash. */
   deleteDesignFile(filePath: string): Promise<DeleteDesignFileResult>;
+  /** Lets the user pick a local image and copies it beside the design. */
+  chooseImageAsset(
+    input: ChooseImageAssetInput,
+  ): Promise<ChooseImageAssetResult>;
+  /** Resolves stored image references into sources the canvas can load. */
+  loadImageAssets(input: LoadImageAssetsInput): Promise<LoadImageAssetsResult>;
   /** Reads the persisted working position. */
   loadSession(): Promise<AppSession>;
   /** Replaces the persisted working position. */
