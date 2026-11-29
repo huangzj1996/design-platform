@@ -35,6 +35,7 @@ export const OPEN_FAILURE_TITLE = '无法打开设计稿';
 export const CREATE_FAILURE_TITLE = '无法新建设计稿';
 export const MOVE_FAILURE_TITLE = '无法移动元素';
 export const DELETE_FAILURE_TITLE = '无法删除元素';
+export const RENAME_FAILURE_TITLE = '无法重命名图层';
 export const HISTORY_FAILURE_TITLE = '无法撤销或重做';
 
 export interface EditorState {
@@ -249,9 +250,9 @@ export function editDocument(
 }
 
 /** Commands committed by `applyDocumentCommand` as persistent edits. */
-type EditCommand = Extract<
+type EditCommand = Exclude<
   EditorCommand,
-  { type: 'move-element' | 'delete-element' | 'undo' | 'redo' }
+  { type: 'select' | 'set-inspector-expanded' | 'set-document-path' }
 >;
 
 /**
@@ -303,6 +304,22 @@ export function deleteElementInState(
     state,
     { type: 'delete-element', elementId },
     DELETE_FAILURE_TITLE,
+  );
+}
+
+/**
+ * Commits one trimmed layer name as a single undo step. A blank or unchanged
+ * name leaves the document and the save baseline untouched.
+ */
+export function renameElementInState(
+  state: EditorState,
+  elementId: string,
+  name: string,
+): EditorState {
+  return applyDocumentCommand(
+    state,
+    { type: 'rename-element', elementId, name },
+    RENAME_FAILURE_TITLE,
   );
 }
 

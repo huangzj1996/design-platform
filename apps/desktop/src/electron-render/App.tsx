@@ -39,6 +39,7 @@ import {
   markSaving,
   moveElementInState,
   redoInState,
+  renameElementInState,
   selectElement,
   selectionIdOf,
   toggleInspectorExpanded,
@@ -596,6 +597,10 @@ export function App({
     });
   };
 
+  const handleRename = (id: string, name: string) => {
+    updateActiveEditor((current) => renameElementInState(current, id, name));
+  };
+
   const handleDelete = () => {
     updateActiveEditor((current) => {
       const selectionId = selectionIdOf(current);
@@ -718,6 +723,7 @@ export function App({
             onUpdate={handleUpdate}
             onAlign={handleAlign}
             onAddChild={handleAddChild}
+            onRename={handleRename}
             onDelete={handleDelete}
             canUndo={canUndoOf(editorState)}
             canRedo={canRedoOf(editorState)}

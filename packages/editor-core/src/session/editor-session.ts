@@ -7,7 +7,7 @@ import {
   type Diagnostic,
 } from '@design-ai/design-schema';
 import { findElementParent } from '../document/alignment';
-import { deleteElement, findElement } from '../document/edit';
+import { deleteElement, findElement, updateElement } from '../document/edit';
 import { moveElement, type ElementPosition } from '../document/move';
 
 type FrameElement = Extract<DesignElement, { type: 'frame' }>;
@@ -35,6 +35,15 @@ export type EditorCommand =
       position: Partial<ElementPosition>;
     }
   | { type: 'delete-element'; elementId: string }
+  | {
+      /**
+       * Renames one element. The name is trimmed; an empty name or the current
+       * name is a no-op, so the document keeps its display fallback.
+       */
+      type: 'rename-element';
+      elementId: string;
+      name: string;
+    }
   | {
       /** Records the save target without adding a design history step. */
       type: 'set-document-path';
@@ -292,6 +301,27 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     return commitDocument(deleteElement(snapshot.document, elementId));
   }
 
+  /**
+   * Commits an explicit name. Blank names keep the element's display fallback
+   * and an unchanged name adds neither history nor a save.
+   */
+  function renameElementCommand(
+    elementId: string,
+    name: string,
+  ): EditorCommandResult {
+    const element = findElement(snapshot.document, elementId);
+    if (element === undefined) {
+      return elementNotFound(elementId, '重命名');
+    }
+    const trimmed = name.trim();
+    if (trimmed.length === 0 || trimmed === element.name) {
+      return noChange();
+    }
+    return commitDocument(
+      updateElement(snapshot.document, elementId, { name: trimmed }),
+    );
+  }
+
   function setDocumentPath(filePath: string): EditorCommandResult {
     if (snapshot.document.filePath === filePath) {
       return noChange();
@@ -336,6 +366,8 @@ export function createEditorSession(document: DesignDocument): EditorSession {
           return moveElementCommand(command);
         case 'delete-element':
           return deleteElementCommand(command.elementId);
+        case 'rename-element':
+          return renameElementCommand(command.elementId, command.name);
         case 'set-document-path':
           return setDocumentPath(command.filePath);
         case 'undo':
