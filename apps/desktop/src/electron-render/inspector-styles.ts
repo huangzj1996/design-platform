@@ -6,3 +6,6 @@ export const CONTROL_CLASS =
   'flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-[#E4E4E4] bg-[#F7F7F7] px-2 text-[11px] text-[#777777] focus-within:border-ring';
 export const INPUT_CLASS =
   'min-w-0 flex-1 appearance-none bg-transparent font-mono text-[12px] text-[#171717] outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
+export const DEFAULT_BADGE_CLASS =
+  'shrink-0 rounded bg-[#EDEDED] px-1 text-[10px] text-[#777777]';
+export const UNIT_CLASS = 'shrink-0 font-mono text-[11px] text-[#777777]';

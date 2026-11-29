@@ -9,9 +9,8 @@ import {
   type LayoutBox,
   type LayoutNode,
 } from '@design-ai/design-schema';
+import type { FillLayer } from '../fill-layers';
 import { ICON_VIEWBOX_SIZE, iconPaintKey, type IconPaintMap } from './icons';
-
-type FillLayer = NonNullable<DesignElement['fill']>[number];
 
 /** Resolved drawing data of one icon element. */
 export interface LeaferSceneIcon {

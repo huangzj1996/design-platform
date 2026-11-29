@@ -18,14 +18,15 @@ import {
   type FillLayer,
 } from '@design-ai/editor-core';
 import { ArrowDown, ArrowUp, Minus, Plus } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import {
-  useEffect,
-  useRef,
-  useState,
-  type ChangeEvent,
-  type KeyboardEvent,
-} from 'react';
-import { CONTROL_CLASS, INPUT_CLASS } from './inspector-styles';
+  CONTROL_CLASS,
+  DEFAULT_BADGE_CLASS,
+  INPUT_CLASS,
+  UNIT_CLASS,
+} from './inspector-styles';
+import { displayNumber } from './lib/format';
+import { useDraftInput, type DraftParseResult } from './use-draft-input';
 
 const ROW_CLASS =
   'flex flex-col gap-1.5 rounded-lg border border-[#E9E9E9] bg-[#FAFAFA] p-2';
@@ -39,9 +40,6 @@ const PERCENT_LABEL_CLASS =
   'flex min-w-0 flex-1 items-center gap-1 rounded border border-[#E4E4E4] bg-white px-1.5';
 const PERCENT_INPUT_CLASS =
   'min-w-0 flex-1 bg-transparent py-0.5 text-[12px] text-[#171717] outline-none';
-const UNIT_CLASS = 'shrink-0 font-mono text-[11px] text-[#777777]';
-const DEFAULT_BADGE_CLASS =
-  'shrink-0 rounded bg-[#EDEDED] px-1 text-[10px] text-[#777777]';
 const ICON_BUTTON_CLASS =
   'flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-[#6B7280] hover:bg-[#ECEDEF] disabled:cursor-not-allowed disabled:opacity-40';
 const ADD_BUTTON_CLASS =
@@ -54,28 +52,44 @@ const LAYER_KIND_LABELS: Readonly<Record<FillLayer['type'], string>> = {
   shader: '着色器',
 };
 
-/** Displayed alpha percentage for the bound or literal color of one layer. */
+/** Resolved color of one solid fill layer, or undefined for other layer types. */
 function resolvedColor(
-  layer: FillLayer | undefined,
+  layer: FillLayer,
   variables: Readonly<DesignVariables>,
 ): string | undefined {
-  if (layer?.type !== 'color') {
+  if (layer.type !== 'color') {
     return undefined;
   }
   const value = resolveVariableValue(layer.color, variables);
   return typeof value === 'string' ? value : layer.color;
 }
 
-function resolvedNumber(
-  value: unknown,
+/** Resolved layer opacity, or undefined when the declaration is absent. */
+function resolvedLayerOpacity(
+  layer: FillLayer,
   variables: Readonly<DesignVariables>,
 ): number | undefined {
-  const resolved = resolveVariableValue(value, variables);
+  const resolved = resolveVariableValue(layer.opacity, variables);
   return typeof resolved === 'number' ? resolved : undefined;
 }
 
-function displayPercent(value: number): string {
-  return String(Number(value.toFixed(10)));
+/** Parses one HEX keystroke; incomplete colors cannot be previewed. */
+function parseHexDraft(text: string): DraftParseResult<string> {
+  const normalized = normalizeHexColor(text);
+  return normalized === undefined
+    ? { status: 'invalid' }
+    : { status: 'valid', value: normalized };
+}
+
+/** Parses one 0–100 percentage keystroke; empty clears the field. */
+function parsePercentDraft(text: string): DraftParseResult<number | undefined> {
+  if (text === '') {
+    return { status: 'valid', value: undefined };
+  }
+  const parsed = Number(text);
+  return !Number.isFinite(parsed) || parsed < 0 || parsed > 100
+    ? { status: 'invalid' }
+    : { status: 'valid', value: parsed };
 }
 
 interface FillColorPickerProps {
@@ -161,85 +175,14 @@ function FillHexField({
   onCommit,
   onCancel,
 }: FillHexFieldProps) {
-  const [draft, setDraftState] = useState<string | null>(null);
-  const [invalid, setInvalid] = useState(false);
-  const draftRef = useRef<string | null>(null);
-  const invalidRef = useRef(false);
-  const cancelledRef = useRef(false);
-
-  const setDraft = (next: string | null) => {
-    draftRef.current = next;
-    setDraftState(next);
-  };
-
-  const setInvalidValue = (next: boolean) => {
-    invalidRef.current = next;
-    setInvalid(next);
-  };
-
-  useEffect(() => {
-    setDraft(null);
-    setInvalidValue(false);
-    cancelledRef.current = false;
-  }, [resetKey]);
-
-  const cancel = () => {
-    cancelledRef.current = true;
-    setDraft(null);
-    setInvalidValue(false);
-    onCancel();
-  };
-
-  const commit = () => {
-    if (draftRef.current === null) {
-      return;
-    }
-    if (invalidRef.current) {
-      cancel();
-      return;
-    }
-    onCommit();
-    setDraft(null);
-  };
-
-  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const text = event.target.value;
-    setDraft(text);
-    const normalized = normalizeHexColor(text);
-    if (normalized === undefined) {
-      setInvalidValue(true);
-      // An incomplete or illegal color restores the committed preview.
-      onCancel();
-      return;
-    }
-    setInvalidValue(false);
-    onPreview(normalized);
-  };
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      if (!invalidRef.current) {
-        commit();
-        event.currentTarget.blur();
-      }
-      return;
-    }
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      cancel();
-      event.currentTarget.blur();
-    }
-  };
-
-  const handleBlur = () => {
-    if (cancelledRef.current) {
-      cancelledRef.current = false;
-      return;
-    }
-    commit();
-  };
+  const { draft, invalid, handleChange, handleKeyDown, handleBlur } =
+    useDraftInput({
+      resetKey,
+      parse: parseHexDraft,
+      onPreview,
+      onCommit,
+      onCancel,
+    });
 
   return (
     <label
@@ -270,7 +213,7 @@ interface FillPercentFieldProps {
   percent: number | undefined;
   /** Committed element identity; a new object discards the local draft. */
   resetKey: unknown;
-  /** Value shown and previewed when the declaration is absent. */
+  /** Value shown when the declaration is absent. */
   fallbackPercent: number;
   onPreview: (percent: number | undefined) => void;
   onCommit: () => void;
@@ -278,9 +221,9 @@ interface FillPercentFieldProps {
 }
 
 /**
- * Percentage input used by color transparency and layer opacity. Both are
- * stored as 0–1 but displayed as 0–100, and an empty value removes the
- * declaration so its default applies.
+ * Percentage input used by color transparency and layer opacity. Layer
+ * opacity stores 0–1 while both display 0–100, and an empty value clears the
+ * field so its default applies.
  */
 function FillPercentField({
   label,
@@ -292,89 +235,14 @@ function FillPercentField({
   onCommit,
   onCancel,
 }: FillPercentFieldProps) {
-  const [draft, setDraftState] = useState<string | null>(null);
-  const [invalid, setInvalid] = useState(false);
-  const draftRef = useRef<string | null>(null);
-  const invalidRef = useRef(false);
-  const cancelledRef = useRef(false);
-
-  const setDraft = (next: string | null) => {
-    draftRef.current = next;
-    setDraftState(next);
-  };
-
-  const setInvalidValue = (next: boolean) => {
-    invalidRef.current = next;
-    setInvalid(next);
-  };
-
-  useEffect(() => {
-    setDraft(null);
-    setInvalidValue(false);
-    cancelledRef.current = false;
-  }, [resetKey]);
-
-  const cancel = () => {
-    cancelledRef.current = true;
-    setDraft(null);
-    setInvalidValue(false);
-    onCancel();
-  };
-
-  const commit = () => {
-    if (draftRef.current === null) {
-      return;
-    }
-    if (invalidRef.current) {
-      cancel();
-      return;
-    }
-    onCommit();
-    setDraft(null);
-  };
-
-  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const text = event.target.value;
-    setDraft(text);
-    if (text === '') {
-      setInvalidValue(false);
-      onPreview(undefined);
-      return;
-    }
-    const parsed = Number(text);
-    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) {
-      setInvalidValue(true);
-      onCancel();
-      return;
-    }
-    setInvalidValue(false);
-    onPreview(parsed);
-  };
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      if (!invalidRef.current) {
-        commit();
-        event.currentTarget.blur();
-      }
-      return;
-    }
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      cancel();
-      event.currentTarget.blur();
-    }
-  };
-
-  const handleBlur = () => {
-    if (cancelledRef.current) {
-      cancelledRef.current = false;
-      return;
-    }
-    commit();
-  };
+  const { draft, invalid, handleChange, handleKeyDown, handleBlur } =
+    useDraftInput({
+      resetKey,
+      parse: parsePercentDraft,
+      onPreview,
+      onCommit,
+      onCancel,
+    });
 
   const shown = percent ?? fallbackPercent;
   const showDefault = percent === undefined && draft === null;
@@ -391,7 +259,7 @@ function FillPercentField({
         min={0}
         max={100}
         step="any"
-        value={draft ?? displayPercent(shown)}
+        value={draft ?? displayNumber(shown)}
         onChange={handleChange}
         onKeyDown={handleKeyDown}
         onBlur={handleBlur}
@@ -521,9 +389,8 @@ export function FillPropertyControl({
 
       {displayLayers.map(({ layer, storageIndex }, displayIndex) => {
         const number = displayIndex + 1;
-        const colorLayer = layer.type === 'color' ? layer : undefined;
         const color = resolvedColor(layer, variables);
-        const layerOpacity = resolvedNumber(layer.opacity, variables);
+        const layerOpacity = resolvedLayerOpacity(layer, variables);
         const canMoveUp = storageIndex < layers.length - 1;
         const canMoveDown = storageIndex > 0;
         return (
@@ -592,7 +459,7 @@ export function FillPropertyControl({
               </div>
             </div>
 
-            {colorLayer !== undefined && color !== undefined ? (
+            {color === undefined ? null : (
               <>
                 <div className={ROW_CONTROLS_CLASS}>
                   <FillColorPicker
@@ -639,7 +506,7 @@ export function FillPropertyControl({
                     percent={
                       layerOpacity === undefined
                         ? undefined
-                        : Number((layerOpacity * 100).toFixed(10))
+                        : layerOpacity * 100
                     }
                     resetKey={element}
                     fallbackPercent={100}
@@ -654,7 +521,7 @@ export function FillPropertyControl({
                   />
                 </div>
               </>
-            ) : null}
+            )}
           </div>
         );
       })}

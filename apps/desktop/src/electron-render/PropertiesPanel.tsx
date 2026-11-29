@@ -9,8 +9,10 @@ import {
   findElementParent,
   frameAlignmentCell,
   frameAlignmentProps,
+  setFillLayerColor,
   type ElementAlignment,
   type ElementPatch,
+  type FillLayer,
   type FrameAlignmentCell,
 } from '@design-ai/editor-core';
 import {
@@ -73,7 +75,6 @@ interface PropertiesPanelProps extends InspectorFieldsProps {
 type FrameElement = Extract<DesignElement, { type: 'frame' }>;
 type TextElement = Extract<DesignElement, { type: 'text' }>;
 type IconElement = Extract<DesignElement, { type: 'icon' }>;
-type FillLayer = NonNullable<DesignElement['fill']>[number];
 type FrameLayout = NonNullable<FrameElement['layout']>;
 type FrameJustifyContent = NonNullable<FrameElement['justifyContent']>;
 type DimensionMode = 'fixed' | 'fill_container' | 'fit_content';
@@ -246,22 +247,16 @@ function colorFill(layers: readonly FillLayer[] | undefined) {
   return layers?.find((layer) => layer.type === 'color');
 }
 
+/** Updates the first solid layer, appending one when the list has none. */
 function withFillColor(
   layers: readonly FillLayer[] | undefined,
   color: string,
 ): FillLayer[] {
-  const next = [...(layers ?? [])];
-  const index = next.findIndex((layer) => layer.type === 'color');
-  if (index < 0) {
-    next.push({ type: 'color', color });
-    return next;
-  }
-  const current = next[index];
-  next[index] =
-    current?.type === 'color' && current.opacity !== undefined
-      ? { type: 'color', color, opacity: current.opacity }
-      : { type: 'color', color };
-  return next;
+  const current = layers ?? [];
+  const index = current.findIndex((layer) => layer.type === 'color');
+  return index < 0
+    ? [...current, { type: 'color', color }]
+    : setFillLayerColor(current, index, color);
 }
 
 function strokeColor(element: DesignElement): string | undefined {

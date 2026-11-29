@@ -15,25 +15,19 @@ import {
   type PropertyUnit,
 } from '@design-ai/editor-core';
 import { ChevronDown } from 'lucide-react';
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ChangeEvent,
-  type KeyboardEvent,
-} from 'react';
+import { useId, useState } from 'react';
 import { FillPropertyControl } from './fill-control';
 import {
   CONTROL_CLASS,
+  DEFAULT_BADGE_CLASS,
   INPUT_CLASS,
   SECTION_CLASS,
   TITLE_CLASS,
+  UNIT_CLASS,
 } from './inspector-styles';
+import { displayNumber } from './lib/format';
+import { useDraftInput, type DraftParseResult } from './use-draft-input';
 
-const DEFAULT_BADGE_CLASS =
-  'shrink-0 rounded bg-[#EDEDED] px-1 text-[10px] text-[#777777]';
-const UNIT_CLASS = 'shrink-0 font-mono text-[11px] text-[#777777]';
 const DISABLED_REASON_CLASS = 'text-[10px] text-[#8A8C93]';
 
 /** Display prefixes registered for special property ids. */
@@ -92,11 +86,6 @@ function ruleFor(property: PropertyDefinition): PropertyRule {
   return PROPERTY_RULES[property.id] ?? { defaultValue: 0 };
 }
 
-/** Rounds floating-point display artifacts such as 0.8 * 100. */
-function displayNumber(value: number): string {
-  return String(Number(value.toFixed(10)));
-}
-
 interface ResolvedDisplay {
   readonly value: number;
   readonly isDefault: boolean;
@@ -129,6 +118,26 @@ function resolveDisplay(
   };
 }
 
+/** Parses displayed text back into the stored unit; empty clears the value. */
+function parseNumberDraft(
+  text: string,
+  rule: PropertyRule,
+  scale: number,
+): DraftParseResult<number | undefined> {
+  if (text === '') {
+    return { status: 'valid', value: undefined };
+  }
+  const parsed = Number(text);
+  if (
+    !Number.isFinite(parsed) ||
+    (rule.min !== undefined && parsed < rule.min) ||
+    (rule.max !== undefined && parsed > rule.max)
+  ) {
+    return { status: 'invalid' };
+  }
+  return { status: 'valid', value: parsed / scale };
+}
+
 interface NumberPropertyControlProps {
   property: PropertyDefinition;
   context: PropertyRuleContext;
@@ -148,114 +157,22 @@ function NumberPropertyControl({
   onCommit,
   onCancel,
 }: NumberPropertyControlProps) {
-  const [draft, setDraftState] = useState<string | null>(null);
-  const [invalid, setInvalid] = useState(false);
-  const draftRef = useRef<string | null>(null);
-  const invalidRef = useRef(false);
-  const cancelledRef = useRef(false);
-
   const rule = ruleFor(property);
   const display = resolveDisplay(property, rule, context);
-  const element = context.element;
-
-  // Switching tabs or selecting an element with the same id must not carry
-  // the previous element's draft into the new inspector.
-  useEffect(() => {
-    draftRef.current = null;
-    invalidRef.current = false;
-    cancelledRef.current = false;
-    setDraftState(null);
-    setInvalid(false);
-  }, [element]);
-
   const scale = rule.scale ?? 1;
   const disabled = display.disabledReason !== undefined;
   const prefix = PROPERTY_PREFIXES[property.id];
   const suffix =
     property.unit === undefined ? undefined : UNIT_SUFFIXES[property.unit];
 
-  const setDraft = (next: string | null) => {
-    draftRef.current = next;
-    setDraftState(next);
-  };
-
-  const setInvalidValue = (next: boolean) => {
-    invalidRef.current = next;
-    setInvalid(next);
-  };
-
-  const preview = (text: string) => {
-    if (text === '') {
-      setInvalidValue(false);
-      onPreview({ [property.path]: undefined });
-      return true;
-    }
-    const parsed = Number(text);
-    if (
-      !Number.isFinite(parsed) ||
-      (rule.min !== undefined && parsed < rule.min) ||
-      (rule.max !== undefined && parsed > rule.max)
-    ) {
-      setInvalidValue(true);
-      // An invalid value restores the committed preview immediately; a later
-      // valid keystroke starts a fresh preview.
-      onCancel();
-      return false;
-    }
-    setInvalidValue(false);
-    onPreview({ [property.path]: parsed / scale });
-    return true;
-  };
-
-  const cancel = () => {
-    cancelledRef.current = true;
-    setDraft(null);
-    setInvalidValue(false);
-    onCancel();
-  };
-
-  const commit = () => {
-    if (draftRef.current === null) {
-      return;
-    }
-    if (invalidRef.current) {
-      cancel();
-      return;
-    }
-    onCommit();
-    setDraft(null);
-  };
-
-  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const text = event.target.value;
-    setDraft(text);
-    preview(text);
-  };
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      if (!invalidRef.current) {
-        commit();
-        event.currentTarget.blur();
-      }
-      return;
-    }
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      cancel();
-      event.currentTarget.blur();
-    }
-  };
-
-  const handleBlur = () => {
-    if (cancelledRef.current) {
-      cancelledRef.current = false;
-      return;
-    }
-    commit();
-  };
+  const { draft, invalid, handleChange, handleKeyDown, handleBlur } =
+    useDraftInput({
+      resetKey: context.element,
+      parse: (text) => parseNumberDraft(text, rule, scale),
+      onPreview: (value) => onPreview({ [property.path]: value }),
+      onCommit,
+      onCancel,
+    });
 
   const value = draft ?? displayNumber(display.value);
   const showDefault = display.isDefault && draft === null && !disabled;
@@ -313,6 +230,49 @@ function NumberPropertyControl({
       )}
     </div>
   );
+}
+
+interface PropertyControlProps {
+  property: PropertyDefinition;
+  context: PropertyRuleContext;
+  onPreview: (patch: ElementPatch) => void;
+  onCommit: () => void;
+  onCancel: () => void;
+}
+
+/** Dispatches one configured property to its value-kind editor. */
+function PropertyControl({
+  property,
+  context,
+  onPreview,
+  onCommit,
+  onCancel,
+}: PropertyControlProps) {
+  switch (property.valueKind) {
+    case 'fill':
+      return (
+        <FillPropertyControl
+          path={property.path}
+          element={context.element}
+          variables={context.variables}
+          onPreview={onPreview}
+          onCommit={onCommit}
+          onCancel={onCancel}
+        />
+      );
+    case 'number':
+      return (
+        <NumberPropertyControl
+          property={property}
+          context={context}
+          onPreview={onPreview}
+          onCommit={onCommit}
+          onCancel={onCancel}
+        />
+      );
+    default:
+      return null;
+  }
 }
 
 interface PropertyGroupSectionProps {
@@ -374,28 +334,16 @@ function PropertyGroupSection({
       </button>
       {collapsed ? null : (
         <div id={contentId} className="grid grid-cols-2 gap-2">
-          {fields.map((property) =>
-            property.valueKind === 'fill' ? (
-              <FillPropertyControl
-                key={`${element.id}:${property.id}`}
-                path={property.path}
-                element={element}
-                variables={context.variables}
-                onPreview={onPreview}
-                onCommit={onCommit}
-                onCancel={onCancel}
-              />
-            ) : property.valueKind === 'number' ? (
-              <NumberPropertyControl
-                key={`${element.id}:${property.id}`}
-                property={property}
-                context={context}
-                onPreview={onPreview}
-                onCommit={onCommit}
-                onCancel={onCancel}
-              />
-            ) : null,
-          )}
+          {fields.map((property) => (
+            <PropertyControl
+              key={`${element.id}:${property.id}`}
+              property={property}
+              context={context}
+              onPreview={onPreview}
+              onCommit={onCommit}
+              onCancel={onCancel}
+            />
+          ))}
         </div>
       )}
     </section>

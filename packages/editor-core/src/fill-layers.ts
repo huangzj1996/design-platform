@@ -121,6 +121,24 @@ export function moveFillLayer(
 }
 
 /**
+ * Replaces one solid layer through `update`. Out-of-range indices and layers
+ * of other types stay untouched.
+ */
+function replaceColorFillLayer(
+  layers: readonly FillLayer[],
+  index: number,
+  update: (layer: ColorFillLayer) => ColorFillLayer,
+): FillLayer[] {
+  const next = [...layers];
+  const layer = layers[index];
+  if (layer?.type !== 'color') {
+    return next;
+  }
+  next[index] = update(layer);
+  return next;
+}
+
+/**
  * Replaces one solid layer's color while keeping its layer opacity. Layers of
  * other types are left untouched.
  */
@@ -129,19 +147,10 @@ export function setFillLayerColor(
   index: number,
   color: string,
 ): FillLayer[] {
-  if (index < 0 || index >= layers.length) {
-    return [...layers];
-  }
-  const next = [...layers];
-  const layer = next[index];
-  if (layer?.type !== 'color') {
-    return next;
-  }
-  next[index] =
-    layer.opacity === undefined
-      ? { type: 'color', color }
-      : { type: 'color', color, opacity: layer.opacity };
-  return next;
+  return replaceColorFillLayer(layers, index, (layer) => ({
+    ...layer,
+    color,
+  }));
 }
 
 /**
@@ -153,17 +162,9 @@ export function setFillLayerOpacity(
   index: number,
   opacity: number | undefined,
 ): FillLayer[] {
-  if (index < 0 || index >= layers.length) {
-    return [...layers];
-  }
-  const next = [...layers];
-  const layer = next[index];
-  if (layer?.type !== 'color') {
-    return next;
-  }
-  next[index] =
+  return replaceColorFillLayer(layers, index, (layer) =>
     opacity === undefined
       ? { type: 'color', color: layer.color }
-      : { type: 'color', color: layer.color, opacity };
-  return next;
+      : { ...layer, opacity },
+  );
 }
