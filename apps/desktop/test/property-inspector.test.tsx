@@ -446,21 +446,8 @@ async function setInput(label: string, value: string): Promise<void> {
   await setNativeValue(propertyInput(label), value, 'input');
 }
 
-async function pressKey(
-  label: string,
-  key: string,
-  options: KeyboardEventInit = {},
-): Promise<void> {
-  await act(async () => {
-    propertyInput(label).dispatchEvent(
-      new KeyboardEvent('keydown', { key, bubbles: true, ...options }),
-    );
-  });
-  await settle(3);
-}
-
 /** Dispatches a cancelable keydown on a property field and returns it. */
-async function pressPropertyKey(
+async function pressKey(
   label: string,
   key: string,
   options: KeyboardEventInit = {},
@@ -1449,11 +1436,11 @@ describe('text typography inspector', () => {
     expect(buttonByText('撤销').disabled).toBe(true);
 
     // Enter stays inside the textarea and does not complete the edit.
-    const enter = await pressPropertyKey('文案', 'Enter');
+    const enter = await pressKey('文案', 'Enter');
     expect(enter.defaultPrevented).toBe(false);
     expect(buttonByText('撤销').disabled).toBe(true);
 
-    const commit = await pressPropertyKey('文案', 'Enter', { ctrlKey: true });
+    const commit = await pressKey('文案', 'Enter', { ctrlKey: true });
     expect(commit.defaultPrevented).toBe(true);
     expect(buttonByText('撤销').disabled).toBe(false);
     expect(sceneNode('title').text).toBe('第一行\n第二行');
@@ -1467,7 +1454,7 @@ describe('text typography inspector', () => {
     // Escape restores the committed content and the canvas.
     await setInput('文案', '临时内容');
     expect(sceneNode('title').text).toBe('临时内容');
-    const escape = await pressPropertyKey('文案', 'Escape');
+    const escape = await pressKey('文案', 'Escape');
     expect(escape.defaultPrevented).toBe(true);
     expect(propertyInput('文案').value).toBe('第一行\n第二行');
     expect(sceneNode('title').text).toBe('第一行\n第二行');

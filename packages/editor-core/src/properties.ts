@@ -15,8 +15,8 @@ export type PropertyValueKind =
   'string' | 'number' | 'boolean' | 'enum' | 'color' | 'fill';
 
 /**
- * Display unit appended to a property input. `x` marks a font-size
- * multiplier, such as line height.
+ * Display unit appended to a property input. `x` marks a multiple of the
+ * font size, as used by line height.
  */
 export type PropertyUnit = 'px' | 'deg' | '%' | 'x';
 

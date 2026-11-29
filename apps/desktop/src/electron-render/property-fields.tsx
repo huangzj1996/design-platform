@@ -33,10 +33,12 @@ import {
 import {
   COLOR_SWATCH_CLASS,
   CONTROL_CLASS,
+  DEFAULT_BADGE_CLASS,
   INPUT_CLASS,
   SECTION_ACTION_CLASS,
   SECTION_CLASS,
   TITLE_CLASS,
+  UNIT_CLASS,
 } from './inspector-styles';
 import { FillPropertyControl } from './fill-control';
 import { PropertyDraftContext } from './property-drafts';
@@ -47,9 +49,6 @@ type DimensionAxis = 'width' | 'height';
 type DimensionModeName = 'fixed' | 'fit_content' | 'fill_container';
 type TextGrowth = NonNullable<TextElement['textStyle']['textGrowth']>;
 
-const DEFAULT_BADGE_CLASS =
-  'shrink-0 rounded bg-[#EDEDED] px-1 text-[10px] text-[#777777]';
-const UNIT_CLASS = 'shrink-0 font-mono text-[11px] text-[#777777]';
 const DISABLED_REASON_CLASS = 'text-[10px] text-[#8A8C93]';
 const INVALID_REASON_CLASS = 'text-[10px] text-destructive';
 const CHECKBOX_CLASS =
@@ -139,6 +138,24 @@ function defaultEnumLabel(
   const defaultValue = ENUM_DEFAULT_VALUES[property.id];
   const label = defaultValue === undefined ? undefined : labels[defaultValue];
   return label === undefined ? '默认' : `默认（${label}）`;
+}
+
+/** The option an enum select shows for the current selection. */
+function enumDisplayValue(
+  property: PropertyDefinition,
+  value: string | undefined,
+  mixed: boolean,
+): string {
+  if (mixed) {
+    return '';
+  }
+  if (value !== undefined && value !== '') {
+    return value;
+  }
+  if (property.optional) {
+    return '';
+  }
+  return ENUM_DEFAULT_VALUES[property.id] ?? property.enumValues?.[0] ?? '';
 }
 
 /** Rules registered by property id: defaults, ranges and disable reasons. */
@@ -931,11 +948,27 @@ function NumberPropertyControl({
   );
 }
 
-interface StringContextState {
+interface ResolvedStringState {
   readonly context: PropertyRuleContext;
-  readonly path: string;
   readonly raw: unknown;
   readonly value: string | undefined;
+}
+
+/** Resolves one string-valued property for every selected element. */
+function resolveStringStates(
+  property: PropertyDefinition,
+  contexts: readonly PropertyRuleContext[],
+): ResolvedStringState[] {
+  return contexts.map((context) => {
+    const path = resolvePropertyPath(property, context.element.type);
+    const raw = getPropertyValue(context.element, path);
+    const resolved = resolveVariableValue(raw, context.variables);
+    return {
+      context,
+      raw,
+      value: typeof resolved === 'string' ? resolved : undefined,
+    };
+  });
 }
 
 /** Config-driven text editor for string properties such as font family. */
@@ -947,17 +980,7 @@ function StringPropertyControl({
   onCommit,
   onCancel,
 }: PropertyControlProps) {
-  const states: StringContextState[] = contexts.map((context) => {
-    const path = resolvePropertyPath(property, context.element.type);
-    const raw = getPropertyValue(context.element, path);
-    const resolved = resolveVariableValue(raw, context.variables);
-    return {
-      context,
-      path,
-      raw,
-      value: typeof resolved === 'string' ? resolved : undefined,
-    };
-  });
+  const states = resolveStringStates(property, contexts);
   const first = states[0];
   if (first === undefined) {
     return null;
@@ -974,17 +997,12 @@ function StringPropertyControl({
       value={displayValue}
       multiline={property.id === 'content'}
       placeholder={mixed ? '混合' : undefined}
-      showDefault={property.optional && allDefault && !mixed}
+      showDefault={property.optional && allDefault}
       emptyValue={property.optional ? undefined : ''}
       observedKey={selectionKeyOf(contexts)}
       committedKey={document}
       onPreviewValue={(value) =>
-        onPreview(
-          states.map((state) => ({
-            elementId: state.context.element.id,
-            patch: propertyPatch(state.path, value),
-          })),
-        )
+        onPreview(propertyPreviews(property, contexts, value))
       }
       onCommit={onCommit}
       onCancel={onCancel}
@@ -993,15 +1011,13 @@ function StringPropertyControl({
 }
 
 /** Rounds a resolved layout metric for a fixed text dimension declaration. */
-function roundedDimension(value: number | undefined): number {
+function roundDimension(value: number | undefined): number {
   return Math.round((value ?? 0) * 100) / 100;
 }
 
 type TextGrowthChoice = TextGrowth | '';
 
-interface TextGrowthState {
-  readonly context: PropertyRuleContext;
-  readonly raw: unknown;
+interface TextGrowthState extends ResolvedStringState {
   readonly value: string;
   readonly width: unknown;
   readonly height: unknown;
@@ -1030,7 +1046,7 @@ function textGrowthPatch(
   const declaredHeight = resolvedNumber(state.height, variables);
   const width =
     declaredWidth === undefined
-      ? roundedDimension(state.context.resolvedWidth)
+      ? roundDimension(state.context.resolvedWidth)
       : state.width;
   if (next === 'fixed-width') {
     return {
@@ -1039,7 +1055,7 @@ function textGrowthPatch(
   }
   const height =
     declaredHeight === undefined
-      ? roundedDimension(state.context.resolvedHeight)
+      ? roundDimension(state.context.resolvedHeight)
       : state.height;
   return { textStyle: { textGrowth: next, width, height } };
 }
@@ -1055,25 +1071,21 @@ function TextGrowthPropertyControl({
   onPreview,
   onCommit,
 }: PropertyControlProps) {
-  const states: TextGrowthState[] = contexts.map((context) => {
-    const path = resolvePropertyPath(property, context.element.type);
-    const raw = getPropertyValue(context.element, path);
-    const resolved = resolveVariableValue(raw, context.variables);
-    return {
-      context,
-      raw,
-      value: typeof resolved === 'string' ? resolved : '',
-      width: getPropertyValue(context.element, 'textStyle.width'),
-      height: getPropertyValue(context.element, 'textStyle.height'),
-    };
-  });
+  const states: TextGrowthState[] = resolveStringStates(property, contexts).map(
+    (state) => ({
+      ...state,
+      value: state.value ?? '',
+      width: getPropertyValue(state.context.element, 'textStyle.width'),
+      height: getPropertyValue(state.context.element, 'textStyle.height'),
+    }),
+  );
   const first = states[0];
   if (first === undefined) {
     return null;
   }
   const mixed = states.some((state) => state.value !== first.value);
   const isDefault = states.every((state) => state.raw === undefined);
-  const displayValue = mixed ? '' : first.value;
+  const displayValue = enumDisplayValue(property, first.value, mixed);
 
   const change = (next: TextGrowthChoice) => {
     onPreview(
@@ -1091,7 +1103,6 @@ function TextGrowthPropertyControl({
       value={displayValue}
       mixed={mixed}
       isDefault={isDefault}
-      disabledReason={undefined}
       onChange={(next) => change(next as TextGrowthChoice)}
     />
   );
@@ -1421,7 +1432,7 @@ interface EnumSelectControlProps {
   /** Whether the selected elements hold different values. */
   mixed: boolean;
   isDefault: boolean;
-  disabledReason: string | undefined;
+  disabledReason?: string;
   onChange: (value: string) => void;
 }
 
@@ -1489,22 +1500,14 @@ function EnumPropertyControl({
   onPreview,
   onCommit,
 }: PropertyControlProps) {
-  const fallback = ENUM_DEFAULT_VALUES[property.id] ?? property.enumValues?.[0];
-  const states = contexts.map((context) => {
-    const path = resolvePropertyPath(property, context.element.type);
-    const raw = getPropertyValue(context.element, path);
-    const resolved = resolveVariableValue(raw, context.variables);
-    return {
-      context,
-      path,
-      raw,
-      value: typeof resolved === 'string' ? resolved : '',
-      disabledReason:
-        property.id === 'justify' || property.id === 'align'
-          ? alignmentDisabledReason(context)
-          : undefined,
-    };
-  });
+  const states = resolveStringStates(property, contexts).map((state) => ({
+    ...state,
+    value: state.value ?? '',
+    disabledReason:
+      property.id === 'justify' || property.id === 'align'
+        ? alignmentDisabledReason(state.context)
+        : undefined,
+  }));
   const first = states[0];
   if (first === undefined) {
     return null;
@@ -1514,13 +1517,7 @@ function EnumPropertyControl({
   const disabledReason = states
     .map((state) => state.disabledReason)
     .find((reason) => reason !== undefined);
-  const displayValue = mixed
-    ? ''
-    : first.value === ''
-      ? property.optional
-        ? ''
-        : (fallback ?? '')
-      : first.value;
+  const displayValue = enumDisplayValue(property, first.value, mixed);
 
   return (
     <EnumSelectControl
