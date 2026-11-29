@@ -5,10 +5,11 @@ import {
   type DesignVariables,
 } from '@design-ai/design-schema';
 import {
+  commonPropertiesForElements,
+  createPropertyPatch,
   getPropertyValue,
   PROPERTY_GROUPS,
-  propertiesForElement,
-  type ElementPatch,
+  type ElementPreview,
   type PropertyDefinition,
   type PropertyGroupDefinition,
   type PropertyGroupId,
@@ -99,21 +100,27 @@ function displayNumber(value: number): string {
 interface ResolvedDisplay {
   readonly value: number;
   readonly isDefault: boolean;
+  /** Selected elements currently hold different values for this property. */
+  readonly mixed: boolean;
   readonly disabledReason: string | undefined;
 }
 
-function resolveDisplay(
+interface ResolvedValue {
+  readonly value: number;
+  readonly isDefault: boolean;
+}
+
+function resolveValue(
   property: PropertyDefinition,
   rule: PropertyRule,
   context: PropertyRuleContext,
-): ResolvedDisplay {
-  const disabledReason = rule.disabledReason?.(context);
+): ResolvedValue {
   if (context.computed) {
     switch (property.id) {
       case 'x':
-        return { value: context.layoutX, isDefault: false, disabledReason };
+        return { value: context.layoutX, isDefault: false };
       case 'y':
-        return { value: context.layoutY, isDefault: false, disabledReason };
+        return { value: context.layoutY, isDefault: false };
     }
   }
 
@@ -124,25 +131,45 @@ function resolveDisplay(
   return {
     value: (stored ?? rule.defaultValue) * scale,
     isDefault: raw === undefined,
+  };
+}
+
+function resolveDisplay(
+  property: PropertyDefinition,
+  rule: PropertyRule,
+  contexts: readonly PropertyRuleContext[],
+): ResolvedDisplay {
+  const values = contexts.map((context) =>
+    resolveValue(property, rule, context),
+  );
+  const first = values[0];
+  const disabledReason = contexts
+    .map((context) => rule.disabledReason?.(context))
+    .find((reason) => reason !== undefined);
+  return {
+    value: first?.value ?? rule.defaultValue,
+    isDefault: values.every((value) => value.isDefault),
+    mixed: values.some((value) => value.value !== first?.value),
     disabledReason,
   };
 }
 
 interface NumberPropertyControlProps {
   property: PropertyDefinition;
-  context: PropertyRuleContext;
-  onPreview: (patch: ElementPatch) => void;
+  contexts: readonly PropertyRuleContext[];
+  onPreview: (previews: readonly ElementPreview[]) => void;
   onCommit: () => void;
   onCancel: () => void;
 }
 
 /**
- * Config-driven numeric editor. Valid keystrokes preview immediately, Enter or
- * blur commits exactly one edit, and Escape restores the committed value.
+ * Config-driven numeric editor for every selected element. Valid keystrokes
+ * preview immediately, Enter or blur commits exactly one edit for the whole
+ * selection, and Escape restores the committed values.
  */
 function NumberPropertyControl({
   property,
-  context,
+  contexts,
   onPreview,
   onCommit,
   onCancel,
@@ -154,18 +181,18 @@ function NumberPropertyControl({
   const cancelledRef = useRef(false);
 
   const rule = ruleFor(property);
-  const display = resolveDisplay(property, rule, context);
-  const element = context.element;
+  const display = resolveDisplay(property, rule, contexts);
 
-  // Switching tabs or selecting an element with the same id must not carry
-  // the previous element's draft into the new inspector.
+  // Switching tabs or changing the selected elements must not carry the
+  // previous selection's draft into the new inspector.
+  const selectionKey = contexts.map((context) => context.element.id).join('\n');
   useEffect(() => {
     draftRef.current = null;
     invalidRef.current = false;
     cancelledRef.current = false;
     setDraftState(null);
     setInvalid(false);
-  }, [element]);
+  }, [selectionKey]);
 
   const scale = rule.scale ?? 1;
   const disabled = display.disabledReason !== undefined;
@@ -183,10 +210,19 @@ function NumberPropertyControl({
     setInvalid(next);
   };
 
+  const emitPreview = (value: unknown) => {
+    onPreview(
+      contexts.map((context) => ({
+        elementId: context.element.id,
+        patch: createPropertyPatch(property.path, value),
+      })),
+    );
+  };
+
   const preview = (text: string) => {
     if (text === '') {
       setInvalidValue(false);
-      onPreview({ [property.path]: undefined });
+      emitPreview(undefined);
       return true;
     }
     const parsed = Number(text);
@@ -202,7 +238,7 @@ function NumberPropertyControl({
       return false;
     }
     setInvalidValue(false);
-    onPreview({ [property.path]: parsed / scale });
+    emitPreview(parsed / scale);
     return true;
   };
 
@@ -256,8 +292,9 @@ function NumberPropertyControl({
     commit();
   };
 
-  const value = draft ?? displayNumber(display.value);
-  const showDefault = display.isDefault && draft === null && !disabled;
+  const value = draft ?? (display.mixed ? '' : displayNumber(display.value));
+  const showDefault =
+    display.isDefault && !display.mixed && draft === null && !disabled;
 
   return (
     <div className="flex min-w-0 flex-col gap-1">
@@ -282,6 +319,7 @@ function NumberPropertyControl({
           step={rule.step}
           disabled={disabled}
           value={value}
+          placeholder={display.mixed ? '混合' : undefined}
           onChange={handleChange}
           onKeyDown={handleKeyDown}
           onBlur={handleBlur}
@@ -316,8 +354,8 @@ function NumberPropertyControl({
 
 interface PropertyGroupSectionProps {
   group: PropertyGroupDefinition;
-  context: PropertyRuleContext;
-  onPreview: (patch: ElementPatch) => void;
+  contexts: readonly PropertyRuleContext[];
+  onPreview: (previews: readonly ElementPreview[]) => void;
   onCommit: () => void;
   onCancel: () => void;
 }
@@ -331,20 +369,20 @@ function sectionTestId(groupId: PropertyGroupId): string {
 
 function PropertyGroupSection({
   group,
-  context,
+  contexts,
   onPreview,
   onCommit,
   onCancel,
 }: PropertyGroupSectionProps) {
   const [collapsed, setCollapsed] = useState(false);
   const contentId = useId();
-  const element = context.element;
-  const fields = propertiesForElement(element.type).filter(
-    (property) => property.group === group.id,
-  );
+  const fields = commonPropertiesForElements(
+    contexts.map((context) => context.element.type),
+  ).filter((property) => property.group === group.id);
   if (fields.length === 0) {
     return null;
   }
+  const selectionKey = contexts.map((context) => context.element.id).join('\n');
 
   return (
     <section
@@ -375,9 +413,9 @@ function PropertyGroupSection({
         <div id={contentId} className="grid grid-cols-2 gap-2">
           {fields.map((property) => (
             <NumberPropertyControl
-              key={`${element.id}:${property.id}`}
+              key={`${selectionKey}:${property.id}`}
               property={property}
-              context={context}
+              contexts={contexts}
               onPreview={onPreview}
               onCommit={onCommit}
               onCancel={onCancel}
@@ -389,44 +427,50 @@ function PropertyGroupSection({
   );
 }
 
+/** One selected element plus the layout facts its controls need. */
+export interface PropertyElementContext {
+  readonly element: DesignElement;
+  /** Whether the parent auto layout computes this element's x and y. */
+  readonly computed: boolean;
+  readonly layoutX: number;
+  readonly layoutY: number;
+}
+
 export interface PropertyFieldsProps {
   document: DesignDocument;
-  element: DesignElement;
+  elements: readonly PropertyElementContext[];
   groupId: PropertyGroupId;
-  computed: boolean;
-  layoutX: number;
-  layoutY: number;
-  onPreview: (patch: ElementPatch) => void;
+  onPreview: (previews: readonly ElementPreview[]) => void;
   onCommit: () => void;
   onCancel: () => void;
 }
 
-/** Renders one configured property group, hiding it when nothing applies. */
+/** Renders the fields of one group common to every selected element. */
 export function PropertyFields({
   document,
-  element,
+  elements,
   groupId,
-  computed,
-  layoutX,
-  layoutY,
   onPreview,
   onCommit,
   onCancel,
 }: PropertyFieldsProps) {
   const group = PROPERTY_GROUPS.find((candidate) => candidate.id === groupId);
-  if (group === undefined) {
+  if (group === undefined || elements.length === 0) {
     return null;
   }
+  const contexts: PropertyRuleContext[] = elements.map(
+    ({ element, computed, layoutX, layoutY }) => ({
+      element,
+      variables: document.variables,
+      computed,
+      layoutX,
+      layoutY,
+    }),
+  );
   return (
     <PropertyGroupSection
       group={group}
-      context={{
-        element,
-        variables: document.variables,
-        computed,
-        layoutX,
-        layoutY,
-      }}
+      contexts={contexts}
       onPreview={onPreview}
       onCommit={onCommit}
       onCancel={onCancel}

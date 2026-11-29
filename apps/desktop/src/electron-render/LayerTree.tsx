@@ -62,7 +62,7 @@ function LayerRowIcons({ element, hasChildren, selected }: LayerRowIconsProps) {
 interface LayerTreeItemProps {
   element: DesignElement;
   depth: number;
-  selectionId: string | null;
+  selectionIds: readonly string[];
   draggingId: string | null;
   dropZone: LayerDropZone | null;
   dropZoneById: ReadonlyMap<string, LayerDropZone>;
@@ -71,13 +71,13 @@ interface LayerTreeItemProps {
     event: React.PointerEvent<HTMLElement>,
     element: DesignElement,
   ) => void;
-  onRowClick: (id: string) => void;
+  onRowClick: (id: string, additive: boolean) => void;
 }
 
 function LayerTreeItem({
   element,
   depth,
-  selectionId,
+  selectionIds,
   draggingId,
   dropZone,
   dropZoneById,
@@ -85,7 +85,7 @@ function LayerTreeItem({
   onDragStart,
   onRowClick,
 }: LayerTreeItemProps) {
-  const selected = element.id === selectionId;
+  const selected = selectionIds.includes(element.id);
   const label = elementLabel(element);
   const children = element.type === 'frame' ? (element.children ?? []) : [];
   const [editing, setEditing] = useState(false);
@@ -199,7 +199,12 @@ function LayerTreeItem({
               dropZone === 'inside' && insideDropClasses,
             )}
             style={rowStyle}
-            onClick={() => onRowClick(element.id)}
+            onClick={(event) =>
+              onRowClick(
+                element.id,
+                event.ctrlKey || event.metaKey || event.shiftKey,
+              )
+            }
             onPointerDown={(event) => onDragStart(event, element)}
             aria-pressed={selected}
             title={ELEMENT_TYPE_LABELS[element.type]}
@@ -233,7 +238,7 @@ function LayerTreeItem({
               key={child.id}
               element={child}
               depth={depth + 1}
-              selectionId={selectionId}
+              selectionIds={selectionIds}
               draggingId={draggingId}
               dropZone={dropZoneById.get(child.id) ?? null}
               dropZoneById={dropZoneById}
@@ -256,8 +261,8 @@ function LayerTreeItem({
 
 export interface LayerTreeProps {
   document: DesignDocument | null;
-  selectionId: string | null;
-  onSelect: (id: string) => void;
+  selectionIds: readonly string[];
+  onSelect: (id: string, additive?: boolean) => void;
   onRename: (id: string, name: string) => void;
   /** Commits one panel placement as a single edit. */
   onPlaceElement: (placement: LayerDropPlacement) => void;
@@ -265,7 +270,7 @@ export interface LayerTreeProps {
 
 export function LayerTree({
   document,
-  selectionId,
+  selectionIds,
   onSelect,
   onRename,
   onPlaceElement,
@@ -277,11 +282,11 @@ export function LayerTree({
   });
 
   /** Selects a row unless its press turned into a drag. */
-  const handleRowClick = (id: string) => {
+  const handleRowClick = (id: string, additive: boolean) => {
     if (consumeSuppressedClick()) {
       return;
     }
-    onSelect(id);
+    onSelect(id, additive);
   };
 
   const dropZoneById = new Map<string, LayerDropZone>();
@@ -308,7 +313,7 @@ export function LayerTree({
               key={element.id}
               element={element}
               depth={0}
-              selectionId={selectionId}
+              selectionIds={selectionIds}
               draggingId={draggingId}
               dropZone={dropZoneById.get(element.id) ?? null}
               dropZoneById={dropZoneById}

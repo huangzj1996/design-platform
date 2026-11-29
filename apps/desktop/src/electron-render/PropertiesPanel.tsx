@@ -6,11 +6,13 @@ import {
   type ElementType,
 } from '@design-ai/design-schema';
 import {
+  PROPERTY_GROUPS,
   findElementParent,
   frameAlignmentCell,
   frameAlignmentProps,
   type ElementAlignment,
   type ElementPatch,
+  type ElementPreview,
   type FrameAlignmentCell,
 } from '@design-ai/editor-core';
 import {
@@ -27,6 +29,7 @@ import {
   DiamondPlus,
   Download,
   Frame,
+  Layers,
   LayoutDashboard,
   Minus,
   PanelRight,
@@ -52,10 +55,11 @@ import { PropertyFields } from './property-fields';
 
 interface InspectorFieldsProps {
   document: DesignDocument;
-  element: DesignElement;
+  /** Selected elements in selection order. */
+  elements: readonly DesignElement[];
   onUpdate: (patch: ElementPatch) => void;
-  /** Publishes an uncommitted property preview to the canvas. */
-  onPreviewProperty: (patch: ElementPatch) => void;
+  /** Publishes uncommitted property previews to the canvas. */
+  onPreviewProperty: (previews: readonly ElementPreview[]) => void;
   /** Commits the accumulated property preview as one history step. */
   onCommitProperty: () => void;
   /** Discards the property preview. */
@@ -1049,7 +1053,11 @@ function ElementActions({
   element,
   onAddChild,
   onDelete,
-}: Pick<PropertiesPanelProps, 'element' | 'onAddChild' | 'onDelete'>) {
+}: {
+  element: DesignElement;
+  onAddChild: (type: ElementType) => void;
+  onDelete: () => void;
+}) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -1098,7 +1106,7 @@ function ElementActions({
 
 function InspectorFields({
   document,
-  element,
+  elements,
   onUpdate,
   onPreviewProperty,
   onCommitProperty,
@@ -1108,20 +1116,31 @@ function InspectorFields({
   onDelete,
 }: InspectorFieldsProps) {
   const layout = useMemo(() => layoutDesignDocument(document), [document]);
-  const layoutNode = findLayoutNode(layout, element.id);
-  const parentFrame = findElementParent(document, element.id);
+  const propertyElements = elements.map((element) => {
+    const layoutNode = findLayoutNode(layout, element.id);
+    const parentFrame = findElementParent(document, element.id);
+    return {
+      element,
+      computed:
+        parentFrame !== null && (parentFrame.layout ?? 'horizontal') !== 'none',
+      layoutX: layoutNode?.box.x ?? 0,
+      layoutY: layoutNode?.box.y ?? 0,
+    };
+  });
+  const element = elements.length === 1 ? elements[0] : undefined;
+  const layoutNode =
+    element === undefined ? undefined : findLayoutNode(layout, element.id);
+  const parentFrame =
+    element === undefined ? null : findElementParent(document, element.id);
   const parentUsesAutoLayout =
     parentFrame !== null && (parentFrame.layout ?? 'horizontal') !== 'none';
   const canAlign = parentFrame !== null && !parentUsesAutoLayout;
   const resolvedWidth = layoutNode?.box.width;
   const resolvedHeight = layoutNode?.box.height;
-  // Position and appearance share the same element context and transactions.
+  // Every selected element feeds the same configured property transaction.
   const propertyFieldsProps = {
     document,
-    element,
-    computed: parentUsesAutoLayout,
-    layoutX: layoutNode?.box.x ?? 0,
-    layoutY: layoutNode?.box.y ?? 0,
+    elements: propertyElements,
     onPreview: onPreviewProperty,
     onCommit: onCommitProperty,
     onCancel: onCancelProperty,
@@ -1149,109 +1168,128 @@ function InspectorFields({
         <ChevronDown size={14} />
       </button>
 
-      <AlignmentSection enabled={canAlign} onAlign={onAlign} />
+      {element === undefined ? (
+        <>
+          {PROPERTY_GROUPS.map((group) => (
+            <PropertyFields
+              key={group.id}
+              {...propertyFieldsProps}
+              groupId={group.id}
+            />
+          ))}
+        </>
+      ) : (
+        <>
+          <AlignmentSection enabled={canAlign} onAlign={onAlign} />
 
-      <PropertyFields {...propertyFieldsProps} groupId="position" />
+          <PropertyFields {...propertyFieldsProps} groupId="position" />
 
-      {element.type === 'frame' ? (
-        <FrameFields element={element} onUpdate={onUpdate} />
-      ) : null}
+          {element.type === 'frame' ? (
+            <FrameFields element={element} onUpdate={onUpdate} />
+          ) : null}
 
-      <Section title="尺寸" testId="dimensions-section">
-        <DimensionModeControls
-          element={element}
-          resolvedWidth={resolvedWidth}
-          resolvedHeight={resolvedHeight}
-          onUpdate={onUpdate}
-        />
-        {element.type === 'frame' ? (
-          <CheckboxField
-            label="裁剪内容"
-            testId="clip-content"
-            checked={element.clip === true}
-            onChange={(checked) =>
-              onUpdate({ clip: checked ? true : undefined })
+          <Section title="尺寸" testId="dimensions-section">
+            <DimensionModeControls
+              element={element}
+              resolvedWidth={resolvedWidth}
+              resolvedHeight={resolvedHeight}
+              onUpdate={onUpdate}
+            />
+            {element.type === 'frame' ? (
+              <CheckboxField
+                label="裁剪内容"
+                testId="clip-content"
+                checked={element.clip === true}
+                onChange={(checked) =>
+                  onUpdate({ clip: checked ? true : undefined })
+                }
+              />
+            ) : null}
+          </Section>
+
+          <PropertyFields {...propertyFieldsProps} groupId="appearance" />
+
+          <PaintSection
+            title="填充"
+            testId="fill-section"
+            onAdd={() =>
+              onUpdate({ fill: [{ type: 'color', color: '#f3f4f6' }] })
             }
+            onRemove={() => onUpdate({ fill: undefined })}
+          >
+            {element.fill === undefined ? null : (
+              <>
+                <ColorField
+                  label="填充颜色"
+                  value={colorFill(element.fill)?.color}
+                  onChange={(value) =>
+                    onUpdate({ fill: withFillColor(element.fill, value) })
+                  }
+                />
+                <PercentField
+                  label="填充透明度"
+                  value={numericOrUndefined(colorFill(element.fill)?.opacity)}
+                  onChange={(value) =>
+                    onUpdate({ fill: withFillOpacity(element.fill, value) })
+                  }
+                />
+              </>
+            )}
+          </PaintSection>
+
+          <PaintSection
+            title="描边"
+            testId="stroke-section"
+            onAdd={() =>
+              onUpdate({
+                stroke: {
+                  fill: [{ type: 'color', color: '#000000' }],
+                  width: 1,
+                },
+              })
+            }
+            onRemove={() => onUpdate({ stroke: undefined })}
+          >
+            {element.stroke === undefined ? null : (
+              <>
+                <ColorField
+                  label="描边颜色"
+                  value={strokeColor(element)}
+                  onChange={(value) =>
+                    onUpdate({ stroke: withStrokeColor(element, value) })
+                  }
+                />
+                <NumberField
+                  label="描边宽度"
+                  prefix={null}
+                  value={numeric(element.stroke.width, 1)}
+                  min={0}
+                  onChange={(value) =>
+                    onUpdate({
+                      stroke: { ...element.stroke, width: value },
+                    })
+                  }
+                />
+              </>
+            )}
+          </PaintSection>
+
+          {element.type === 'text' ? (
+            <TextFields element={element} onUpdate={onUpdate} />
+          ) : null}
+          {element.type === 'icon' ? (
+            <IconFields element={element} onUpdate={onUpdate} />
+          ) : null}
+
+          <DisabledSections />
+          <ElementActions
+            key={element.id}
+            element={element}
+            onAddChild={onAddChild}
+            onDelete={onDelete}
           />
-        ) : null}
-      </Section>
-
-      <PropertyFields {...propertyFieldsProps} groupId="appearance" />
-
-      <PaintSection
-        title="填充"
-        testId="fill-section"
-        onAdd={() => onUpdate({ fill: [{ type: 'color', color: '#f3f4f6' }] })}
-        onRemove={() => onUpdate({ fill: undefined })}
-      >
-        {element.fill === undefined ? null : (
-          <>
-            <ColorField
-              label="填充颜色"
-              value={colorFill(element.fill)?.color}
-              onChange={(value) =>
-                onUpdate({ fill: withFillColor(element.fill, value) })
-              }
-            />
-            <PercentField
-              label="填充透明度"
-              value={numericOrUndefined(colorFill(element.fill)?.opacity)}
-              onChange={(value) =>
-                onUpdate({ fill: withFillOpacity(element.fill, value) })
-              }
-            />
-          </>
-        )}
-      </PaintSection>
-
-      <PaintSection
-        title="描边"
-        testId="stroke-section"
-        onAdd={() =>
-          onUpdate({
-            stroke: { fill: [{ type: 'color', color: '#000000' }], width: 1 },
-          })
-        }
-        onRemove={() => onUpdate({ stroke: undefined })}
-      >
-        {element.stroke === undefined ? null : (
-          <>
-            <ColorField
-              label="描边颜色"
-              value={strokeColor(element)}
-              onChange={(value) =>
-                onUpdate({ stroke: withStrokeColor(element, value) })
-              }
-            />
-            <NumberField
-              label="描边宽度"
-              prefix={null}
-              value={numeric(element.stroke.width, 1)}
-              min={0}
-              onChange={(value) =>
-                onUpdate({
-                  stroke: { ...element.stroke, width: value },
-                })
-              }
-            />
-          </>
-        )}
-      </PaintSection>
-
-      {element.type === 'text' ? (
-        <TextFields element={element} onUpdate={onUpdate} />
-      ) : null}
-      {element.type === 'icon' ? (
-        <IconFields element={element} onUpdate={onUpdate} />
-      ) : null}
-
-      <DisabledSections />
-      <ElementActions
-        key={element.id}
-        element={element}
-        onAddChild={onAddChild}
-        onDelete={onDelete}
-      />
+        </>
+      )}
     </>
   );
 }
@@ -1262,8 +1300,10 @@ export function PropertiesPanel({
   ...fields
 }: PropertiesPanelProps) {
   const contentId = useId();
-  const { element } = fields;
-  const label = elementLabel(element);
+  const { elements } = fields;
+  const single = elements.length === 1 ? elements[0] : undefined;
+  const label =
+    single === undefined ? `${elements.length} 个元素` : elementLabel(single);
   const toggleLabel = expanded ? '折叠属性面板' : '展开属性面板';
   const ToggleIcon = expanded ? PanelRightClose : PanelRightOpen;
 
@@ -1275,7 +1315,11 @@ export function PropertiesPanel({
     >
       <div className="flex shrink-0 items-center justify-between gap-2 py-2 pr-2 pl-3.5">
         <div className="flex min-w-0 items-center gap-1.5 text-[#111111] [&>svg]:shrink-0">
-          <ElementTypeIcon element={element} />
+          {single === undefined ? (
+            <Layers size={14} strokeWidth={2} aria-hidden="true" />
+          ) : (
+            <ElementTypeIcon element={single} />
+          )}
           <span className="truncate text-[13px] font-semibold" title={label}>
             {label}
           </span>

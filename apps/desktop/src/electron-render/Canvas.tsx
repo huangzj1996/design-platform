@@ -67,7 +67,11 @@ export interface CanvasProps {
   viewport?: CanvasViewport;
   /** False while the hand tool owns pointer gestures, so taps do not select. */
   selectable?: boolean;
-  onSelect?: (id: string | null) => void;
+  /**
+   * Selects a tap target; `additive` extends the current selection when the
+   * press held Ctrl, Meta or Shift.
+   */
+  onSelect?: (id: string | null, additive?: boolean) => void;
   /**
    * Commits a drag landing into its target container. Returning false
    * restores the pre-drag preview.
@@ -97,11 +101,22 @@ export function Canvas({
 }: CanvasProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<CanvasEngine | null>(null);
-  const emitSelect = useEffectEvent((id: string | null) => {
-    if (selectable) {
-      onSelect?.(id);
-    }
-  });
+  /** Modifier state of the press that produced the pending canvas tap. */
+  const additiveRef = useRef(false);
+  const emitSelect = useEffectEvent(
+    (id: string | null, additiveFromEngine = false) => {
+      if (!selectable) {
+        return;
+      }
+      const additive = additiveFromEngine || additiveRef.current;
+      additiveRef.current = false;
+      onSelect?.(id, additive);
+    },
+  );
+  const handlePointerDown: PointerEventHandler<HTMLDivElement> = (event) => {
+    additiveRef.current = event.ctrlKey || event.metaKey || event.shiftKey;
+    onPointerDown?.(event);
+  };
   const emitDropElement = useEffectEvent((drop: CanvasDrop) => {
     if (!selectable) {
       return false;
@@ -195,7 +210,7 @@ export function Canvas({
       data-zoom={viewport.scale}
       data-pan-x={viewport.x}
       data-pan-y={viewport.y}
-      onPointerDown={onPointerDown}
+      onPointerDown={handlePointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}

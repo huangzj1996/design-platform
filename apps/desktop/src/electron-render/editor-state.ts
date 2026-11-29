@@ -11,6 +11,7 @@ import {
   type EditorSnapshot,
   type ElementPatch,
   type ElementPosition,
+  type ElementPreview,
 } from '@design-ai/editor-core';
 import { errorMessage } from './error-message';
 import type { LayerDropPlacement } from './layer-drop';
@@ -90,9 +91,14 @@ export function previewDocumentOf(state: EditorState): DesignDocument | null {
   return state.snapshot?.previewDocument ?? null;
 }
 
+/** Selected element ids in selection order. */
+export function selectionIdsOf(state: EditorState): readonly string[] {
+  return state.snapshot?.selectedElementIds ?? [];
+}
+
 /** The first selected element id, used by the single-selection editor UI. */
 export function selectionIdOf(state: EditorState): string | null {
-  return state.snapshot?.selectedElementIds[0] ?? null;
+  return selectionIdsOf(state)[0] ?? null;
 }
 
 /** The inspector expansion stored by the tab's session snapshot. */
@@ -426,6 +432,21 @@ export function previewPropertyInState(
   );
 }
 
+/**
+ * Updates the uncommitted canvas preview for several elements at once. The
+ * previews share one transaction and one commit.
+ */
+export function previewPropertiesInState(
+  state: EditorState,
+  previews: readonly ElementPreview[],
+): EditorState {
+  return applyDocumentCommand(
+    state,
+    { type: 'preview-elements', patches: previews },
+    PROPERTY_FAILURE_TITLE,
+  );
+}
+
 /** Commits the accumulated property preview as exactly one undo step. */
 export function commitPreviewInState(state: EditorState): EditorState {
   return applyDocumentCommand(
@@ -475,14 +496,21 @@ function applyViewCommand(
   return result.changed ? { ...state, snapshot: result.snapshot } : state;
 }
 
+export function selectElements(
+  state: EditorState,
+  elementIds: readonly string[],
+): EditorState {
+  return applyViewCommand(state, {
+    type: 'select',
+    elementIds,
+  });
+}
+
 export function selectElement(
   state: EditorState,
   selectionId: string | null,
 ): EditorState {
-  return applyViewCommand(state, {
-    type: 'select',
-    elementIds: selectionId === null ? [] : [selectionId],
-  });
+  return selectElements(state, selectionId === null ? [] : [selectionId]);
 }
 
 /** Toggles the inspector expansion stored by the tab's session snapshot. */

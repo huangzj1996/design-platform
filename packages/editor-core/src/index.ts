@@ -13,6 +13,7 @@ export {
   createElementId,
   deleteElement,
   findElement,
+  mergeElementPatches,
   updateElement,
   type ElementPatch,
 } from './document/edit';
@@ -44,6 +45,8 @@ export {
 export {
   PROPERTY_CONFIG,
   PROPERTY_GROUPS,
+  commonPropertiesForElements,
+  createPropertyPatch,
   getPropertyValue,
   propertiesForElement,
   propertyDefinitionById,
@@ -66,6 +69,7 @@ export {
   type EditorCommand,
   type EditorCommandResult,
   type EditorSelectors,
+  type ElementPreview,
   type EditorSession,
   type EditorSnapshot,
 } from './session/editor-session';

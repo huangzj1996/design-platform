@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   PROPERTY_CONFIG,
   PROPERTY_GROUPS,
+  commonPropertiesForElements,
+  createPropertyPatch,
   getPropertyValue,
   propertiesForElement,
   propertyDefinitionById,
@@ -89,6 +91,29 @@ describe('property configuration', () => {
         ['x', 'y', 'rotation', 'opacity', 'cornerRadius'],
       );
     }
+  });
+
+  it('keeps only the properties common to every selected type', () => {
+    expect(
+      commonPropertiesForElements([
+        'frame',
+        'rectangle',
+        'ellipse',
+        'text',
+        'icon',
+      ]).map((property) => property.id),
+    ).toEqual(['x', 'y', 'rotation', 'opacity', 'cornerRadius']);
+    expect(commonPropertiesForElements([])).toEqual([]);
+  });
+
+  it('builds nested patches for element-relative paths', () => {
+    expect(createPropertyPatch('rotation', 45)).toEqual({ rotation: 45 });
+    expect(createPropertyPatch('textStyle.fontSize', 20)).toEqual({
+      textStyle: { fontSize: 20 },
+    });
+    expect(createPropertyPatch('textStyle.fontSize', undefined)).toEqual({
+      textStyle: { fontSize: undefined },
+    });
   });
 
   it('reads a property path relative to the element', () => {

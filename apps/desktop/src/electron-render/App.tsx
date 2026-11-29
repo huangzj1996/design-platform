@@ -14,6 +14,7 @@ import {
   updateElement,
   type ElementAlignment,
   type ElementPatch,
+  type ElementPreview,
 } from '@design-ai/editor-core';
 import { CircleUser, Play } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -47,11 +48,13 @@ import {
   markSaving,
   placeElementInState,
   previewDocumentOf,
-  previewPropertyInState,
+  previewPropertiesInState,
   redoInState,
   renameElementInState,
+  selectElements,
   selectElement,
   selectionIdOf,
+  selectionIdsOf,
   toggleInspectorExpanded,
   undoInState,
   type EditorState,
@@ -636,22 +639,30 @@ export function App({
 
   /**
    * Selection changes complete a pending property edit first, so a legal
-   * draft becomes one history step instead of being discarded.
+   * draft becomes one history step instead of being discarded. An additive
+   * click toggles one element in the existing multi-selection.
    */
-  const handleSelect = (id: string | null) => {
-    updateActiveEditor((current) =>
-      selectElement(commitPreviewInState(current), id),
-    );
+  const handleSelect = (id: string | null, additive = false) => {
+    updateActiveEditor((current) => {
+      const committed = commitPreviewInState(current);
+      if (id === null) {
+        return selectElements(committed, []);
+      }
+      if (!additive) {
+        return selectElement(committed, id);
+      }
+      const selected = selectionIdsOf(committed);
+      const next = selected.includes(id)
+        ? selected.filter((selectedId) => selectedId !== id)
+        : [...selected, id];
+      return selectElements(committed, next);
+    });
   };
 
-  const handlePreviewProperty = (patch: ElementPatch) => {
-    updateActiveEditor((current) => {
-      const elementId = selectionIdOf(current);
-      if (elementId === null) {
-        return current;
-      }
-      return previewPropertyInState(current, elementId, patch);
-    });
+  const handlePreviewProperty = (previews: readonly ElementPreview[]) => {
+    updateActiveEditor((current) =>
+      previewPropertiesInState(current, previews),
+    );
   };
 
   const handleCommitProperty = () => {
@@ -904,7 +915,7 @@ export function App({
           <Editor
             document={document}
             previewDocument={previewDocumentOf(editorState)}
-            selectionId={selectionIdOf(editorState)}
+            selectionIds={selectionIdsOf(editorState)}
             inspectorExpanded={inspectorExpandedOf(editorState)}
             tabBar={tabBar}
             documentName={documentName(

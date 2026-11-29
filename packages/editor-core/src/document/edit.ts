@@ -186,6 +186,35 @@ export function updateElement(
   };
 }
 
+function isPlainObject(
+  value: unknown,
+): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Merges one patch value into its current value. Plain objects merge
+ * recursively so a nested field edit preserves sibling subfields; arrays and
+ * other values replace wholesale, and `undefined` removes a declaration.
+ */
+function mergePatchValue(current: unknown, patch: unknown): unknown {
+  if (patch === undefined) {
+    return undefined;
+  }
+  if (!isPlainObject(current) || !isPlainObject(patch)) {
+    return patch;
+  }
+  const next: Record<string, unknown> = { ...current };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) {
+      delete next[key];
+    } else {
+      next[key] = mergePatchValue(next[key], value);
+    }
+  }
+  return next;
+}
+
 function applyElementPatch(
   element: DesignElement,
   patch: ElementPatch,
@@ -195,10 +224,29 @@ function applyElementPatch(
     if (value === undefined) {
       delete next[key];
     } else {
-      next[key] = value;
+      next[key] = mergePatchValue(next[key], value);
     }
   }
   return next as DesignElement;
+}
+
+/**
+ * Merges two element patches, keeping nested objects deep. `undefined` is a
+ * deletion marker, so a later clear overrides an earlier previewed value.
+ */
+export function mergeElementPatches(
+  base: ElementPatch,
+  patch: ElementPatch,
+): ElementPatch {
+  const next: ElementPatch = { ...base };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) {
+      next[key] = undefined;
+    } else {
+      next[key] = mergePatchValue(next[key], value);
+    }
+  }
+  return next;
 }
 
 /**

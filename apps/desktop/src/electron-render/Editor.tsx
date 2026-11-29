@@ -3,6 +3,7 @@ import {
   findElement,
   type ElementAlignment,
   type ElementPatch,
+  type ElementPreview,
 } from '@design-ai/editor-core';
 import { CircleUser, Menu, PanelLeft, Play } from 'lucide-react';
 import {
@@ -86,7 +87,8 @@ export interface EditorProps {
   document: DesignDocument | null;
   /** Uncommitted property preview rendered instead of the committed document. */
   previewDocument: DesignDocument | null;
-  selectionId: string | null;
+  /** Selected element ids in selection order. */
+  selectionIds: readonly string[];
   /** The active tab's inspector expansion, owned by its session snapshot. */
   inspectorExpanded: boolean;
   /** The shared top tab bar, rendered in the editor window chrome. */
@@ -96,14 +98,14 @@ export interface EditorProps {
   busy: boolean;
   onOpen: () => void;
   onCreate: () => void;
-  onSelect: (id: string | null) => void;
+  onSelect: (id: string | null, additive?: boolean) => void;
   onToggleInspector: () => void;
   /** Commits a drag landing into its target container. */
   onDropElement: (drop: CanvasDrop) => boolean;
   onAddRoot: (type: ElementType) => void;
   onUpdate: (patch: ElementPatch) => void;
-  /** Publishes an uncommitted property preview to the canvas. */
-  onPreviewProperty: (patch: ElementPatch) => void;
+  /** Publishes uncommitted property previews to the canvas. */
+  onPreviewProperty: (previews: readonly ElementPreview[]) => void;
   /** Commits the accumulated property preview as one history step. */
   onCommitProperty: () => void;
   /** Discards the property preview. */
@@ -132,7 +134,7 @@ export interface EditorProps {
 export function Editor({
   document,
   previewDocument,
-  selectionId,
+  selectionIds,
   inspectorExpanded,
   tabBar,
   documentName,
@@ -214,10 +216,20 @@ export function Editor({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  const selectedElements =
+    document === null
+      ? []
+      : selectionIds.flatMap((id) => {
+          const element = findElement(document, id);
+          return element === undefined ? [] : [element];
+        });
   const selected =
-    document !== null && selectionId !== null
-      ? findElement(document, selectionId)
-      : undefined;
+    selectedElements.length === 1 ? selectedElements[0] : undefined;
+  const selectionId = selectionIds[0] ?? null;
+  const selectionLabel =
+    selected === undefined
+      ? `${selectedElements.length} 个元素`
+      : elementLabel(selected);
   const zoomPercent = Math.round(viewport.scale * 100);
   const maxSidebarCardWidth = () =>
     Math.max(
@@ -461,7 +473,7 @@ export function Editor({
                   <div className="min-h-0 flex-1 overflow-auto">
                     <LayerTree
                       document={document}
-                      selectionId={selectionId}
+                      selectionIds={selectionIds}
                       onSelect={onSelect}
                       onRename={onRename}
                       onPlaceElement={onPlaceElement}
@@ -521,7 +533,7 @@ export function Editor({
             <div
               data-testid="zoom-control"
               className={`pointer-events-auto absolute bottom-3.5 flex h-10 w-[143px] items-center justify-between rounded-[14px] border border-[#ECECEE] bg-white px-[18px] shadow-[0_4px_18px_#00000010] ${
-                selected === undefined || !inspectorExpanded
+                selectedElements.length === 0 || !inspectorExpanded
                   ? 'right-8'
                   : 'right-[calc(2rem+var(--inspector-width))]'
               }`}
@@ -556,18 +568,18 @@ export function Editor({
               </button>
             </div>
 
-            {selected === undefined ? null : (
+            {selectedElements.length === 0 ? null : (
               <div
                 data-testid="selection-pill"
                 className={`pointer-events-none absolute bottom-5 -translate-x-1/2 rounded-[14px] border border-[#E7E7E9] bg-[#F6F6F6] px-4 py-1 text-[14px] font-medium text-[#6A6B72] ${inspectorExpanded ? 'left-[calc((100%-var(--inspector-width))/2)]' : 'left-1/2'}`}
               >
-                {elementLabel(selected)}
+                {selectionLabel}
               </div>
             )}
-            {document !== null && selected !== undefined ? (
+            {document !== null && selectedElements.length > 0 ? (
               <PropertiesPanel
                 document={document}
-                element={selected}
+                elements={selectedElements}
                 expanded={inspectorExpanded}
                 onToggle={onToggleInspector}
                 onUpdate={onUpdate}

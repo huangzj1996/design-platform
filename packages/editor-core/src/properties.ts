@@ -1,4 +1,5 @@
 import type { ElementType } from '@design-ai/design-schema';
+import type { ElementPatch } from './document/edit';
 
 /** Group order and display names used by the property inspector. */
 export type PropertyGroupId =
@@ -133,6 +134,45 @@ export function propertyDefinitionById(
 /** Properties that apply to one element type, in configuration order. */
 export function propertiesForElement(type: ElementType): PropertyDefinition[] {
   return PROPERTY_CONFIG.filter((property) => property.nodeType.includes(type));
+}
+
+/**
+ * Properties that apply to every supplied element type, in configuration
+ * order. A multi-selection shows only this common subset.
+ */
+export function commonPropertiesForElements(
+  types: readonly ElementType[],
+): PropertyDefinition[] {
+  if (types.length === 0) {
+    return [];
+  }
+  return PROPERTY_CONFIG.filter((property) =>
+    types.every((type) => property.nodeType.includes(type)),
+  );
+}
+
+/**
+ * Builds a patch for one element-relative property path. Dotted paths nest
+ * into objects, so applying the patch touches only the named leaf and keeps
+ * the sibling subfields of a composite value.
+ */
+export function createPropertyPatch(
+  path: string,
+  value: unknown,
+): ElementPatch {
+  const segments = path.split('.');
+  const patch: Record<string, unknown> = {};
+  let cursor = patch;
+  for (const segment of segments.slice(0, -1)) {
+    const nested: Record<string, unknown> = {};
+    cursor[segment] = nested;
+    cursor = nested;
+  }
+  const leaf = segments.at(-1);
+  if (leaf !== undefined) {
+    cursor[leaf] = value;
+  }
+  return patch;
 }
 
 /**
