@@ -17,7 +17,8 @@ export {
   type ElementPatch,
 } from './document/edit';
 export {
-  autoLayoutInsertionIndex,
+  applyCanvasPlacement,
+  autoLayoutInsertion,
   containsElement,
   declarationPosition,
   dragMoveTarget,
@@ -30,6 +31,7 @@ export {
   resolveDropTarget,
   type AutoLayoutChildBox,
   type AutoLayoutDirection,
+  type AutoLayoutInsertion,
   type CanvasPlacement,
   type DropTarget,
   type ElementPlacement,

@@ -7,10 +7,9 @@ import {
 import {
   addElement,
   alignElement,
+  applyCanvasPlacement,
   createDefaultElement,
   createElementId,
-  moveElementTo,
-  placeElement,
   resolveCanvasPlacement,
   updateElement,
   type ElementAlignment,
@@ -32,6 +31,7 @@ import type {
 import type { CanvasDrop, CanvasEngineFactory } from './canvas-engine';
 import { Editor } from './Editor';
 import {
+  applyCanvasPlacementInState,
   applySaveFailure,
   canRedoOf,
   canUndoOf,
@@ -42,7 +42,6 @@ import {
   initialEditorState,
   inspectorExpandedOf,
   markSaving,
-  moveElementToInState,
   placeElementInState,
   redoInState,
   renameElementInState,
@@ -653,20 +652,9 @@ export function App({
     }
     // A landing that changes nothing is not a commit, so the canvas restores
     // its preview instead of leaving the element at an unrecorded position.
-    const changes =
-      placement.kind === 'free'
-        ? moveElementTo(
-            document,
-            drop.elementId,
-            placement.parentId,
-            placement.position,
-          ) !== document
-        : placeElement(document, drop.elementId, {
-            parentId: placement.parentId,
-            beforeId: placement.beforeId,
-            preserveCanvasPosition: false,
-          }) !== document;
-    if (!changes) {
+    if (
+      applyCanvasPlacement(document, drop.elementId, placement) === document
+    ) {
       return false;
     }
     // The canvas needs the answer synchronously, but the commit must resolve
@@ -686,20 +674,11 @@ export function App({
       if (latestPlacement === null) {
         return latest;
       }
-      if (latestPlacement.kind === 'free') {
-        return moveElementToInState(
-          latest,
-          drop.elementId,
-          latestPlacement.parentId,
-          latestPlacement.position,
-        );
-      }
-      return placeElementInState(latest, {
-        elementId: drop.elementId,
-        parentId: latestPlacement.parentId,
-        beforeId: latestPlacement.beforeId,
-        preserveCanvasPosition: false,
-      });
+      return applyCanvasPlacementInState(
+        latest,
+        drop.elementId,
+        latestPlacement,
+      );
     });
     return true;
   };

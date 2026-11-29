@@ -363,13 +363,12 @@ function sceneNode(
   options: LeaferSceneOptions,
 ): LeaferSceneNode {
   const element = node.element;
-  const movable = true;
   const {
     node: leaferNode,
     text,
     icon,
   } = createElementNode(element, node.box, variables, options);
-  leaferNode.draggable = movable;
+  leaferNode.draggable = true;
   const children = node.children.map((child) =>
     sceneNode(child, variables, options),
   );
@@ -383,7 +382,7 @@ function sceneNode(
     type: element.type,
     element,
     box: { ...node.box },
-    movable,
+    movable: true,
     clips: element.type === 'frame' && resolvedBoolean(element.clip, variables),
     node: leaferNode,
     ...(text === undefined ? {} : { text }),

@@ -7,8 +7,9 @@ import {
   type LayoutBox,
 } from '@design-ai/design-schema';
 import {
-  autoLayoutInsertionIndex,
+  autoLayoutInsertion,
   isContainerElement,
+  type AutoLayoutDirection,
 } from '@design-ai/editor-core';
 import {
   createLeaferScene,
@@ -137,7 +138,7 @@ const INSERTION_LINE_THICKNESS = 2;
 
 /** An auto-layout boundary the pointer would insert at. */
 export interface CanvasDropInsertion {
-  layout: 'horizontal' | 'vertical';
+  layout: AutoLayoutDirection;
   /** Insert before this sibling; absent appends after the last child. */
   beforeId?: string;
   /** Absolute scene-space line drawn during the drag preview. */
@@ -171,17 +172,20 @@ function containsPoint(
  * converted to scene space and the dragged child is mapped out, so the line
  * and sibling id describe the order committed after the drag.
  */
-function autoLayoutInsertion(
+function autoLayoutDropInsertion(
   node: CanvasSceneNode,
   box: LayoutBox,
   point: { x: number; y: number },
   excluded: ReadonlySet<string>,
 ): CanvasDropInsertion | undefined {
   const element = node.element;
-  if (element.type !== 'frame' || (element.layout ?? 'horizontal') === 'none') {
+  if (!isContainerElement(element)) {
     return undefined;
   }
-  const layout = (element.layout ?? 'horizontal') as 'horizontal' | 'vertical';
+  const layout = element.layout ?? 'horizontal';
+  if (layout === 'none') {
+    return undefined;
+  }
   const children = node.children.map((child) => ({
     id: child.id,
     box: {
@@ -191,11 +195,12 @@ function autoLayoutInsertion(
       height: child.box.height,
     },
   }));
-  const slot = autoLayoutInsertionIndex(children, layout, point);
-  const dragged = children.findIndex((child) => excluded.has(child.id));
-  const remaining = children.filter((child) => !excluded.has(child.id));
-  const insertIndex = dragged !== -1 && slot > dragged ? slot - 1 : slot;
-  const beforeId = remaining[insertIndex]?.id;
+  const { slot, beforeId } = autoLayoutInsertion(
+    children,
+    layout,
+    point,
+    excluded,
+  );
   // The line follows the pointer's own slot, including the static position of
   // the dragged child, so it still reacts while the element previews away.
   const previous = children[slot - 1];
@@ -203,20 +208,15 @@ function autoLayoutInsertion(
   if (previous === undefined && next === undefined) {
     return undefined;
   }
-
+  const axis = layout === 'vertical' ? 'y' : 'x';
+  const size = layout === 'vertical' ? 'height' : 'width';
   let coordinate: number;
   if (previous !== undefined && next !== undefined) {
-    coordinate =
-      layout === 'horizontal'
-        ? (previous.box.x + previous.box.width + next.box.x) / 2
-        : (previous.box.y + previous.box.height + next.box.y) / 2;
+    coordinate = (previous.box[axis] + previous.box[size] + next.box[axis]) / 2;
   } else if (next !== undefined) {
-    coordinate = layout === 'horizontal' ? next.box.x : next.box.y;
+    coordinate = next.box[axis];
   } else if (previous !== undefined) {
-    coordinate =
-      layout === 'horizontal'
-        ? previous.box.x + previous.box.width
-        : previous.box.y + previous.box.height;
+    coordinate = previous.box[axis] + previous.box[size];
   } else {
     return undefined;
   }
@@ -277,7 +277,7 @@ export function findCanvasDropTarget(
       }
       if (inside) {
         if (isContainerElement(node.element)) {
-          const insertion = autoLayoutInsertion(node, box, point, excluded);
+          const insertion = autoLayoutDropInsertion(node, box, point, excluded);
           return insertion === undefined
             ? { parentId: node.id, box }
             : { parentId: node.id, box, insertion };

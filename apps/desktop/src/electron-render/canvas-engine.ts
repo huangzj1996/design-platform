@@ -17,7 +17,7 @@ export interface CanvasEngineOptions {
   onSelect: (id: string | null) => void;
   /**
    * Called when a drag ends over the editor with its landing container and
-   * position. The editor resolves the declaration and commits atomically.
+   * position. The editor resolves the placement and commits atomically.
    * Returning false restores the pre-drag position.
    */
   onDropElement?: (drop: CanvasDrop) => boolean;
