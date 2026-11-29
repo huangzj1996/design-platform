@@ -3,6 +3,7 @@
 import { validateDesignDocument } from '@design-ai/design-schema';
 import {
   applyCanvasPlacement,
+  findElement,
   resolveCanvasPlacement,
 } from '@design-ai/editor-core';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -32,7 +33,7 @@ import {
 function installLeaferPlatform(): void {
   const noop = () => {};
   const gradient = { addColorStop: noop };
-  const contextSettings: Record<string, unknown> = {
+  const contextSettings: Record<PropertyKey, unknown> = {
     measureText: () => ({ width: 10 }),
     createLinearGradient: () => gradient,
     createRadialGradient: () => gradient,
@@ -49,9 +50,9 @@ function installLeaferPlatform(): void {
     isPointInStroke: () => false,
   };
   const context = new Proxy(contextSettings, {
-    get: (target, key) => (key in target ? target[key as string] : noop),
+    get: (target, key) => (key in target ? target[key] : noop),
     set: (target, key, value) => {
-      target[key as string] = value;
+      target[key] = value;
       return true;
     },
   });
@@ -157,8 +158,6 @@ interface RealLeaf {
   children?: RealLeaf[];
   x: number;
   y: number;
-  tag?: string;
-  draggable?: unknown;
 }
 
 interface RealLeafer extends RealLeaf {
@@ -171,14 +170,13 @@ interface RealLeafer extends RealLeaf {
 
 interface Harness {
   engine: CanvasEngine;
-  host: HTMLDivElement;
   canvas: HTMLCanvasElement;
   leafer: RealLeafer;
   drops: CanvasDrop[];
   state(): EditorState;
 }
 
-const engines: Harness['engine'][] = [];
+const engines: CanvasEngine[] = [];
 
 afterEach(() => {
   for (const engine of engines.splice(0)) {
@@ -187,6 +185,7 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
+/** Yields repeatedly so Leafer's deferred start, layout and input settle. */
 async function flush(): Promise<void> {
   for (let index = 0; index < 6; index += 1) {
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -261,6 +260,8 @@ async function createHarness(): Promise<Harness> {
   engines.push(engine);
   engine.setScene(buildCanvasScene(designDocument), null);
 
+  // The engine keeps its instance private, so take the live one Leafer
+  // registers in its static list when the constructor runs.
   const leafer = Leafer.list.list.at(-1);
   const canvas = host.querySelector('canvas');
   if (leafer === undefined || canvas === null) {
@@ -270,7 +271,6 @@ async function createHarness(): Promise<Harness> {
   await flush();
   return {
     engine,
-    host,
     canvas,
     leafer,
     drops,
@@ -350,54 +350,28 @@ function findLeaf(
   return null;
 }
 
-function insertionLine(leafer: RealLeafer): RealLeaf | undefined {
-  return (leafer.children ?? []).find(
+function insertionLine(leafer: RealLeafer): RealLeaf | null {
+  const line = (leafer.children ?? []).find(
     (child) => child.data?.dropInsertion === true,
   );
+  return line ?? null;
 }
 
 function rootIds(state: EditorState): string[] {
   return (documentOf(state)?.children ?? []).map((element) => element.id);
 }
 
-function childrenOf(state: EditorState, parentId: string): string[] {
-  const visit = (
-    elements: NonNullable<ReturnType<typeof documentOf>>['children'],
-  ): string[] | null => {
-    for (const element of elements) {
-      if (element.id === parentId && element.type === 'frame') {
-        return (element.children ?? []).map((child) => child.id);
-      }
-      if (element.type === 'frame') {
-        const nested = visit(element.children ?? []);
-        if (nested !== null) {
-          return nested;
-        }
-      }
-    }
-    return null;
-  };
-  return visit(documentOf(state)?.children ?? []) ?? [];
+function elementOf(state: EditorState, id: string) {
+  const document = documentOf(state);
+  return document === null ? undefined : findElement(document, id);
 }
 
-function elementOf(state: EditorState, id: string) {
-  const find = (
-    elements: NonNullable<ReturnType<typeof documentOf>>['children'],
-  ): (typeof elements)[number] | undefined => {
-    for (const element of elements) {
-      if (element.id === id) {
-        return element;
-      }
-      if (element.type === 'frame') {
-        const nested = find(element.children ?? []);
-        if (nested !== undefined) {
-          return nested;
-        }
-      }
-    }
-    return undefined;
-  };
-  return find(documentOf(state)?.children ?? []);
+function childrenOf(state: EditorState, parentId: string): string[] {
+  const parent = elementOf(state, parentId);
+  if (parent === undefined || parent.type !== 'frame') {
+    return [];
+  }
+  return (parent.children ?? []).map((child) => child.id);
 }
 
 /** Absolute layout box the committed document produces for one element. */
@@ -406,8 +380,7 @@ function layoutOf(state: EditorState, elementId: string) {
   if (document === null) {
     return null;
   }
-  const located = findSceneNodeBox(buildCanvasScene(document), elementId);
-  return located === null ? null : located.box;
+  return findSceneNodeBox(buildCanvasScene(document), elementId)?.box ?? null;
 }
 
 describe('real LeaferJS canvas drag', () => {
