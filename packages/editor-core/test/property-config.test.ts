@@ -23,14 +23,6 @@ const CONFIG_FIELDS = [
 
 const ALL_NODE_TYPES = ['frame', 'rectangle', 'ellipse', 'text', 'icon'];
 
-const POSITION_AND_APPEARANCE_IDS = [
-  'x',
-  'y',
-  'rotation',
-  'opacity',
-  'cornerRadius',
-];
-
 const LAYOUT_IDS = [
   'width',
   'height',
@@ -162,7 +154,6 @@ describe('property configuration', () => {
   });
 
   it('filters the applicable properties by element type', () => {
-    const frameIds = [...POSITION_AND_APPEARANCE_IDS];
     expect(
       propertiesForElement('frame').map((property) => property.id),
     ).toEqual(['x', 'y', 'rotation', ...LAYOUT_IDS, 'opacity', 'cornerRadius']);
@@ -178,7 +169,6 @@ describe('property configuration', () => {
         ],
       );
     }
-    expect(frameIds).toEqual(POSITION_AND_APPEARANCE_IDS);
   });
 
   it('resolves text dimensions to their text style paths', () => {

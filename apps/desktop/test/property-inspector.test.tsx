@@ -334,17 +334,25 @@ function propertySelect(label: string): HTMLSelectElement {
   return select;
 }
 
-async function selectOption(label: string, value: string): Promise<void> {
-  const select = propertySelect(label);
+/** Sets a controlled input or select value through React's native setter. */
+async function setNativeValue(
+  element: HTMLInputElement | HTMLSelectElement,
+  value: string,
+  eventType: 'input' | 'change',
+): Promise<void> {
   await act(async () => {
     const setter = Object.getOwnPropertyDescriptor(
-      Object.getPrototypeOf(select) as object,
+      Object.getPrototypeOf(element) as object,
       'value',
     )?.set;
-    setter?.call(select, value);
-    select.dispatchEvent(new Event('change', { bubbles: true }));
+    setter?.call(element, value);
+    element.dispatchEvent(new Event(eventType, { bubbles: true }));
   });
   await settle(3);
+}
+
+async function selectOption(label: string, value: string): Promise<void> {
+  await setNativeValue(propertySelect(label), value, 'change');
 }
 
 function propertyControl(testId: string): HTMLElement | null {
@@ -352,16 +360,7 @@ function propertyControl(testId: string): HTMLElement | null {
 }
 
 async function setInput(label: string, value: string): Promise<void> {
-  const input = propertyInput(label);
-  await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(
-      Object.getPrototypeOf(input) as object,
-      'value',
-    )?.set;
-    setter?.call(input, value);
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-  await settle(3);
+  await setNativeValue(propertyInput(label), value, 'input');
 }
 
 async function pressKey(

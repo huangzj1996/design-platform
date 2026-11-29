@@ -5,7 +5,6 @@ import {
   type DesignVariables,
 } from '@design-ai/design-schema';
 import {
-  findElementParent,
   getPropertyValue,
   PROPERTY_GROUPS,
   propertiesForElement,
@@ -30,14 +29,14 @@ import {
 import {
   CONTROL_CLASS,
   INPUT_CLASS,
+  SECTION_ACTION_CLASS,
   SECTION_CLASS,
   TITLE_CLASS,
 } from './inspector-styles';
 
 type FrameElement = Extract<DesignElement, { type: 'frame' }>;
 type DimensionAxis = 'width' | 'height';
-type StoredDimensionMode = 'fit_content' | 'fill_container';
-type DimensionModeName = 'fixed' | StoredDimensionMode;
+type DimensionModeName = 'fixed' | 'fit_content' | 'fill_container';
 
 const DEFAULT_BADGE_CLASS =
   'shrink-0 rounded bg-[#EDEDED] px-1 text-[10px] text-[#777777]';
@@ -45,8 +44,6 @@ const UNIT_CLASS = 'shrink-0 font-mono text-[11px] text-[#777777]';
 const DISABLED_REASON_CLASS = 'text-[10px] text-[#8A8C93]';
 const CHECKBOX_CLASS =
   'flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-[#E4E4E4] bg-[#F7F7F7] px-2 text-[11px] text-[#555555]';
-const SECTION_ACTION_CLASS =
-  'flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-[#777777] enabled:hover:bg-[#ECECEE] disabled:cursor-not-allowed';
 
 /** Display prefixes registered for special property ids. */
 const PROPERTY_PREFIXES: Readonly<Record<string, string>> = {
@@ -64,11 +61,14 @@ const UNIT_SUFFIXES: Readonly<Record<PropertyUnit, string>> = {
   '%': '%',
 };
 
-const DIMENSION_MODE_LABELS: Readonly<Record<DimensionModeName, string>> = {
-  fixed: '固定值',
-  fit_content: '适应内容',
-  fill_container: '填满父级',
-};
+const DIMENSION_MODES: ReadonlyArray<{
+  readonly value: DimensionModeName;
+  readonly label: string;
+}> = [
+  { value: 'fixed', label: '固定值' },
+  { value: 'fit_content', label: '适应内容' },
+  { value: 'fill_container', label: '填满父级' },
+];
 
 const ENUM_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> =
   {
@@ -122,7 +122,6 @@ interface PropertyRule {
 }
 
 interface PropertyRuleContext {
-  readonly document: DesignDocument;
   readonly element: DesignElement;
   readonly variables: Readonly<DesignVariables>;
   /** Direct frame parent, or `null` for a root element. */
@@ -211,15 +210,25 @@ function resolvedNumber(
   return typeof resolved === 'number' ? resolved : undefined;
 }
 
-/** Reads the stored width or height, including the text style fields. */
-function storedDimension(element: DesignElement, axis: DimensionAxis): unknown {
-  return element.type === 'text' ? element.textStyle[axis] : element[axis];
-}
-
 function textGrowth(element: DesignElement) {
   return element.type === 'text'
     ? (element.textStyle.textGrowth ?? 'auto')
     : undefined;
+}
+
+/** Why a text growth mode owns this axis, or `undefined` when it does not. */
+function textDimensionDisabledReason(
+  element: DesignElement,
+  axis: DimensionAxis,
+): string | undefined {
+  const growth = textGrowth(element);
+  if (growth === 'auto') {
+    return '文字自适应模式下宽高由内容决定';
+  }
+  if (growth === 'fixed-width' && axis === 'height') {
+    return '高度由文字内容决定';
+  }
+  return undefined;
 }
 
 /** Whether text content, rather than the declared value, owns this axis. */
@@ -227,11 +236,7 @@ function dimensionContentDriven(
   element: DesignElement,
   axis: DimensionAxis,
 ): boolean {
-  const growth = textGrowth(element);
-  if (growth === undefined) {
-    return false;
-  }
-  return growth === 'auto' || (growth === 'fixed-width' && axis === 'height');
+  return textDimensionDisabledReason(element, axis) !== undefined;
 }
 
 /**
@@ -242,25 +247,25 @@ function dimensionContentDriven(
 function dimensionMode(
   context: PropertyRuleContext,
   axis: DimensionAxis,
+  stored: unknown,
+  declared: number | undefined,
 ): DimensionModeName {
-  const element = context.element;
-  const stored = storedDimension(element, axis);
   if (stored === 'fit_content' || stored === 'fill_container') {
     return stored;
   }
-  if (resolvedNumber(stored, context.variables) !== undefined) {
+  if (declared !== undefined) {
     return 'fixed';
   }
+  const element = context.element;
   if (element.type === 'text') {
     return 'fit_content';
   }
   const parent = context.parent;
   if (parent !== null) {
     const direction = autoLayoutDirection(parent);
-    const crossAxis = direction === 'horizontal' ? 'height' : 'width';
     if (
       direction !== null &&
-      axis === crossAxis &&
+      axis === (direction === 'horizontal' ? 'height' : 'width') &&
       (parent.alignItems ?? 'start') === 'stretch'
     ) {
       return 'fill_container';
@@ -272,58 +277,22 @@ function dimensionMode(
   return 'fixed';
 }
 
-/** Whether the mode hands this axis to the parent layout. */
-function dimensionComputedByParent(
-  context: PropertyRuleContext,
-  mode: DimensionModeName,
-): boolean {
-  return mode === 'fill_container' && context.parent !== null;
-}
-
 function dimensionDisabledReason(
   context: PropertyRuleContext,
   axis: DimensionAxis,
+  mode: DimensionModeName,
 ): string | undefined {
-  const element = context.element;
-  const growth = textGrowth(element);
-  if (growth === 'auto') {
-    return '文字自适应模式下宽高由内容决定';
+  const growthReason = textDimensionDisabledReason(context.element, axis);
+  if (growthReason !== undefined) {
+    return growthReason;
   }
-  if (growth === 'fixed-width' && axis === 'height') {
-    return '高度由文字内容决定';
+  const parent = context.parent;
+  if (mode !== 'fill_container' || parent === null) {
+    return undefined;
   }
-  if (dimensionComputedByParent(context, dimensionMode(context, axis))) {
-    return context.parent !== null &&
-      autoLayoutDirection(context.parent) !== null
-      ? '由父级自动布局计算'
-      : '由父级内容区计算';
-  }
-  return undefined;
-}
-
-/** Display value for a size control; unresolved modes show the laid-out size. */
-function dimensionValue(
-  context: PropertyRuleContext,
-  axis: DimensionAxis,
-): number {
-  const stored = storedDimension(context.element, axis);
-  const declared = resolvedNumber(stored, context.variables);
-  if (declared !== undefined) {
-    return declared;
-  }
-  const laidOut =
-    axis === 'width' ? context.resolvedWidth : context.resolvedHeight;
-  return laidOut ?? 0;
-}
-
-/** Numeric value written when a size mode returns to a fixed value. */
-function fixedDimensionValue(
-  context: PropertyRuleContext,
-  axis: DimensionAxis,
-): number {
-  const stored = storedDimension(context.element, axis);
-  const declared = resolvedNumber(stored, context.variables);
-  return declared ?? dimensionValue(context, axis);
+  return autoLayoutDirection(parent) !== null
+    ? '由父级自动布局计算'
+    : '由父级内容区计算';
 }
 
 interface ResolvedDisplay {
@@ -336,6 +305,7 @@ function resolveDisplay(
   property: PropertyDefinition,
   rule: PropertyRule,
   context: PropertyRuleContext,
+  path: string,
 ): ResolvedDisplay {
   const disabledReason = rule.disabledReason?.(context);
   if (context.computed) {
@@ -347,7 +317,6 @@ function resolveDisplay(
     }
   }
 
-  const path = resolvePropertyPath(property, context.element.type);
   const raw = getPropertyValue(context.element, path);
   const stored = resolvedNumber(raw, context.variables);
   const scale = rule.scale ?? 1;
@@ -555,6 +524,24 @@ function unitSuffix(property: PropertyDefinition): string | undefined {
   return property.unit === undefined ? undefined : UNIT_SUFFIXES[property.unit];
 }
 
+/** Explains why a field cannot be edited; renders nothing when it can. */
+function DisabledReason({
+  testId,
+  reason,
+}: {
+  testId: string;
+  reason: string | undefined;
+}) {
+  if (reason === undefined) {
+    return null;
+  }
+  return (
+    <span data-testid={testId} className={DISABLED_REASON_CLASS}>
+      {reason}
+    </span>
+  );
+}
+
 /** Config-driven numeric editor for plain number properties. */
 function NumberPropertyControl({
   property,
@@ -564,8 +551,8 @@ function NumberPropertyControl({
   onCancel,
 }: PropertyControlProps) {
   const rule = ruleFor(property);
-  const display = resolveDisplay(property, rule, context);
   const path = resolvePropertyPath(property, context.element.type);
+  const display = resolveDisplay(property, rule, context, path);
   const scale = rule.scale ?? 1;
 
   return (
@@ -593,14 +580,10 @@ function NumberPropertyControl({
         onCommit={onCommit}
         onCancel={onCancel}
       />
-      {display.disabledReason === undefined ? null : (
-        <span
-          data-testid={`property-${property.id}-disabled-reason`}
-          className={DISABLED_REASON_CLASS}
-        >
-          {display.disabledReason}
-        </span>
-      )}
+      <DisabledReason
+        testId={`property-${property.id}-disabled-reason`}
+        reason={display.disabledReason}
+      />
     </div>
   );
 }
@@ -620,15 +603,19 @@ function DimensionPropertyControl({
 }: PropertyControlProps) {
   const axis: DimensionAxis = property.id === 'height' ? 'height' : 'width';
   const path = resolvePropertyPath(property, context.element.type);
-  const mode = dimensionMode(context, axis);
+  const stored = getPropertyValue(context.element, path);
+  const declared = resolvedNumber(stored, context.variables);
+  const mode = dimensionMode(context, axis, stored, declared);
   const contentDriven = dimensionContentDriven(context.element, axis);
-  const disabledReason = dimensionDisabledReason(context, axis);
-  const stored = storedDimension(context.element, axis);
+  const disabledReason = dimensionDisabledReason(context, axis, mode);
+  // A mode without a fixed value shows the size the layout resolved.
+  const value =
+    declared ??
+    (axis === 'width' ? context.resolvedWidth : context.resolvedHeight) ??
+    0;
 
   const changeMode = (next: DimensionModeName) => {
-    const value: unknown =
-      next === 'fixed' ? fixedDimensionValue(context, axis) : next;
-    onUpdate(propertyPatch(path, value));
+    onUpdate(propertyPatch(path, next === 'fixed' ? value : next));
   };
 
   return (
@@ -649,17 +636,13 @@ function DimensionPropertyControl({
           }
           className="min-w-0 flex-1 appearance-none bg-transparent text-[11px] text-[#333333] outline-none"
         >
-          {(
-            Object.entries(DIMENSION_MODE_LABELS) as Array<
-              [DimensionModeName, string]
-            >
-          ).map(([value, label]) => (
+          {DIMENSION_MODES.map((option) => (
             <option
-              key={value}
-              value={value}
-              data-testid={`property-${property.id}-mode-${value}`}
+              key={option.value}
+              value={option.value}
+              data-testid={`property-${property.id}-mode-${option.value}`}
             >
-              {label}
+              {option.label}
             </option>
           ))}
         </select>
@@ -669,23 +652,19 @@ function DimensionPropertyControl({
         testId={`property-${property.id}`}
         prefix={PROPERTY_PREFIXES[property.id]}
         suffix={unitSuffix(property)}
-        value={dimensionValue(context, axis)}
+        value={value}
         min={0}
         disabled={disabledReason !== undefined || mode !== 'fixed'}
         showDefault={stored === undefined && mode === 'fixed'}
         observedKey={context.element}
-        onPreviewValue={(value) => onPreview(propertyPatch(path, value))}
+        onPreviewValue={(next) => onPreview(propertyPatch(path, next))}
         onCommit={onCommit}
         onCancel={onCancel}
       />
-      {disabledReason === undefined ? null : (
-        <span
-          data-testid={`property-${property.id}-disabled-reason`}
-          className={DISABLED_REASON_CLASS}
-        >
-          {disabledReason}
-        </span>
-      )}
+      <DisabledReason
+        testId={`property-${property.id}-disabled-reason`}
+        reason={disabledReason}
+      />
     </div>
   );
 }
@@ -806,14 +785,10 @@ function PaddingPropertyControl({
           ))}
         </div>
       ) : null}
-      {reason === undefined ? null : (
-        <span
-          data-testid="property-padding-disabled-reason"
-          className={DISABLED_REASON_CLASS}
-        >
-          {reason}
-        </span>
-      )}
+      <DisabledReason
+        testId="property-padding-disabled-reason"
+        reason={reason}
+      />
     </div>
   );
 }
@@ -868,14 +843,10 @@ function EnumPropertyControl({
           ))}
         </select>
       </label>
-      {disabledReason === undefined ? null : (
-        <span
-          data-testid={`property-${property.id}-disabled-reason`}
-          className={DISABLED_REASON_CLASS}
-        >
-          {disabledReason}
-        </span>
-      )}
+      <DisabledReason
+        testId={`property-${property.id}-disabled-reason`}
+        reason={disabledReason}
+      />
     </div>
   );
 }
@@ -1013,6 +984,7 @@ function PropertyGroupSection({
 export interface PropertyFieldsProps {
   document: DesignDocument;
   element: DesignElement;
+  parent: FrameElement | null;
   groupId: PropertyGroupId;
   computed: boolean;
   layoutX: number;
@@ -1029,6 +1001,7 @@ export interface PropertyFieldsProps {
 export function PropertyFields({
   document,
   element,
+  parent,
   groupId,
   computed,
   layoutX,
@@ -1048,10 +1021,9 @@ export function PropertyFields({
     <PropertyGroupSection
       group={group}
       context={{
-        document,
         element,
         variables: document.variables,
-        parent: findElementParent(document, element.id),
+        parent,
         computed,
         layoutX,
         layoutY,

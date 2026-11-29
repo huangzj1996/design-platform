@@ -1,4 +1,9 @@
-import type { ElementType } from '@design-ai/design-schema';
+import {
+  frameAlignItems,
+  frameJustifyContent,
+  frameLayouts,
+  type ElementType,
+} from '@design-ai/design-schema';
 import type { ElementPatch } from './document/edit';
 
 /** Group order and display names used by the property inspector. */
@@ -171,7 +176,7 @@ export const PROPERTY_CONFIG: readonly PropertyDefinition[] = [
     nodeType: ALL_ELEMENT_TYPES,
     unit: undefined,
     optional: true,
-    enumValues: ['start', 'center', 'end', 'space_between', 'space_around'],
+    enumValues: frameJustifyContent,
   },
   {
     id: 'align',
@@ -182,7 +187,7 @@ export const PROPERTY_CONFIG: readonly PropertyDefinition[] = [
     nodeType: ALL_ELEMENT_TYPES,
     unit: undefined,
     optional: true,
-    enumValues: ['start', 'center', 'end', 'stretch'],
+    enumValues: [...frameAlignItems, 'stretch'],
   },
   {
     id: 'layout',
@@ -193,7 +198,7 @@ export const PROPERTY_CONFIG: readonly PropertyDefinition[] = [
     nodeType: ['frame'],
     unit: undefined,
     optional: true,
-    enumValues: ['none', 'horizontal', 'vertical'],
+    enumValues: frameLayouts,
   },
   {
     id: 'opacity',

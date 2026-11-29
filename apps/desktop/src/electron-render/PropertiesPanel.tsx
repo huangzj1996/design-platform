@@ -36,6 +36,7 @@ import { ELEMENT_TYPE_LABELS, elementLabel } from './element-labels';
 import {
   CONTROL_CLASS,
   INPUT_CLASS,
+  SECTION_ACTION_CLASS,
   SECTION_CLASS,
   TITLE_CLASS,
 } from './inspector-styles';
@@ -76,8 +77,6 @@ const CHILD_TYPES: readonly ElementType[] = [
 
 const ICON_BUTTON_CLASS =
   'flex h-[30px] min-w-0 cursor-pointer items-center justify-center rounded-[5px] border border-[#E4E4E4] bg-[#F7F7F7] text-[#747D89] transition-colors enabled:hover:bg-[#ECECEE] disabled:cursor-not-allowed disabled:text-[#9CA3AF]';
-const SECTION_ACTION_CLASS =
-  'flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-[#777777] enabled:hover:bg-[#ECECEE] disabled:cursor-not-allowed';
 const DISABLED_ACTION_CLASS =
   'flex h-[30px] w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-lg bg-[#111111] text-[12px] font-medium text-white';
 
@@ -635,6 +634,7 @@ function InspectorFields({
   const propertyFieldsProps = {
     document,
     element,
+    parent: parentFrame,
     computed: parentUsesAutoLayout,
     layoutX: layoutNode?.box.x ?? 0,
     layoutY: layoutNode?.box.y ?? 0,
