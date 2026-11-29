@@ -16,6 +16,7 @@ import {
 } from '@design-ai/editor-core';
 import { ChevronDown } from 'lucide-react';
 import {
+  useContext,
   useEffect,
   useId,
   useRef,
@@ -29,11 +30,13 @@ import {
   SECTION_CLASS,
   TITLE_CLASS,
 } from './inspector-styles';
+import { PropertyDraftContext } from './property-drafts';
 
 const DEFAULT_BADGE_CLASS =
   'shrink-0 rounded bg-[#EDEDED] px-1 text-[10px] text-[#777777]';
 const UNIT_CLASS = 'shrink-0 font-mono text-[11px] text-[#777777]';
 const DISABLED_REASON_CLASS = 'text-[10px] text-[#8A8C93]';
+const INVALID_REASON_CLASS = 'text-[10px] text-destructive';
 
 /** Display prefixes registered for special property ids. */
 const PROPERTY_PREFIXES: Readonly<Record<string, string>> = {
@@ -152,20 +155,26 @@ function NumberPropertyControl({
   const draftRef = useRef<string | null>(null);
   const invalidRef = useRef(false);
   const cancelledRef = useRef(false);
+  const draftRegistry = useContext(PropertyDraftContext);
 
   const rule = ruleFor(property);
   const display = resolveDisplay(property, rule, context);
   const element = context.element;
 
   // Switching tabs or selecting an element with the same id must not carry
-  // the previous element's draft into the new inspector.
+  // the previous element's draft into the new inspector, and an unmounted
+  // input no longer has an invalid draft to protect from a save.
   useEffect(() => {
     draftRef.current = null;
     invalidRef.current = false;
     cancelledRef.current = false;
+    draftRegistry?.clear(property.id);
     setDraftState(null);
     setInvalid(false);
-  }, [element]);
+    return () => {
+      draftRegistry?.clear(property.id);
+    };
+  }, [draftRegistry, element, property.id]);
 
   const scale = rule.scale ?? 1;
   const disabled = display.disabledReason !== undefined;
@@ -181,6 +190,15 @@ function NumberPropertyControl({
   const setInvalidValue = (next: boolean) => {
     invalidRef.current = next;
     setInvalid(next);
+    if (next) {
+      draftRegistry?.setInvalid(property.id, property.label, true);
+    } else {
+      draftRegistry?.clear(property.id);
+    }
+  };
+
+  const promptInvalid = () => {
+    draftRegistry?.promptInvalid(property.label);
   };
 
   const preview = (text: string) => {
@@ -218,7 +236,10 @@ function NumberPropertyControl({
       return;
     }
     if (invalidRef.current) {
+      // Leaving an invalid draft restores the committed value, then tells the
+      // user why the edit was discarded.
       cancel();
+      promptInvalid();
       return;
     }
     onCommit();
@@ -234,10 +255,12 @@ function NumberPropertyControl({
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') {
       event.preventDefault();
-      if (!invalidRef.current) {
-        commit();
-        event.currentTarget.blur();
+      if (invalidRef.current) {
+        promptInvalid();
+        return;
       }
+      commit();
+      event.currentTarget.blur();
       return;
     }
     if (event.key === 'Escape') {
@@ -310,6 +333,14 @@ function NumberPropertyControl({
           {display.disabledReason}
         </span>
       )}
+      {invalid ? (
+        <span
+          data-testid={`property-${property.id}-invalid`}
+          className={INVALID_REASON_CLASS}
+        >
+          请输入有效数值
+        </span>
+      ) : null}
     </div>
   );
 }

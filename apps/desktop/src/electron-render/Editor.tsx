@@ -121,6 +121,8 @@ export interface EditorProps {
   canRedo: boolean;
   onUndo: () => void;
   onRedo: () => void;
+  /** Commits a legal property draft and saves the latest document now. */
+  onSave: () => void;
   /** Canvas engine factory, injectable for tests. */
   createCanvasEngine?: CanvasEngineFactory;
 }
@@ -157,6 +159,7 @@ export function Editor({
   canRedo,
   onUndo,
   onRedo,
+  onSave,
   createCanvasEngine,
 }: EditorProps) {
   const [tool, setTool] = useState<CanvasTool>('pointer');
@@ -183,10 +186,21 @@ export function Editor({
       onRedo();
     }
   });
+  const emitSave = useEffectEvent(() => {
+    onSave();
+  });
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      // Ctrl+S saves from anywhere, including a focused property or text
+      // input, before any native browser shortcut can run.
+      if (key === 's') {
+        event.preventDefault();
+        emitSave();
         return;
       }
       const target = event.target;
@@ -197,7 +211,6 @@ export function Editor({
       ) {
         return;
       }
-      const key = event.key.toLowerCase();
       const redo = key === 'y' || (key === 'z' && event.shiftKey);
       const undo = key === 'z' && !event.shiftKey;
       if (!undo && !redo) {

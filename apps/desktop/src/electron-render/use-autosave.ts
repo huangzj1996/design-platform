@@ -18,6 +18,11 @@ export interface AutosaveOptions {
   document: DesignDocument | null;
   filePath: string | null;
   dirty: boolean;
+  /**
+   * A property preview is open. Uncommitted previews never save, and starting
+   * one pauses an already scheduled save until the edit completes or cancels.
+   */
+  paused: boolean;
   /** Changes whenever a persistent edit is applied. */
   editVersion: number;
   saveDesignFile: (input: SaveDesignFileInput) => Promise<SaveDesignFileResult>;
@@ -37,8 +42,9 @@ interface Autosave {
 
 /**
  * Debounces persistent document edits and serializes saves. A selection
- * change does not start a save; restoring the saved content still reaches the
- * main process, where the fingerprint comparison skips the write.
+ * change does not start a save, and an open property preview pauses a
+ * scheduled save until the edit completes. Restoring the saved content still
+ * reaches the main process, where the fingerprint comparison skips the write.
  */
 export function useAutosave(options: AutosaveOptions): Autosave {
   const optionsRef = useRef(options);
@@ -115,7 +121,7 @@ export function useAutosave(options: AutosaveOptions): Autosave {
   }, [clearTimer, saveLatest]);
 
   useEffect(() => {
-    if (!options.dirty || options.document === null) {
+    if (!options.dirty || options.document === null || options.paused) {
       clearTimer();
       return;
     }
@@ -136,6 +142,7 @@ export function useAutosave(options: AutosaveOptions): Autosave {
     // not restart the debounce timer.
     options.document === null,
     options.editVersion,
+    options.paused,
   ]);
 
   return { flush };

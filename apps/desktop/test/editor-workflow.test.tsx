@@ -106,6 +106,22 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
+const rectangleDocument = {
+  version: 2,
+  children: [
+    {
+      id: 'box',
+      type: 'rectangle',
+      x: 10,
+      y: 20,
+      width: 80,
+      height: 40,
+      opacity: 0.8,
+      fill: [{ type: 'color', color: '#dbeafe' }],
+    },
+  ],
+};
+
 const frameWithText = {
   version: 2,
   children: [
@@ -258,6 +274,35 @@ async function setInput(label: string, value: string): Promise<void> {
     setter?.call(input, value);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
+  await settle(3);
+}
+
+async function pressKey(
+  label: string,
+  key: string,
+  options: KeyboardEventInit = {},
+): Promise<void> {
+  await act(async () => {
+    propertyInput(label).dispatchEvent(
+      new KeyboardEvent('keydown', { key, bubbles: true, ...options }),
+    );
+  });
+  await settle(3);
+}
+
+async function pressSaveShortcut(
+  target: HTMLElement | Window = window,
+): Promise<void> {
+  await act(async () => {
+    target.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 's',
+        ctrlKey: true,
+        bubbles: true,
+      }),
+    );
+  });
+  await settle();
 }
 
 async function requestClose(): Promise<void> {
@@ -344,6 +389,258 @@ describe('desktop editing workflow', () => {
     ).toMatchObject({ textStyle: { content: '最后一次编辑' } });
   });
 
+  it('pauses autosave while a property preview is open and restarts after commit', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const filePath = await writeJson('preview-pause.json', rectangleDocument);
+    await setOpenFile(filePath);
+    const saveCalls: SaveDesignFileInput[] = [];
+    saveDesignFile = async (input) => {
+      saveCalls.push(input);
+      return {
+        status: 'skipped',
+        filePath: input.filePath ?? filePath,
+        fingerprint: 'stub',
+      };
+    };
+    await renderApp({ saveDelayMs: 2000 });
+    await clickButton('打开设计稿');
+    await click(layerRow('box'));
+
+    // A completed edit starts the delayed save.
+    await setInput('不透明度', '40');
+    await pressKey('不透明度', 'Enter');
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+      await Promise.resolve();
+    });
+    expect(saveCalls).toHaveLength(0);
+
+    // Starting another edit pauses the timer; stopping on a preview never saves.
+    await setInput('X', '120');
+    await act(async () => {
+      vi.advanceTimersByTime(5000);
+      await Promise.resolve();
+    });
+    expect(saveCalls).toHaveLength(0);
+
+    // Completing the edit restarts the full delay.
+    await pressKey('X', 'Enter');
+    await act(async () => {
+      vi.advanceTimersByTime(1999);
+      await Promise.resolve();
+    });
+    expect(saveCalls).toHaveLength(0);
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+      for (let round = 0; round < 10; round += 1) {
+        await Promise.resolve();
+      }
+    });
+    expect(saveCalls).toHaveLength(1);
+    expect(saveCalls[0]?.document.children[0]).toMatchObject({
+      id: 'box',
+      x: 120,
+      opacity: 0.4,
+    });
+  });
+
+  it('pauses autosave while an invalid draft is open and resumes when it ends', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const filePath = await writeJson('invalid-pause.json', rectangleDocument);
+    await setOpenFile(filePath);
+    const saveCalls: SaveDesignFileInput[] = [];
+    saveDesignFile = async (input) => {
+      saveCalls.push(input);
+      return {
+        status: 'skipped',
+        filePath: input.filePath ?? filePath,
+        fingerprint: 'stub',
+      };
+    };
+    await renderApp({ saveDelayMs: 2000 });
+    await clickButton('打开设计稿');
+    await click(layerRow('box'));
+
+    await setInput('不透明度', '40');
+    await pressKey('不透明度', 'Enter');
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+      await Promise.resolve();
+    });
+    expect(saveCalls).toHaveLength(0);
+
+    await setInput('不透明度', '120');
+    await act(async () => {
+      vi.advanceTimersByTime(5000);
+      await Promise.resolve();
+    });
+    expect(saveCalls).toHaveLength(0);
+
+    // Escape ends the edit, so the committed change saves after the delay.
+    await pressKey('不透明度', 'Escape');
+    await act(async () => {
+      vi.advanceTimersByTime(2000);
+      for (let round = 0; round < 10; round += 1) {
+        await Promise.resolve();
+      }
+    });
+    expect(saveCalls).toHaveLength(1);
+    expect(saveCalls[0]?.document.children[0]).toMatchObject({
+      id: 'box',
+      opacity: 0.4,
+    });
+  });
+
+  it('commits the current legal input and saves immediately on Ctrl+S', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const filePath = await writeJson('ctrl-s.json', rectangleDocument);
+    await setOpenFile(filePath);
+    const saveCalls: SaveDesignFileInput[] = [];
+    saveDesignFile = async (input) => {
+      saveCalls.push(input);
+      return {
+        status: 'skipped',
+        filePath: input.filePath ?? filePath,
+        fingerprint: 'stub',
+      };
+    };
+    await renderApp({ saveDelayMs: 2000 });
+    await clickButton('打开设计稿');
+    await click(layerRow('box'));
+
+    await setInput('X', '120');
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    await pressSaveShortcut(propertyInput('X'));
+
+    expect(saveCalls).toHaveLength(1);
+    expect(saveCalls[0]?.document.children[0]).toMatchObject({
+      id: 'box',
+      x: 120,
+    });
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    // The pending debounce was cancelled, so no second save follows.
+    await act(async () => {
+      vi.advanceTimersByTime(5000);
+      for (let round = 0; round < 10; round += 1) {
+        await Promise.resolve();
+      }
+    });
+    expect(saveCalls).toHaveLength(1);
+
+    await clickButton('撤销');
+    expect(propertyInput('X').value).toBe('10');
+  });
+
+  it('keeps an invalid input and its committed data on Ctrl+S until it is fixed', async () => {
+    const filePath = await writeJson('ctrl-s-invalid.json', rectangleDocument);
+    await setOpenFile(filePath);
+    await renderApp();
+    await clickButton('打开设计稿');
+    await click(layerRow('box'));
+
+    await setInput('不透明度', '120');
+    expect(
+      container.querySelector('[data-testid="property-opacity-invalid"]'),
+    ).not.toBeNull();
+
+    await pressSaveShortcut(propertyInput('不透明度'));
+
+    // The draft and the committed document are both kept, and the user is
+    // told to correct the value instead of receiving a silent save.
+    expect(propertyInput('不透明度').value).toBe('120');
+    expect(propertyInput('不透明度').getAttribute('aria-invalid')).toBe('true');
+    expect(container.textContent).toContain('输入无效');
+    expect(container.textContent).toContain('修正');
+    expect(buttonByText('撤销').disabled).toBe(true);
+    expect(writeLog).toHaveLength(0);
+
+    await setInput('不透明度', '40');
+    expect(
+      container.querySelector('[data-testid="property-opacity-invalid"]'),
+    ).toBeNull();
+    expect(container.querySelector('[data-testid="input-notice"]')).toBeNull();
+    await pressSaveShortcut(propertyInput('不透明度'));
+
+    expect(writeLog).toHaveLength(1);
+    const saved = JSON.parse(writeLog[0] ?? '{}') as {
+      children: Array<Record<string, unknown>>;
+    };
+    expect(saved.children[0]).toMatchObject({ id: 'box', opacity: 0.4 });
+  });
+
+  it('saves committed data on Ctrl+S while an invalid draft stays open', async () => {
+    const filePath = await writeJson(
+      'ctrl-s-invalid-committed.json',
+      rectangleDocument,
+    );
+    await setOpenFile(filePath);
+    await renderApp();
+    await clickButton('打开设计稿');
+    await click(layerRow('box'));
+
+    await setInput('不透明度', '40');
+    await pressKey('不透明度', 'Enter');
+    await setInput('不透明度', '120');
+    await pressSaveShortcut(propertyInput('不透明度'));
+
+    // The invalid draft is kept, while the committed 40% is what gets saved.
+    expect(propertyInput('不透明度').value).toBe('120');
+    expect(
+      container.querySelector('[data-testid="input-notice"]'),
+    ).not.toBeNull();
+    expect(writeLog).toHaveLength(1);
+    const saved = JSON.parse(writeLog[0] ?? '{}') as {
+      children: Array<Record<string, unknown>>;
+    };
+    expect(saved.children[0]).toMatchObject({ id: 'box', opacity: 0.4 });
+  });
+
+  it('cancels an invalid draft when the selection changes and explains why', async () => {
+    const filePath = await writeJson('invalid-switch.json', {
+      version: 2,
+      children: [
+        ...rectangleDocument.children,
+        {
+          id: 'other',
+          type: 'rectangle',
+          x: 120,
+          y: 160,
+          width: 40,
+          height: 40,
+        },
+      ],
+    });
+    await setOpenFile(filePath);
+    await renderApp();
+    await clickButton('打开设计稿');
+    await click(layerRow('box'));
+
+    await setInput('不透明度', '120');
+    await click(layerRow('other'));
+
+    expect(
+      container.querySelector('[data-testid="input-notice"]'),
+    ).not.toBeNull();
+    expect(container.textContent).toContain('输入无效');
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    // The invalid value is dropped, not committed, when its element returns.
+    await click(layerRow('box'));
+    expect(propertyInput('不透明度').value).toBe('80');
+    expect(
+      container.querySelector('[data-testid="property-opacity-invalid"]'),
+    ).toBeNull();
+
+    await requestClose();
+    expect(writeLog).toHaveLength(0);
+    const saved = JSON.parse(await readFile(filePath, 'utf8')) as {
+      children: Array<Record<string, unknown>>;
+    };
+    expect(saved.children[0]).toMatchObject({ id: 'box', opacity: 0.8 });
+  });
+
   it('skips the write when the content is restored to the saved snapshot', async () => {
     const filePath = await writeJson('restore.json', frameWithText);
     await setOpenFile(filePath);
@@ -421,6 +718,45 @@ describe('desktop editing workflow', () => {
     }
   });
 
+  it('cancels an invalid draft before switching design documents', async () => {
+    const firstPath = await writeJson(
+      'invalid-switch-first.json',
+      frameWithText,
+    );
+    const secondPath = await writeJson('invalid-switch-second.json', {
+      version: 2,
+      children: [
+        {
+          id: 'second-title',
+          type: 'text',
+          textStyle: { content: '第二份标题' },
+        },
+      ],
+    });
+    await setOpenFile(firstPath);
+    await renderApp();
+    await clickButton('打开设计稿');
+    await click(layerRow('title'));
+
+    await setInput('不透明度', '120');
+    const secondResult = await readDesignFile(secondPath);
+    openDesignFile = async () => secondResult;
+    await clickButton('打开设计稿');
+
+    expect(container.textContent).toContain('第二份标题');
+    expect(container.textContent).toContain('输入无效');
+    const first = await readDesignFile(firstPath);
+    expect(first.status).toBe('opened');
+    if (first.status === 'opened') {
+      expect(
+        first.document.children[0]?.type === 'frame'
+          ? first.document.children[0].children?.[0]
+          : undefined,
+      ).toMatchObject({ textStyle: { content: '旧标题' } });
+    }
+    expect(writeLog).toHaveLength(0);
+  });
+
   it('keeps edits and the last complete file after a failed close save, then retries', async () => {
     const filePath = await writeJson('failure.json', frameWithText);
     await setOpenFile(filePath);
@@ -452,6 +788,94 @@ describe('desktop editing workflow', () => {
     };
     expect(retried.children[0]?.children[0]?.textStyle.content).toBe(
       '失败后的编辑',
+    );
+  });
+
+  it('offers cancel close after a failed close save and keeps the edits', async () => {
+    const filePath = await writeJson('close-cancel.json', frameWithText);
+    await setOpenFile(filePath);
+    await renderApp();
+    await clickButton('打开设计稿');
+    await click(layerRow('title'));
+    await setInput('文案', '取消关闭前的编辑');
+
+    failWrites = true;
+    await requestClose();
+
+    expect(confirmCloseCalls).toBe(0);
+    expect(buttonByText('重试保存')).toBeDefined();
+    expect(buttonByText('放弃修改并关闭')).toBeDefined();
+    await clickButton('取消关闭');
+
+    expect(confirmCloseCalls).toBe(0);
+    expect(sceneNode('title').text).toBe('取消关闭前的编辑');
+    expect(
+      container.querySelector('[data-testid="save-error"]'),
+    ).not.toBeNull();
+
+    // Ctrl+S retries the save without closing, so work can continue.
+    failWrites = false;
+    await pressSaveShortcut();
+    expect(container.querySelector('[data-testid="save-error"]')).toBeNull();
+    expect(confirmCloseCalls).toBe(0);
+    const saved = JSON.parse(await readFile(filePath, 'utf8')) as {
+      children: Array<{ children: Array<{ textStyle: { content: string } }> }>;
+    };
+    expect(saved.children[0]?.children[0]?.textStyle.content).toBe(
+      '取消关闭前的编辑',
+    );
+
+    await requestClose();
+    expect(confirmCloseCalls).toBe(1);
+  });
+
+  it('closes without writing when the user discards a failed close save', async () => {
+    const filePath = await writeJson('close-discard.json', frameWithText);
+    await setOpenFile(filePath);
+    await renderApp();
+    await clickButton('打开设计稿');
+    await click(layerRow('title'));
+    await setInput('文案', '放弃的编辑');
+
+    failWrites = true;
+    await requestClose();
+    await clickButton('放弃修改并关闭');
+
+    expect(confirmCloseCalls).toBe(1);
+    expect(writeLog).toHaveLength(0);
+    expect(container.querySelector('[data-testid="save-error"]')).toBeNull();
+    const saved = JSON.parse(await readFile(filePath, 'utf8')) as {
+      children: Array<{ children: Array<{ textStyle: { content: string } }> }>;
+    };
+    expect(saved.children[0]?.children[0]?.textStyle.content).toBe('旧标题');
+  });
+
+  it('retries autosave after the next completed edit following a failure', async () => {
+    const filePath = await writeJson('autosave-retry.json', frameWithText);
+    await setOpenFile(filePath);
+    await renderApp({ saveDelayMs: 10 });
+    await clickButton('打开设计稿');
+    await click(layerRow('title'));
+
+    failWrites = true;
+    await setInput('文案', '第一次失败');
+    await settle(120);
+    expect(
+      container.querySelector('[data-testid="save-error"]'),
+    ).not.toBeNull();
+    expect(writeLog).toHaveLength(0);
+
+    failWrites = false;
+    await setInput('文案', '下一次合法编辑');
+    await settle(120);
+
+    expect(container.querySelector('[data-testid="save-error"]')).toBeNull();
+    expect(writeLog).toHaveLength(1);
+    const saved = JSON.parse(writeLog[0] ?? '{}') as {
+      children: Array<{ children: Array<{ textStyle: { content: string } }> }>;
+    };
+    expect(saved.children[0]?.children[0]?.textStyle.content).toBe(
+      '下一次合法编辑',
     );
   });
 

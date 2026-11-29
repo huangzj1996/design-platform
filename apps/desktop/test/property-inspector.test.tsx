@@ -394,6 +394,32 @@ describe('config-driven property inspector', () => {
     expect(savedItem(saved)).toMatchObject({ x: 10 });
   });
 
+  it('restores an invalid draft on blur, prompts and saves nothing', async () => {
+    const filePath = await startWithDocument(
+      'invalid-blur.json',
+      propertyDocument,
+    );
+    await selectLayer('item');
+
+    await setInput('不透明度', '120');
+    expect(propertyControl('property-opacity-invalid')).not.toBeNull();
+
+    await blur('不透明度');
+
+    expect(propertyInput('不透明度').value).toBe('80');
+    expect(propertyControl('property-opacity-invalid')).toBeNull();
+    expect(
+      container.querySelector('[data-testid="input-notice"]'),
+    ).not.toBeNull();
+    expect(container.textContent).toContain('输入无效');
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    await requestClose();
+    expect(writeLog).toHaveLength(0);
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({ opacity: 0.8 });
+  });
+
   it('stores opacity as a fraction and clears it back to the default', async () => {
     const filePath = await startWithDocument('opacity.json', propertyDocument);
     await selectLayer('item');

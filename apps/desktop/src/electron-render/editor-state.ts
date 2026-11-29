@@ -537,6 +537,20 @@ export function applySaveFailure(
   return { ...state, saveStatus: 'error', saveErrors: errors };
 }
 
+/**
+ * Abandons unsaved changes so a failed close can continue to the last
+ * complete file. The in-memory document only serves the closing window.
+ */
+export function discardUnsavedChanges(state: EditorState): EditorState {
+  return {
+    ...state,
+    dirty: false,
+    saveStatus: 'idle',
+    saveErrors: [],
+    pendingAction: null,
+  };
+}
+
 export function setPendingAction(
   state: EditorState,
   pendingAction: PendingAction | null,
