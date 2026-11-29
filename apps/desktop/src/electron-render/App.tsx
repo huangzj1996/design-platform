@@ -383,8 +383,9 @@ export function App({
    * for the retry entry.
    */
   const saveBeforeAction = async (action: PendingAction): Promise<boolean> => {
-    // Leaving, replacing or closing completes any legal property draft first;
-    // the flush below must therefore read the rendered committed snapshot.
+    // Leaving, replacing or closing completes any legal property draft first.
+    // The flush below reads rendered state, so render the committed snapshot
+    // synchronously before asking it to save.
     if (previewDocumentOf(editorStateRef.current) !== null) {
       flushSync(() => {
         updateActiveEditor(commitPreviewInState);

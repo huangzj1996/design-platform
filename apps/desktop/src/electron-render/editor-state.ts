@@ -244,7 +244,7 @@ export function editDocument(
   if (state.session === null) {
     return state;
   }
-  const before = state.snapshot?.document ?? null;
+  const beforeDocument = state.snapshot?.document ?? null;
   const replaced = state.session.dispatch({
     type: 'replace-document',
     document,
@@ -256,13 +256,18 @@ export function editDocument(
     type: 'select',
     elementIds: selectionId === null ? [] : [selectionId],
   });
-  if (selected.snapshot.document === before) {
+  // A session snapshot can change only to clear a preview; that is view
+  // state, not a persistent edit.
+  if (selected.snapshot.document === beforeDocument) {
     return { ...state, snapshot: selected.snapshot };
   }
   return markEdited(state, selected.snapshot);
 }
 
-/** Commands committed by `applyDocumentCommand` as persistent edits. */
+/**
+ * Commands applied through `applyDocumentCommand`. Preview commands update
+ * the snapshot without dirtying the tab.
+ */
 type EditCommand = Exclude<
   EditorCommand,
   { type: 'select' | 'set-inspector-expanded' | 'set-document-path' }

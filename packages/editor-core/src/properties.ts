@@ -1,10 +1,10 @@
-import type { DesignElement, ElementType } from '@design-ai/design-schema';
+import type { ElementType } from '@design-ai/design-schema';
 
 /** Group order and display names used by the property inspector. */
 export type PropertyGroupId =
   'position' | 'layout' | 'appearance' | 'text' | 'shape';
 
-/** Default control family selected for a property's value kind. */
+/** Coarse value family declared by a property. */
 export type PropertyValueKind =
   'string' | 'number' | 'boolean' | 'enum' | 'color' | 'fill';
 
@@ -22,7 +22,7 @@ export interface PropertyGroupDefinition {
  * and every property declares all nine configuration fields.
  */
 export interface PropertyDefinition {
-  /** Stable, unique identifier also used to register labels and rules. */
+  /** Stable, unique identifier also used to register display rules. */
   readonly id: string;
   readonly group: PropertyGroupId;
   /** Data path relative to the current element. */
@@ -59,7 +59,7 @@ export const PROPERTY_GROUPS: readonly PropertyGroupDefinition[] = [
 /**
  * The fixed property configuration shipped with the application. Later
  * properties extend this array; the inspector itself reads the configuration
- * and the registries it names instead of hard-coding fields.
+ * instead of hard-coding fields.
  */
 export const PROPERTY_CONFIG: readonly PropertyDefinition[] = [
   {
@@ -123,13 +123,7 @@ const byId = new Map(
   PROPERTY_CONFIG.map((property) => [property.id, property]),
 );
 
-/** Runtime alias kept alongside the canonical configuration name. */
-export const propertyConfig: readonly PropertyDefinition[] = PROPERTY_CONFIG;
-
-/** Runtime alias kept alongside the canonical group order. */
-export const propertyGroups: readonly PropertyGroupDefinition[] =
-  PROPERTY_GROUPS;
-
+/** Looks up one configured property by its stable id. */
 export function propertyDefinitionById(
   id: string,
 ): PropertyDefinition | undefined {
@@ -145,10 +139,7 @@ export function propertiesForElement(type: ElementType): PropertyDefinition[] {
  * Reads a dotted property path relative to one element. Missing intermediate
  * objects and missing leaves both read as `undefined`.
  */
-export function getPropertyValue(
-  element: DesignElement | object,
-  path: string,
-): unknown {
+export function getPropertyValue(element: object, path: string): unknown {
   let current: unknown = element;
   for (const segment of path.split('.')) {
     if (current === null || typeof current !== 'object') {

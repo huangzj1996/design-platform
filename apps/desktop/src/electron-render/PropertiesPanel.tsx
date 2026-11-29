@@ -41,6 +41,12 @@ import {
 import type { ChangeEvent, ReactNode } from 'react';
 import { useId, useMemo, useState } from 'react';
 import { ELEMENT_TYPE_LABELS, elementLabel } from './element-labels';
+import {
+  CONTROL_CLASS,
+  INPUT_CLASS,
+  SECTION_CLASS,
+  TITLE_CLASS,
+} from './inspector-styles';
 import { InspectorScrollArea } from './InspectorScrollArea';
 import { PropertyFields } from './property-fields';
 
@@ -91,13 +97,6 @@ const CHILD_TYPES: readonly ElementType[] = [
   'frame',
 ];
 
-const SECTION_CLASS =
-  'flex shrink-0 flex-col gap-1.5 border-b border-[#E9E9E9] px-3.5 py-2.5';
-const TITLE_CLASS = 'text-[12px] font-medium text-[#171717]';
-const CONTROL_CLASS =
-  'flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-[#E4E4E4] bg-[#F7F7F7] px-2 text-[11px] text-[#777777] focus-within:border-ring';
-const INPUT_CLASS =
-  'min-w-0 flex-1 appearance-none bg-transparent font-mono text-[12px] text-[#171717] outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
 const ICON_BUTTON_CLASS =
   'flex h-[30px] min-w-0 cursor-pointer items-center justify-center rounded-[5px] border border-[#E4E4E4] bg-[#F7F7F7] text-[#747D89] transition-colors enabled:hover:bg-[#ECECEE] disabled:cursor-not-allowed disabled:text-[#9CA3AF]';
 const SECTION_ACTION_CLASS =
@@ -1116,6 +1115,17 @@ function InspectorFields({
   const canAlign = parentFrame !== null && !parentUsesAutoLayout;
   const resolvedWidth = layoutNode?.box.width;
   const resolvedHeight = layoutNode?.box.height;
+  // Position and appearance share the same element context and transactions.
+  const propertyFieldsProps = {
+    document,
+    element,
+    computed: parentUsesAutoLayout,
+    layoutX: layoutNode?.box.x ?? 0,
+    layoutY: layoutNode?.box.y ?? 0,
+    onPreview: onPreviewProperty,
+    onCommit: onCommitProperty,
+    onCancel: onCancelProperty,
+  };
 
   return (
     <>
@@ -1141,17 +1151,7 @@ function InspectorFields({
 
       <AlignmentSection enabled={canAlign} onAlign={onAlign} />
 
-      <PropertyFields
-        document={document}
-        element={element}
-        groupId="position"
-        computed={parentUsesAutoLayout}
-        layoutX={layoutNode?.box.x ?? 0}
-        layoutY={layoutNode?.box.y ?? 0}
-        onPreview={onPreviewProperty}
-        onCommit={onCommitProperty}
-        onCancel={onCancelProperty}
-      />
+      <PropertyFields {...propertyFieldsProps} groupId="position" />
 
       {element.type === 'frame' ? (
         <FrameFields element={element} onUpdate={onUpdate} />
@@ -1176,17 +1176,7 @@ function InspectorFields({
         ) : null}
       </Section>
 
-      <PropertyFields
-        document={document}
-        element={element}
-        groupId="appearance"
-        computed={parentUsesAutoLayout}
-        layoutX={layoutNode?.box.x ?? 0}
-        layoutY={layoutNode?.box.y ?? 0}
-        onPreview={onPreviewProperty}
-        onCommit={onCommitProperty}
-        onCancel={onCancelProperty}
-      />
+      <PropertyFields {...propertyFieldsProps} groupId="appearance" />
 
       <PaintSection
         title="填充"

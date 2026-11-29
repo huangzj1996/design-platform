@@ -3,18 +3,16 @@ import {
   type DesignDocument,
   type DesignElement,
   type DesignVariables,
-  type ElementType,
 } from '@design-ai/design-schema';
 import {
-  PROPERTY_CONFIG,
-  PROPERTY_GROUPS,
   getPropertyValue,
+  PROPERTY_GROUPS,
+  propertiesForElement,
   type ElementPatch,
   type PropertyDefinition,
   type PropertyGroupDefinition,
   type PropertyGroupId,
   type PropertyUnit,
-  type PropertyValueKind,
 } from '@design-ai/editor-core';
 import { ChevronDown } from 'lucide-react';
 import {
@@ -24,19 +22,17 @@ import {
   useState,
   type ChangeEvent,
   type KeyboardEvent,
-  type ReactNode,
 } from 'react';
+import {
+  CONTROL_CLASS,
+  INPUT_CLASS,
+  SECTION_CLASS,
+  TITLE_CLASS,
+} from './inspector-styles';
 
-const SECTION_CLASS =
-  'flex shrink-0 flex-col gap-1.5 border-b border-[#E9E9E9] px-3.5 py-2.5';
-const TITLE_CLASS = 'text-[12px] font-medium text-[#171717]';
-const CONTROL_CLASS =
-  'flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-[#E4E4E4] bg-[#F7F7F7] px-2 text-[11px] text-[#777777] focus-within:border-ring';
-const INPUT_CLASS =
-  'min-w-0 flex-1 appearance-none bg-transparent font-mono text-[12px] text-[#171717] outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
-const UNIT_CLASS = 'shrink-0 font-mono text-[11px] text-[#777777]';
 const DEFAULT_BADGE_CLASS =
   'shrink-0 rounded bg-[#EDEDED] px-1 text-[10px] text-[#777777]';
+const UNIT_CLASS = 'shrink-0 font-mono text-[11px] text-[#777777]';
 const DISABLED_REASON_CLASS = 'text-[10px] text-[#8A8C93]';
 
 /** Display prefixes registered for special property ids. */
@@ -66,7 +62,7 @@ interface PropertyRule {
   ) => string | undefined;
 }
 
-export interface PropertyRuleContext {
+interface PropertyRuleContext {
   readonly element: DesignElement;
   readonly variables: Readonly<DesignVariables>;
   /** Whether the parent auto layout computes this element's x and y. */
@@ -91,38 +87,8 @@ const PROPERTY_RULES: Readonly<Record<string, PropertyRule>> = {
   cornerRadius: { defaultValue: 0, min: 0 },
 };
 
-const propertyLabels: Readonly<Record<string, string>> = Object.fromEntries(
-  PROPERTY_CONFIG.map((property) => [property.id, property.label]),
-);
-
-/** Special controls registered by id take precedence over value kinds. */
-const PROPERTY_CONTROLS_BY_ID: Readonly<Record<string, 'number'>> = {
-  opacity: 'number',
-};
-
-/** Default control family registered for each value kind. */
-const CONTROLS_BY_VALUE_KIND: Readonly<Record<PropertyValueKind, 'number'>> = {
-  string: 'number',
-  number: 'number',
-  boolean: 'number',
-  enum: 'number',
-  color: 'number',
-  fill: 'number',
-};
-
-function controlKind(property: PropertyDefinition): 'number' {
-  return (
-    PROPERTY_CONTROLS_BY_ID[property.id] ??
-    CONTROLS_BY_VALUE_KIND[property.valueKind]
-  );
-}
-
 function ruleFor(property: PropertyDefinition): PropertyRule {
   return PROPERTY_RULES[property.id] ?? { defaultValue: 0 };
-}
-
-function labelFor(property: PropertyDefinition): string {
-  return propertyLabels[property.id] ?? property.label;
 }
 
 /** Rounds floating-point display artifacts such as 0.8 * 100. */
@@ -142,19 +108,13 @@ function resolveDisplay(
   context: PropertyRuleContext,
 ): ResolvedDisplay {
   const disabledReason = rule.disabledReason?.(context);
-  if (property.id === 'x' && context.computed) {
-    return {
-      value: context.layoutX,
-      isDefault: false,
-      disabledReason,
-    };
-  }
-  if (property.id === 'y' && context.computed) {
-    return {
-      value: context.layoutY,
-      isDefault: false,
-      disabledReason,
-    };
+  if (context.computed) {
+    switch (property.id) {
+      case 'x':
+        return { value: context.layoutX, isDefault: false, disabledReason };
+      case 'y':
+        return { value: context.layoutY, isDefault: false, disabledReason };
+    }
   }
 
   const raw = getPropertyValue(context.element, property.path);
@@ -170,10 +130,7 @@ function resolveDisplay(
 
 interface NumberPropertyControlProps {
   property: PropertyDefinition;
-  rule: PropertyRule;
-  display: ResolvedDisplay;
-  /** Committed element identity; a new element drops any local draft. */
-  element: DesignElement;
+  context: PropertyRuleContext;
   onPreview: (patch: ElementPatch) => void;
   onCommit: () => void;
   onCancel: () => void;
@@ -185,9 +142,7 @@ interface NumberPropertyControlProps {
  */
 function NumberPropertyControl({
   property,
-  rule,
-  display,
-  element,
+  context,
   onPreview,
   onCommit,
   onCancel,
@@ -197,6 +152,10 @@ function NumberPropertyControl({
   const draftRef = useRef<string | null>(null);
   const invalidRef = useRef(false);
   const cancelledRef = useRef(false);
+
+  const rule = ruleFor(property);
+  const display = resolveDisplay(property, rule, context);
+  const element = context.element;
 
   // Switching tabs or selecting an element with the same id must not carry
   // the previous element's draft into the new inspector.
@@ -314,7 +273,7 @@ function NumberPropertyControl({
         )}
         <input
           type="number"
-          aria-label={labelFor(property)}
+          aria-label={property.label}
           aria-invalid={invalid || undefined}
           data-testid={`property-${property.id}`}
           data-property-id={property.id}
@@ -355,69 +314,15 @@ function NumberPropertyControl({
   );
 }
 
-interface PropertyControlProps {
-  property: PropertyDefinition;
-  context: PropertyRuleContext;
-  onPreview: (patch: ElementPatch) => void;
-  onCommit: () => void;
-  onCancel: () => void;
-}
-
-/**
- * The registered default controls. Number is the only value kind shipped by
- * this configuration slice; other kinds reuse the same transaction wrapper.
- */
-const DEFAULT_CONTROLS: Readonly<
-  Record<PropertyValueKind, (props: PropertyControlProps) => ReactNode>
-> = {
-  string: (props) => renderNumberControl(props),
-  number: (props) => renderNumberControl(props),
-  boolean: (props) => renderNumberControl(props),
-  enum: (props) => renderNumberControl(props),
-  color: (props) => renderNumberControl(props),
-  fill: (props) => renderNumberControl(props),
-};
-
-function renderNumberControl({
-  property,
-  context,
-  onPreview,
-  onCommit,
-  onCancel,
-}: PropertyControlProps): ReactNode {
-  const rule = ruleFor(property);
-  const display = resolveDisplay(property, rule, context);
-  return (
-    <NumberPropertyControl
-      key={`${context.element.id}:${property.id}`}
-      property={property}
-      rule={rule}
-      display={display}
-      element={context.element}
-      onPreview={onPreview}
-      onCommit={onCommit}
-      onCancel={onCancel}
-    />
-  );
-}
-
-function PropertyControl(props: PropertyControlProps) {
-  const kind = controlKind(props.property);
-  switch (kind) {
-    case 'number':
-      return DEFAULT_CONTROLS.number(props);
-  }
-}
-
 interface PropertyGroupSectionProps {
   group: PropertyGroupDefinition;
-  element: DesignElement;
   context: PropertyRuleContext;
   onPreview: (patch: ElementPatch) => void;
   onCommit: () => void;
   onCancel: () => void;
 }
 
+/** Position and appearance keep the ids their sections used before config. */
 function sectionTestId(groupId: PropertyGroupId): string {
   return groupId === 'position' || groupId === 'appearance'
     ? `${groupId}-section`
@@ -426,7 +331,6 @@ function sectionTestId(groupId: PropertyGroupId): string {
 
 function PropertyGroupSection({
   group,
-  element,
   context,
   onPreview,
   onCommit,
@@ -434,10 +338,9 @@ function PropertyGroupSection({
 }: PropertyGroupSectionProps) {
   const [collapsed, setCollapsed] = useState(false);
   const contentId = useId();
-  const fields = PROPERTY_CONFIG.filter(
-    (property) =>
-      property.group === group.id &&
-      property.nodeType.includes(element.type as ElementType),
+  const element = context.element;
+  const fields = propertiesForElement(element.type).filter(
+    (property) => property.group === group.id,
   );
   if (fields.length === 0) {
     return null;
@@ -471,8 +374,8 @@ function PropertyGroupSection({
       {collapsed ? null : (
         <div id={contentId} className="grid grid-cols-2 gap-2">
           {fields.map((property) => (
-            <PropertyControl
-              key={property.id}
+            <NumberPropertyControl
+              key={`${element.id}:${property.id}`}
               property={property}
               context={context}
               onPreview={onPreview}
@@ -517,7 +420,6 @@ export function PropertyFields({
   return (
     <PropertyGroupSection
       group={group}
-      element={element}
       context={{
         element,
         variables: document.variables,

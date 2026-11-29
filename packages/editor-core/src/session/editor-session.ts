@@ -295,14 +295,17 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     redoStack.length = 0;
   }
 
-  /** Drops the uncommitted preview without touching the committed document. */
-  function clearPreview(): void {
+  /**
+   * Drops the merged patch behind the preview without touching the committed
+   * document or the snapshot.
+   */
+  function clearPreviewPatch(): void {
     preview = null;
   }
 
   /** Publishes an edited or restored document, keeping valid selections. */
   function publishDocument(document: DesignDocument): EditorCommandResult {
-    clearPreview();
+    clearPreviewPatch();
     const selectedElementIds = normalizeSelection(
       snapshot.selectedElementIds,
       document,
@@ -329,7 +332,7 @@ export function createEditorSession(document: DesignDocument): EditorSession {
       if (snapshot.previewDocument === null) {
         return noChange();
       }
-      clearPreview();
+      clearPreviewPatch();
       return publish({ ...snapshot, previewDocument: null });
     }
     recordEdit();
@@ -476,22 +479,15 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     return publish({ ...snapshot, previewDocument: validation.document });
   }
 
-  /** Commits the accumulated preview as exactly one history step. */
+  /**
+   * Commits the accumulated preview as exactly one history step. Committing a
+   * preview that restored the committed content only clears the preview.
+   */
   function commitPreviewCommand(): EditorCommandResult {
-    const previewDocument = snapshot.previewDocument;
-    if (preview === null || previewDocument === null) {
+    if (snapshot.previewDocument === null) {
       return noChange();
     }
-    const validation = validateDesignDocument(previewDocument);
-    if (!validation.ok) {
-      return invalid(validation.errors);
-    }
-    if (sameDocumentContent(validation.document, snapshot.document)) {
-      clearPreview();
-      return publish({ ...snapshot, previewDocument: null });
-    }
-    recordEdit();
-    return publishDocument(validation.document);
+    return commitDocument(snapshot.previewDocument);
   }
 
   /** Restores the committed document view and discards the preview. */
@@ -499,7 +495,7 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     if (preview === null && snapshot.previewDocument === null) {
       return noChange();
     }
-    clearPreview();
+    clearPreviewPatch();
     return publish({ ...snapshot, previewDocument: null });
   }
 

@@ -1,0 +1,8 @@
+/** Shared section and field classes for the property inspector. */
+export const SECTION_CLASS =
+  'flex shrink-0 flex-col gap-1.5 border-b border-[#E9E9E9] px-3.5 py-2.5';
+export const TITLE_CLASS = 'text-[12px] font-medium text-[#171717]';
+export const CONTROL_CLASS =
+  'flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-[#E4E4E4] bg-[#F7F7F7] px-2 text-[11px] text-[#777777] focus-within:border-ring';
+export const INPUT_CLASS =
+  'min-w-0 flex-1 appearance-none bg-transparent font-mono text-[12px] text-[#171717] outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
