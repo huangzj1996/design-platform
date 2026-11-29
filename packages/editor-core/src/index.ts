@@ -47,9 +47,12 @@ export {
   getPropertyValue,
   propertiesForElement,
   propertyDefinitionById,
+  propertyPatch,
+  resolvePropertyPath,
   type PropertyDefinition,
   type PropertyGroupDefinition,
   type PropertyGroupId,
+  type PropertyPath,
   type PropertyUnit,
   type PropertyValueKind,
 } from './properties';

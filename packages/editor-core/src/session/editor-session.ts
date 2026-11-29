@@ -246,8 +246,11 @@ export function createEditorSession(document: DesignDocument): EditorSession {
   let undoStack: DesignDocument[] = [];
   /** Documents superseded by undo, most recently undone last. */
   let redoStack: DesignDocument[] = [];
-  /** Merged patch behind the current preview; never part of history. */
-  let preview: { elementId: string; patch: ElementPatch } | null = null;
+  /**
+   * Element whose uncommitted edits back `previewDocument`; never part of
+   * history.
+   */
+  let previewElementId: string | null = null;
 
   function publish(next: EditorSnapshot): EditorCommandResult {
     snapshot = next;
@@ -297,16 +300,16 @@ export function createEditorSession(document: DesignDocument): EditorSession {
   }
 
   /**
-   * Drops the merged patch behind the preview without touching the committed
-   * document or the snapshot.
+   * Drops the previewed element without touching the committed document or
+   * the snapshot.
    */
-  function clearPreviewPatch(): void {
-    preview = null;
+  function clearPreview(): void {
+    previewElementId = null;
   }
 
   /** Publishes an edited or restored document, keeping valid selections. */
   function publishDocument(document: DesignDocument): EditorCommandResult {
-    clearPreviewPatch();
+    clearPreview();
     const selectedElementIds = normalizeSelection(
       snapshot.selectedElementIds,
       document,
@@ -333,7 +336,7 @@ export function createEditorSession(document: DesignDocument): EditorSession {
       if (snapshot.previewDocument === null) {
         return noChange();
       }
-      clearPreviewPatch();
+      clearPreview();
       return publish({ ...snapshot, previewDocument: null });
     }
     recordEdit();
@@ -467,16 +470,18 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     if (findElement(snapshot.document, command.elementId) === undefined) {
       return elementNotFound(command.elementId, '预览');
     }
-    const patch =
-      preview?.elementId === command.elementId
-        ? { ...preview.patch, ...command.patch }
-        : { ...command.patch };
-    const document = updateElement(snapshot.document, command.elementId, patch);
+    // Apply the patch on top of the current preview of the same element so
+    // repeated edits accumulate; a different element starts from committed.
+    const base =
+      previewElementId === command.elementId
+        ? (snapshot.previewDocument ?? snapshot.document)
+        : snapshot.document;
+    const document = updateElement(base, command.elementId, command.patch);
     const validation = validateDesignDocument(document);
     if (!validation.ok) {
       return invalid(validation.errors);
     }
-    preview = { elementId: command.elementId, patch };
+    previewElementId = command.elementId;
     return publish({ ...snapshot, previewDocument: validation.document });
   }
 
@@ -493,10 +498,10 @@ export function createEditorSession(document: DesignDocument): EditorSession {
 
   /** Restores the committed document view and discards the preview. */
   function cancelPreviewCommand(): EditorCommandResult {
-    if (preview === null && snapshot.previewDocument === null) {
+    if (previewElementId === null && snapshot.previewDocument === null) {
       return noChange();
     }
-    clearPreviewPatch();
+    clearPreview();
     return publish({ ...snapshot, previewDocument: null });
   }
 

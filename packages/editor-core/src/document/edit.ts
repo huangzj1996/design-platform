@@ -1,5 +1,6 @@
 import {
   DESIGN_DOCUMENT_VERSION,
+  isPlainObject,
   type DesignDocument,
   type DesignElement,
   type ElementType,
@@ -186,6 +187,26 @@ export function updateElement(
   };
 }
 
+/**
+ * Merges one patch value into the current value. Plain objects merge
+ * recursively so a nested patch keeps sibling fields; an explicit undefined
+ * removes that key. Arrays and scalars replace the current value.
+ */
+function mergePatchValue(current: unknown, value: unknown): unknown {
+  if (!isPlainObject(current) || !isPlainObject(value)) {
+    return value;
+  }
+  const merged: Record<string, unknown> = { ...current };
+  for (const [key, nested] of Object.entries(value)) {
+    if (nested === undefined) {
+      delete merged[key];
+    } else {
+      merged[key] = mergePatchValue(merged[key], nested);
+    }
+  }
+  return merged;
+}
+
 function applyElementPatch(
   element: DesignElement,
   patch: ElementPatch,
@@ -195,7 +216,7 @@ function applyElementPatch(
     if (value === undefined) {
       delete next[key];
     } else {
-      next[key] = value;
+      next[key] = mergePatchValue(next[key], value);
     }
   }
   return next as DesignElement;

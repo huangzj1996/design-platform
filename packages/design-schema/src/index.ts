@@ -4,6 +4,11 @@ import type { DesignElement } from './validation';
 export * from './diagnostics';
 export { isHexColor, isOneOf, isPlainObject } from './fields';
 export {
+  frameAlignItems,
+  frameJustifyContent,
+  frameLayouts,
+} from './layout-values';
+export {
   findLayoutNode,
   layoutIssueToDiagnostic,
   measureText,
