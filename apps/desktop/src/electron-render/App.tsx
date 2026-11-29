@@ -21,9 +21,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type {
   AppSession,
+  ChooseImageAssetInput,
+  ChooseImageAssetResult,
   CreateDesignFileResult,
   DesignAiApi,
   DeleteDesignFileResult,
+  LoadImageAssetsInput,
+  LoadImageAssetsResult,
   OpenDesignFileResult,
   RenameDesignFileInput,
   RenameDesignFileResult,
@@ -69,6 +73,7 @@ import {
 } from './property-drafts';
 import { TabBar } from './TabBar';
 import { useAutosave } from './use-autosave';
+import { useImageAssets } from './use-image-assets';
 import {
   HOME_TAB_ID,
   activateProjectTab,
@@ -110,6 +115,14 @@ export interface AppProps {
     input: RenameDesignFileInput,
   ) => Promise<RenameDesignFileResult>;
   deleteDesignFile?: (filePath: string) => Promise<DeleteDesignFileResult>;
+  /** Lets the user pick a local image and copies it beside the design. */
+  chooseImageAsset?: (
+    input: ChooseImageAssetInput,
+  ) => Promise<ChooseImageAssetResult>;
+  /** Resolves stored image references into sources the canvas can load. */
+  loadImageAssets?: (
+    input: LoadImageAssetsInput,
+  ) => Promise<LoadImageAssetsResult>;
   loadSession?: () => Promise<AppSession>;
   saveSession?: (session: AppSession) => Promise<void>;
   subscribeCloseRequest?: (listener: () => void) => () => void;
@@ -156,6 +169,18 @@ async function deleteThroughBridge(
   filePath: string,
 ): Promise<DeleteDesignFileResult> {
   return requireDesignAi('删除').deleteDesignFile(filePath);
+}
+
+async function chooseImageThroughBridge(
+  input: ChooseImageAssetInput,
+): Promise<ChooseImageAssetResult> {
+  return requireDesignAi('选择图片').chooseImageAsset(input);
+}
+
+async function loadImagesThroughBridge(
+  input: LoadImageAssetsInput,
+): Promise<LoadImageAssetsResult> {
+  return requireDesignAi('加载图片').loadImageAssets(input);
 }
 
 async function loadSessionThroughBridge(): Promise<AppSession> {
@@ -227,6 +252,8 @@ export function App({
   saveDesignFile = saveThroughBridge,
   renameDesignFile = renameThroughBridge,
   deleteDesignFile = deleteThroughBridge,
+  chooseImageAsset = chooseImageThroughBridge,
+  loadImageAssets = loadImagesThroughBridge,
   loadSession = loadSessionThroughBridge,
   saveSession = saveSessionThroughBridge,
   subscribeCloseRequest = subscribeThroughBridge,
@@ -285,6 +312,7 @@ export function App({
 
   const activeProject = activeProjectOf(workspace);
   const editorState = activeProject?.state ?? initialEditorState;
+  const document = documentOf(editorState);
   const editorStateRef = useRef(editorState);
   editorStateRef.current = editorState;
   const workspaceRef = useRef(workspace);
@@ -298,6 +326,14 @@ export function App({
   /** Keeps the initial empty state from overwriting the stored session. */
   const sessionReadyRef = useRef(false);
   const lastSavedSessionRef = useRef<string | null>(null);
+
+  // Image references resolve through the main process; only a changed set
+  // re-reads assets, so typing and element edits stay cheap.
+  const {
+    sources: imageSources,
+    errors: imageErrors,
+    retry: retryImages,
+  } = useImageAssets(document, editorState.filePath, loadImageAssets);
 
   useEffect(() => {
     let cancelled = false;
@@ -822,6 +858,24 @@ export function App({
     return true;
   };
 
+  /** Copies a local image beside the design and returns its stored reference. */
+  const handleChooseImage = async (): Promise<string | undefined> => {
+    try {
+      const result = await chooseImageAsset({
+        filePath: editorStateRef.current.filePath,
+      });
+      if (result.status === 'chosen') {
+        return result.url;
+      }
+      if (result.status === 'failed') {
+        setInputNotice(result.errors[0]?.message ?? '无法复制图片资源');
+      }
+    } catch (error) {
+      setInputNotice(errorMessage(error));
+    }
+    return undefined;
+  };
+
   const handleUpdate = (patch: ElementPatch) => {
     updateActiveEditor((current) => {
       const committed = commitPreviewInState(current);
@@ -913,7 +967,6 @@ export function App({
     updateActiveEditor((current) => redoInState(cancelPreviewInState(current)));
   };
 
-  const document = documentOf(editorState);
   const showingHome = workspace.activeTabId === HOME_TAB_ID;
   const diagnostics = showingHome
     ? workspace.homeDiagnostics
@@ -1030,6 +1083,10 @@ export function App({
             <Editor
               document={document}
               previewDocument={previewDocumentOf(editorState)}
+              imageSources={imageSources}
+              imageErrors={imageErrors}
+              onRetryImage={retryImages}
+              onChooseImage={handleChooseImage}
               selectionIds={selectionIdsOf(editorState)}
               inspectorExpanded={inspectorExpandedOf(editorState)}
               tabBar={tabBar}

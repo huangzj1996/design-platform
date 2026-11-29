@@ -3,16 +3,20 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_GRADIENT_RADIUS,
   DEFAULT_GRADIENT_STOPS,
+  DEFAULT_IMAGE_FIT_MODE,
   DEFAULT_MESH_GRADIENT_POINTS,
   DEFAULT_SOLID_FILL_COLOR,
   addSolidFillLayer,
   createGradientFillLayer,
+  createImageFillLayer,
   hexColorAlphaPercent,
   hexColorRgb,
   moveFillLayer,
   normalizeHexColor,
   removeFillLayer,
   setFillLayerColor,
+  setFillLayerImageMode,
+  setFillLayerImageUrl,
   setFillLayerOpacity,
   setFillLayerType,
   setGradientFillType,
@@ -342,5 +346,85 @@ describe('gradient geometry edits', () => {
     });
     expect(setMeshPoint([mesh], 0, 5, 0, { x: 0.2 })).toEqual([mesh]);
     expect(setMeshPoint([linear], 0, 0, 0, { x: 0.2 })).toEqual([linear]);
+  });
+});
+
+describe('image fill layers', () => {
+  const solid: FillLayer = {
+    type: 'color',
+    color: '#112233',
+    opacity: 0.4,
+  };
+  const image: FillLayer = {
+    type: 'image',
+    url: 'assets/photo.png',
+    mode: 'cover',
+  };
+
+  it('creates a valid image layer with the default fit mode', () => {
+    expect(DEFAULT_IMAGE_FIT_MODE).toBe('cover');
+    expect(createImageFillLayer('assets/photo.png')).toEqual(image);
+    expect(
+      createImageFillLayer('https://example.com/photo.png', {
+        mode: 'contain',
+        opacity: 0.5,
+      }),
+    ).toEqual({
+      type: 'image',
+      url: 'https://example.com/photo.png',
+      mode: 'contain',
+      opacity: 0.5,
+    });
+
+    const result = validateDesignDocument({
+      version: 2,
+      children: [
+        {
+          id: 'shape',
+          type: 'rectangle',
+          width: 80,
+          height: 40,
+          fill: [createImageFillLayer('assets/photo.png')],
+        },
+      ],
+    });
+    expect(result.ok).toBe(true);
+  });
+
+  it('updates one image layer url and fit mode without touching others', () => {
+    expect(setFillLayerImageUrl([solid, image], 1, 'assets/b.png')).toEqual([
+      solid,
+      { ...image, url: 'assets/b.png' },
+    ]);
+    expect(setFillLayerImageMode([solid, image], 1, 'stretch')).toEqual([
+      solid,
+      { ...image, mode: 'stretch' },
+    ]);
+    expect(setFillLayerImageMode([image], 0, undefined)).toEqual([
+      { type: 'image', url: 'assets/photo.png' },
+    ]);
+    // Other layer types and out-of-range indices stay untouched.
+    expect(setFillLayerImageUrl([solid], 0, 'assets/b.png')).toEqual([solid]);
+    expect(setFillLayerImageUrl([image], 5, 'assets/b.png')).toEqual([image]);
+    expect(setFillLayerImageMode([solid], 0, 'contain')).toEqual([solid]);
+  });
+
+  it('switches a layer to an image fill keeping opacity and other layers', () => {
+    const switched = setFillLayerType([solid, solid], 1, 'image', {
+      url: 'assets/photo.png',
+      mode: 'contain',
+    });
+    expect(switched[0]).toBe(solid);
+    expect(switched[1]).toEqual({
+      type: 'image',
+      url: 'assets/photo.png',
+      mode: 'contain',
+      opacity: 0.4,
+    });
+
+    // Switching an image back to a solid drops its image-only fields.
+    expect(setFillLayerType([image], 0, 'color')).toEqual([
+      { type: 'color', color: DEFAULT_SOLID_FILL_COLOR },
+    ]);
   });
 });

@@ -9,11 +9,14 @@ import {
   type LayoutBox,
   type LayoutNode,
 } from '@design-ai/design-schema';
-import type {
-  FillLayer,
-  GradientFillLayer,
-  GradientPoint,
-  GradientStop,
+import {
+  DEFAULT_IMAGE_FIT_MODE,
+  type FillLayer,
+  type GradientFillLayer,
+  type GradientPoint,
+  type GradientStop,
+  type ImageFillLayer,
+  type ImageFitMode,
 } from '../fill-layers';
 import { ICON_VIEWBOX_SIZE, iconPaintKey, type IconPaintMap } from './icons';
 import { meshGradientImageUrl } from './mesh-gradient';
@@ -63,6 +66,12 @@ export interface LeaferScene {
 export interface LeaferSceneOptions {
   /** Resolved icon paints keyed by `iconPaintKey`. Missing icons use a placeholder. */
   icons?: IconPaintMap;
+  /**
+   * Maps a declared image reference to a loadable source, such as a data URL
+   * for a copied local asset. Returning `undefined` hides that image layer;
+   * omitted, declarations are passed to the canvas verbatim.
+   */
+  resolveImageUrl?: (url: string) => string | undefined;
 }
 
 const DEFAULT_FOREGROUND_COLOR = '#1f2328';
@@ -101,13 +110,23 @@ interface SceneGradientPaint {
   opacity?: number;
 }
 
-/** Image paint used to rasterize a mesh gradient into the real canvas. */
+/** Image paint mode understood by Leafer's fill renderer. */
+type SceneImagePaintMode = 'cover' | 'fit' | 'stretch';
+
+/** Image paint used by image layers and rasterized mesh gradients. */
 interface SceneImagePaint {
   type: 'image';
   url: string;
-  mode: 'stretch';
+  mode: SceneImagePaintMode;
   opacity?: number;
 }
+
+/** Design fit modes mapped onto Leafer paint modes. */
+const IMAGE_PAINT_MODES: Readonly<Record<ImageFitMode, SceneImagePaintMode>> = {
+  cover: 'cover',
+  contain: 'fit',
+  stretch: 'stretch',
+};
 
 type Paint =
   | string
@@ -246,10 +265,36 @@ function gradientPaint(
       };
 }
 
+/**
+ * Image paint for one image layer. An empty reference or a source the caller
+ * cannot resolve (for example, a failed local asset) produces no paint.
+ */
+function imagePaint(
+  layer: ImageFillLayer,
+  variables: Readonly<DesignVariables>,
+  resolveImageUrl: LeaferSceneOptions['resolveImageUrl'],
+): SceneImagePaint | undefined {
+  const url = resolvedString(layer.url, variables);
+  if (url === undefined || url === '') {
+    return undefined;
+  }
+  const source = resolveImageUrl === undefined ? url : resolveImageUrl(url);
+  if (source === undefined) {
+    return undefined;
+  }
+  return {
+    type: 'image',
+    url: source,
+    mode: IMAGE_PAINT_MODES[layer.mode ?? DEFAULT_IMAGE_FIT_MODE],
+    ...paintOpacity(layer, variables),
+  };
+}
+
 /** Maps v2 fill layers onto Leafer paints, preserving their order. */
 function fillPaint(
   layers: readonly FillLayer[] | undefined,
   variables: Readonly<DesignVariables>,
+  resolveImageUrl: LeaferSceneOptions['resolveImageUrl'],
 ): Paint | Paint[] | undefined {
   const paints: Paint[] = [];
   for (const layer of layers ?? []) {
@@ -266,6 +311,13 @@ function fillPaint(
     }
     if (layer.type === 'gradient') {
       const paint = gradientPaint(layer, variables);
+      if (paint !== undefined) {
+        paints.push(paint);
+      }
+      continue;
+    }
+    if (layer.type === 'image') {
+      const paint = imagePaint(layer, variables, resolveImageUrl);
       if (paint !== undefined) {
         paints.push(paint);
       }
@@ -332,6 +384,7 @@ interface StrokeInput {
 function elementStroke(
   element: DesignElement,
   variables: Readonly<DesignVariables>,
+  resolveImageUrl: LeaferSceneOptions['resolveImageUrl'],
 ): StrokeInput {
   const stroke = element.stroke;
   if (stroke === undefined) {
@@ -339,7 +392,7 @@ function elementStroke(
   }
   const style = stroke.style ?? 'solid';
   return {
-    stroke: fillPaint(stroke.fill, variables),
+    stroke: fillPaint(stroke.fill, variables, resolveImageUrl),
     strokeWidth: resolvedNumber(stroke.width, variables) ?? 1,
     strokeAlign: STROKE_ALIGNMENTS[stroke.alignment ?? 'center'],
     dashPattern: dashPatternFor(style),
@@ -389,11 +442,12 @@ function nodeInput(
   element: DesignElement,
   box: LayoutBox,
   variables: Readonly<DesignVariables>,
+  resolveImageUrl: LeaferSceneOptions['resolveImageUrl'],
 ) {
   return {
     ...baseNodeInput(element, box, variables),
-    fill: fillPaint(element.fill, variables),
-    ...elementStroke(element, variables),
+    fill: fillPaint(element.fill, variables, resolveImageUrl),
+    ...elementStroke(element, variables, resolveImageUrl),
     cornerRadius: elementCornerRadius(element, variables),
   };
 }
@@ -521,13 +575,25 @@ function createElementNode(
 ): { node: UI; text?: string; icon?: LeaferSceneIcon } {
   switch (element.type) {
     case 'frame':
-      return { node: new Box(nodeInput(element, box, variables)) };
+      return {
+        node: new Box(
+          nodeInput(element, box, variables, options.resolveImageUrl),
+        ),
+      };
     case 'rectangle':
-      return { node: new Rect(nodeInput(element, box, variables)) };
+      return {
+        node: new Rect(
+          nodeInput(element, box, variables, options.resolveImageUrl),
+        ),
+      };
     case 'ellipse':
-      return { node: new Ellipse(nodeInput(element, box, variables)) };
+      return {
+        node: new Ellipse(
+          nodeInput(element, box, variables, options.resolveImageUrl),
+        ),
+      };
     case 'text': {
-      const input = nodeInput(element, box, variables);
+      const input = nodeInput(element, box, variables, options.resolveImageUrl);
       const textFields = textInput(element, box, variables);
       return {
         node: new Text({

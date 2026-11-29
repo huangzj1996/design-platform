@@ -807,3 +807,117 @@ describe('gradient paint adaptation', () => {
     expect(paints[2]).toBe('#ffffff80');
   });
 });
+
+describe('image paint adaptation', () => {
+  const imageDocument = documentFrom({
+    version: 2,
+    variables: {
+      photo: { type: 'string', value: 'assets/local.png' },
+      remote: { type: 'string', value: 'https://example.com/remote.png' },
+    },
+    children: [
+      {
+        id: 'cover',
+        type: 'rectangle',
+        width: 100,
+        height: 50,
+        fill: [
+          { type: 'color', color: '#112233' },
+          { type: 'image', url: '$photo', mode: 'cover', opacity: 0.5 },
+        ],
+      },
+      {
+        id: 'contain',
+        type: 'rectangle',
+        width: 100,
+        height: 50,
+        fill: [{ type: 'image', url: '$remote', mode: 'contain' }],
+      },
+      {
+        id: 'stretch',
+        type: 'rectangle',
+        width: 100,
+        height: 50,
+        fill: [{ type: 'image', url: 'assets/stretch.png', mode: 'stretch' }],
+      },
+      {
+        id: 'default-mode',
+        type: 'rectangle',
+        width: 100,
+        height: 50,
+        fill: [{ type: 'image', url: 'assets/default.png' }],
+      },
+      {
+        id: 'empty',
+        type: 'rectangle',
+        width: 100,
+        height: 50,
+        fill: [
+          { type: 'color', color: '#ffffff' },
+          { type: 'image', url: '' },
+        ],
+      },
+    ],
+  });
+
+  it('maps fit modes and layer opacity onto Leafer image paints', () => {
+    expect(
+      findNode(createLeaferScene(imageDocument).roots, 'cover').node.fill,
+    ).toEqual([
+      '#112233',
+      {
+        type: 'image',
+        url: 'assets/local.png',
+        mode: 'cover',
+        opacity: 0.5,
+      },
+    ]);
+    expect(
+      findNode(createLeaferScene(imageDocument).roots, 'contain').node.fill,
+    ).toEqual({
+      type: 'image',
+      url: 'https://example.com/remote.png',
+      mode: 'fit',
+    });
+    expect(
+      findNode(createLeaferScene(imageDocument).roots, 'stretch').node.fill,
+    ).toEqual({
+      type: 'image',
+      url: 'assets/stretch.png',
+      mode: 'stretch',
+    });
+    expect(
+      findNode(createLeaferScene(imageDocument).roots, 'default-mode').node
+        .fill,
+    ).toEqual({
+      type: 'image',
+      url: 'assets/default.png',
+      mode: 'cover',
+    });
+  });
+
+  it('skips an image layer with an empty reference and keeps other layers', () => {
+    expect(
+      findNode(createLeaferScene(imageDocument).roots, 'empty').node.fill,
+    ).toBe('#ffffff');
+  });
+
+  it('resolves loadable sources and hides failed layers', () => {
+    const scene = createLeaferScene(imageDocument, {
+      resolveImageUrl: (url) =>
+        url === 'assets/local.png' ? 'data:image/png;base64,AAAA' : undefined,
+    });
+
+    expect(findNode(scene.roots, 'cover').node.fill).toEqual([
+      '#112233',
+      {
+        type: 'image',
+        url: 'data:image/png;base64,AAAA',
+        mode: 'cover',
+        opacity: 0.5,
+      },
+    ]);
+    expect(findNode(scene.roots, 'contain').node.fill).toBeUndefined();
+    expect(findNode(scene.roots, 'empty').node.fill).toBe('#ffffff');
+  });
+});

@@ -1,11 +1,13 @@
 import { createBlankDocument } from '@design-ai/editor-core';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
+  CHOOSE_IMAGE_ASSET_CHANNEL,
   CLOSE_REQUEST_CHANNEL,
   CONFIRM_CLOSE_CHANNEL,
   CREATE_DESIGN_FILE_CHANNEL,
   DELETE_DESIGN_FILE_CHANNEL,
   HOME_SESSION_TAB,
+  LOAD_IMAGE_ASSETS_CHANNEL,
   LOAD_SESSION_CHANNEL,
   OPEN_DESIGN_FILE_CHANNEL,
   OPEN_DESIGN_FILE_PATH_CHANNEL,
@@ -109,6 +111,24 @@ describe('preload bridge', () => {
     expect(electron.invoke).toHaveBeenCalledWith(
       DELETE_DESIGN_FILE_CHANNEL,
       '/tmp/原稿.json',
+    );
+  });
+
+  it('chooses and copies an image through its dedicated channel', async () => {
+    const input = { filePath: '/tmp/设计稿.json' };
+    await exposedApi.chooseImageAsset(input);
+    expect(electron.invoke).toHaveBeenCalledWith(
+      CHOOSE_IMAGE_ASSET_CHANNEL,
+      input,
+    );
+  });
+
+  it('resolves image assets through their dedicated channel', async () => {
+    const input = { filePath: '/tmp/设计稿.json', urls: ['assets/a.png'] };
+    await exposedApi.loadImageAssets(input);
+    expect(electron.invoke).toHaveBeenCalledWith(
+      LOAD_IMAGE_ASSETS_CHANNEL,
+      input,
     );
   });
 

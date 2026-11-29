@@ -73,12 +73,19 @@ export interface CanvasSelection {
   sizeTag: CanvasSizeTag;
 }
 
+/** Maps a stored image reference to a loadable canvas source. */
+export type CanvasImageResolver = (url: string) => string | undefined;
+
 /** Builds the mountable node tree consumed by the canvas engine. */
 export function buildCanvasScene(
   document: DesignDocument,
   icons?: IconPaintMap,
+  resolveImageUrl?: CanvasImageResolver,
 ): CanvasScene {
-  return createLeaferScene(document, { icons });
+  return createLeaferScene(document, {
+    icons,
+    ...(resolveImageUrl === undefined ? {} : { resolveImageUrl }),
+  });
 }
 
 function resolvedString(
@@ -113,6 +120,50 @@ export function collectCanvasIconKeys(document: DesignDocument): string[] {
 
   visit(document.children);
   return [...keys].sort();
+}
+
+/** Image references declared by one element's fill and stroke. */
+function elementImageUrls(
+  element: DesignElement,
+  variables: Readonly<DesignVariables>,
+): string[] {
+  const urls: string[] = [];
+  const collect = (layers: DesignElement['fill']): void => {
+    for (const layer of layers ?? []) {
+      if (layer.type !== 'image') {
+        continue;
+      }
+      const url = resolvedString(layer.url, variables);
+      if (url !== undefined && url !== '') {
+        urls.push(url);
+      }
+    }
+  };
+  collect(element.fill);
+  collect(element.stroke?.fill);
+  return urls;
+}
+
+/**
+ * Unique image references the document needs loaded, in traversal order.
+ * Variable-bound references are resolved to their declared value.
+ */
+export function collectCanvasImageUrls(document: DesignDocument): string[] {
+  const urls = new Set<string>();
+
+  const visit = (elements: readonly DesignElement[]): void => {
+    for (const element of elements) {
+      for (const url of elementImageUrls(element, document.variables)) {
+        urls.add(url);
+      }
+      if (element.type === 'frame') {
+        visit(element.children ?? []);
+      }
+    }
+  };
+
+  visit(document.children);
+  return [...urls];
 }
 
 /** Loads the resolved paints for every icon key a document references. */

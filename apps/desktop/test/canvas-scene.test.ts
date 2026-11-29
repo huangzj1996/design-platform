@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildCanvasScene,
   collectCanvasIconKeys,
+  collectCanvasImageUrls,
   collectSceneSubtreeIds,
   findCanvasDropTarget,
   findCanvasSelection,
@@ -633,5 +634,69 @@ describe('findCanvasDropTarget auto-layout insertion', () => {
       findCanvasDropTarget(autoScene, { x: 70, y: 70 }, draggedOne).insertion
         ?.line.x,
     ).toBe(55);
+  });
+});
+
+const imageDocument = documentFrom({
+  version: 2,
+  variables: {
+    photo: { type: 'string', value: 'assets/photo.png' },
+  },
+  children: [
+    {
+      id: 'card',
+      type: 'frame',
+      width: 120,
+      height: 80,
+      fill: [{ type: 'image', url: '$photo', mode: 'contain' }],
+      stroke: {
+        fill: [{ type: 'image', url: 'assets/stroke.png', mode: 'stretch' }],
+        width: 2,
+      },
+      children: [
+        {
+          id: 'inner',
+          type: 'rectangle',
+          width: 20,
+          height: 20,
+          fill: [{ type: 'image', url: 'assets/photo.png' }],
+        },
+        {
+          id: 'empty',
+          type: 'rectangle',
+          width: 20,
+          height: 20,
+          fill: [{ type: 'image', url: '' }],
+        },
+      ],
+    },
+  ],
+});
+
+describe('canvas image assets', () => {
+  it('collects resolved image references from fills and strokes', () => {
+    expect(collectCanvasImageUrls(imageDocument)).toEqual([
+      'assets/photo.png',
+      'assets/stroke.png',
+    ]);
+  });
+
+  it('passes resolved sources and fit modes to the scene paints', () => {
+    const scene = buildCanvasScene(imageDocument, undefined, (url) =>
+      url === 'assets/photo.png' ? 'data:image/png;base64,AAAA' : undefined,
+    );
+
+    expect(findSceneNode(scene, 'card').node.fill).toEqual({
+      type: 'image',
+      url: 'data:image/png;base64,AAAA',
+      mode: 'fit',
+    });
+    // Unresolved assets are hidden instead of painting a broken reference.
+    expect(findSceneNode(scene, 'card').node.stroke).toBeUndefined();
+    expect(findSceneNode(scene, 'inner').node.fill).toEqual({
+      type: 'image',
+      url: 'data:image/png;base64,AAAA',
+      mode: 'cover',
+    });
   });
 });

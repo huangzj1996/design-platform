@@ -64,6 +64,10 @@ function useCanvasIconPaints(
 export interface CanvasProps {
   document: DesignDocument | null;
   selectionId?: string | null;
+  /** Declared image references mapped to sources the canvas can load. */
+  imageSources?: ReadonlyMap<string, string>;
+  /** Image references whose load failed, mapped to their reason. */
+  imageErrors?: ReadonlyMap<string, string>;
   /** Canvas scale and offset; UI state only, never saved with the document. */
   viewport?: CanvasViewport;
   /** False while the hand tool owns pointer gestures, so taps do not select. */
@@ -90,6 +94,8 @@ export interface CanvasProps {
 export function Canvas({
   document,
   selectionId = null,
+  imageSources,
+  imageErrors,
   viewport = DEFAULT_CANVAS_VIEWPORT,
   selectable = true,
   onSelect,
@@ -126,9 +132,23 @@ export function Canvas({
   });
 
   const iconPaints = useCanvasIconPaints(document);
+  const resolveImageUrl = useMemo(() => {
+    if (imageSources === undefined && imageErrors === undefined) {
+      return undefined;
+    }
+    return (url: string) => {
+      if (imageErrors?.has(url) === true) {
+        return undefined;
+      }
+      return imageSources?.get(url) ?? url;
+    };
+  }, [imageSources, imageErrors]);
   const scene = useMemo(
-    () => (document === null ? null : buildCanvasScene(document, iconPaints)),
-    [document, iconPaints],
+    () =>
+      document === null
+        ? null
+        : buildCanvasScene(document, iconPaints, resolveImageUrl),
+    [document, iconPaints, resolveImageUrl],
   );
   const hasElements = scene !== null && scene.roots.length > 0;
   const selection = useMemo(
