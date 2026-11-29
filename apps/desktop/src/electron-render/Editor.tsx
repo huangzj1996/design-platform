@@ -186,9 +186,7 @@ export function Editor({
       onRedo();
     }
   });
-  const emitSave = useEffectEvent(() => {
-    onSave();
-  });
+  const emitSave = useEffectEvent(onSave);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {

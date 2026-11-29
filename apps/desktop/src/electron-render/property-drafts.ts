@@ -6,14 +6,17 @@ import { createContext } from 'react';
  * they must keep their input and warn before a save or navigation drops them.
  */
 export interface PropertyDraftRegistry {
-  /** Records whether one property input currently holds an invalid draft. */
-  setInvalid(propertyId: string, label: string, invalid: boolean): void;
+  /** Records that one property input currently holds an invalid draft. */
+  markInvalid(propertyId: string, label: string): void;
   /** Forgets a property input that unmounted or restored its committed value. */
   clear(propertyId: string): void;
-  /** Labels of every input whose draft is currently invalid. */
-  invalidLabels(): string[];
   /** Shows the correction prompt while keeping the invalid input in place. */
   promptInvalid(label: string): void;
+  /**
+   * Shows the correction prompt for the first invalid draft and reports
+   * whether one was open.
+   */
+  promptFirstInvalid(): boolean;
 }
 
 export const PropertyDraftContext = createContext<PropertyDraftRegistry | null>(

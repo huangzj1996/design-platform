@@ -244,17 +244,16 @@ export function App({
     const changed = () => {
       setDraftRevision((revision) => revision + 1);
     };
+    const prompt = (label: string) => {
+      setInputNotice(`“${label}”的输入无效，请修正后再继续。`);
+    };
     return {
-      setInvalid(propertyId, label, invalid) {
+      markInvalid(propertyId, label) {
         const drafts = invalidDraftsRef.current;
-        if (invalid) {
-          if (drafts.get(propertyId) === label) {
-            return;
-          }
-          drafts.set(propertyId, label);
-        } else if (!drafts.delete(propertyId)) {
+        if (drafts.get(propertyId) === label) {
           return;
         }
+        drafts.set(propertyId, label);
         changed();
       },
       clear(propertyId) {
@@ -262,11 +261,14 @@ export function App({
           changed();
         }
       },
-      invalidLabels() {
-        return [...invalidDraftsRef.current.values()];
-      },
-      promptInvalid(label) {
-        setInputNotice(`“${label}”的输入无效，请修正后再继续。`);
+      promptInvalid: prompt,
+      promptFirstInvalid() {
+        const label = invalidDraftsRef.current.values().next().value;
+        if (label === undefined) {
+          return false;
+        }
+        prompt(label);
+        return true;
       },
     };
   }, []);
@@ -423,23 +425,29 @@ export function App({
   };
 
   /**
+   * Commits an open property preview. The flush that follows reads rendered
+   * state, so render the committed snapshot synchronously before saving.
+   */
+  const commitOpenPreview = () => {
+    if (previewDocumentOf(editorStateRef.current) === null) {
+      return;
+    }
+    flushSync(() => {
+      updateActiveEditor(commitPreviewInState);
+    });
+  };
+
+  /**
    * Flushes pending edits before an action that closes, replaces or leaves the
    * current design. A failed save keeps the design open and records the action
    * for the retry entry.
    */
   const saveBeforeAction = async (action: PendingAction): Promise<boolean> => {
-    // An invalid draft is cancelled by its input; its committed values are
-    // already restored. Keep the reason visible while the boundary proceeds.
-    const invalidDraft = draftRegistry.invalidLabels()[0];
-    if (invalidDraft !== undefined) {
-      draftRegistry.promptInvalid(invalidDraft);
-    } else if (previewDocumentOf(editorStateRef.current) !== null) {
-      // Leaving, replacing or closing completes any legal property draft
-      // first. The flush below reads rendered state, so render the committed
-      // snapshot synchronously before asking it to save.
-      flushSync(() => {
-        updateActiveEditor(commitPreviewInState);
-      });
+    // An invalid draft never touched the document and its committed values
+    // are already restored, so keep its correction prompt visible while the
+    // navigation proceeds. Otherwise, commit the legal draft before saving.
+    if (!draftRegistry.promptFirstInvalid()) {
+      commitOpenPreview();
     }
     if (documentOf(editorStateRef.current) === null) {
       return true;
@@ -458,16 +466,9 @@ export function App({
    * committed values; its correction prompt replaces the commit.
    */
   const handleSave = async () => {
-    const invalidDraft = draftRegistry.invalidLabels()[0];
-    if (invalidDraft !== undefined) {
-      draftRegistry.promptInvalid(invalidDraft);
-    } else {
+    if (!draftRegistry.promptFirstInvalid()) {
       setInputNotice(null);
-      if (previewDocumentOf(editorStateRef.current) !== null) {
-        flushSync(() => {
-          updateActiveEditor(commitPreviewInState);
-        });
-      }
+      commitOpenPreview();
     }
     await flush();
   };
@@ -722,10 +723,7 @@ export function App({
   const handleSelect = (id: string | null) => {
     // An invalid input has already restored the committed preview. Its value
     // is dropped with the selection, so explain why before moving on.
-    const invalidDraft = draftRegistry.invalidLabels()[0];
-    if (invalidDraft !== undefined) {
-      draftRegistry.promptInvalid(invalidDraft);
-    }
+    draftRegistry.promptFirstInvalid();
     updateActiveEditor((current) =>
       selectElement(commitPreviewInState(current), id),
     );

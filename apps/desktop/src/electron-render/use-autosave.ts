@@ -19,8 +19,9 @@ export interface AutosaveOptions {
   filePath: string | null;
   dirty: boolean;
   /**
-   * A property preview is open. Uncommitted previews never save, and starting
-   * one pauses an already scheduled save until the edit completes or cancels.
+   * A property edit is open, either a legal preview or an invalid draft.
+   * Uncommitted previews never save, and starting an edit pauses an already
+   * scheduled save until it completes or cancels.
    */
   paused: boolean;
   /** Changes whenever a persistent edit is applied. */

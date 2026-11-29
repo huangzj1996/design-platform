@@ -162,13 +162,12 @@ function NumberPropertyControl({
   const element = context.element;
 
   // Switching tabs or selecting an element with the same id must not carry
-  // the previous element's draft into the new inspector, and an unmounted
-  // input no longer has an invalid draft to protect from a save.
+  // the previous element's draft into the new inspector. Cleanup also stops an
+  // unmounted input from protecting its invalid draft from a save.
   useEffect(() => {
     draftRef.current = null;
     invalidRef.current = false;
     cancelledRef.current = false;
-    draftRegistry?.clear(property.id);
     setDraftState(null);
     setInvalid(false);
     return () => {
@@ -191,7 +190,7 @@ function NumberPropertyControl({
     invalidRef.current = next;
     setInvalid(next);
     if (next) {
-      draftRegistry?.setInvalid(property.id, property.label, true);
+      draftRegistry?.markInvalid(property.id, property.label);
     } else {
       draftRegistry?.clear(property.id);
     }
