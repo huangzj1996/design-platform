@@ -1316,7 +1316,7 @@ describe('desktop editing workflow', () => {
     await click(layerRow('clipper'));
 
     await click(control('property-clip'));
-    await setInput('填充透明度', '40');
+    await setInput('第 1 层不透明度', '40');
     await setInput('不透明度', '80');
     await setInput('圆角', '12');
     await setInput('描边颜色', '#112233');
@@ -1325,7 +1325,7 @@ describe('desktop editing workflow', () => {
     await selectOption('描边线型', 'dashed');
 
     await click(layerRow('overflow'));
-    await setInput('填充透明度', '50');
+    await setInput('第 1 层不透明度', '50');
 
     await requestClose();
     const reopened = await readDesignFile(filePath);

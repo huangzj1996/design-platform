@@ -44,6 +44,22 @@ export {
   type PencilDiagnosticCode,
 } from './pencil/diagnostics';
 export {
+  DEFAULT_SOLID_FILL_COLOR,
+  addSolidFillLayer,
+  hexColorAlphaPercent,
+  hexColorRgb,
+  isValidHexColor,
+  moveFillLayer,
+  normalizeHexColor,
+  removeFillLayer,
+  setFillLayerColor,
+  setFillLayerOpacity,
+  withHexColorAlpha,
+  withHexColorRgb,
+  type ColorFillLayer,
+  type FillLayer,
+} from './fill-layers';
+export {
   PROPERTY_CONFIG,
   PROPERTY_GROUPS,
   commonPropertiesForElements,

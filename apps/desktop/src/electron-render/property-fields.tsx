@@ -38,6 +38,7 @@ import {
   SECTION_CLASS,
   TITLE_CLASS,
 } from './inspector-styles';
+import { FillPropertyControl } from './fill-control';
 import { PropertyDraftContext } from './property-drafts';
 
 type FrameElement = Extract<DesignElement, { type: 'frame' }>;
@@ -1360,6 +1361,41 @@ function BooleanPropertyControl({
   );
 }
 
+/**
+ * Multi-layer fill editor bound to the first selected element. A fill edit
+ * previews the same layer stack on every selected element and commits as one
+ * history step.
+ */
+function FillPropertyGroupControl({
+  property,
+  contexts,
+  onPreview,
+  onCommit,
+  onCancel,
+}: PropertyControlProps) {
+  const first = contexts[0];
+  if (first === undefined) {
+    return null;
+  }
+  return (
+    <FillPropertyControl
+      path={resolvePropertyPath(property, first.element.type)}
+      element={first.element}
+      variables={first.variables}
+      onPreview={(patch) =>
+        onPreview(
+          contexts.map((context) => ({
+            elementId: context.element.id,
+            patch,
+          })),
+        )
+      }
+      onCommit={onCommit}
+      onCancel={onCancel}
+    />
+  );
+}
+
 /** Chooses the control registered for a property's id or value kind. */
 function PropertyControl(props: PropertyControlProps) {
   switch (props.property.id) {
@@ -1370,6 +1406,8 @@ function PropertyControl(props: PropertyControlProps) {
       return <PaddingPropertyControl {...props} />;
   }
   switch (props.property.valueKind) {
+    case 'fill':
+      return <FillPropertyGroupControl {...props} />;
     case 'number':
       return <NumberPropertyControl {...props} />;
     case 'color':

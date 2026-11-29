@@ -1231,9 +1231,373 @@ describe('config-driven layout properties', () => {
   });
 });
 
+const multiFillDocument = {
+  version: 2,
+  children: [
+    {
+      id: 'shape',
+      type: 'rectangle',
+      width: 80,
+      height: 40,
+      fill: [
+        { type: 'color', color: '#112233' },
+        { type: 'color', color: '#dbeafe', opacity: 0.5 },
+      ],
+    },
+    {
+      id: 'caption',
+      type: 'text',
+      textStyle: { content: '标题', fontSize: 20 },
+    },
+    {
+      id: 'star',
+      type: 'icon',
+      library: 'lucide',
+      icon: 'star',
+      width: 24,
+      height: 24,
+    },
+  ],
+};
+
+function colorPicker(testId: string): HTMLInputElement {
+  const input = propertyControl(testId);
+  if (!(input instanceof HTMLInputElement)) {
+    throw new Error(`Color picker "${testId}" not found`);
+  }
+  return input;
+}
+
+async function setColorPicker(
+  testId: string,
+  value: string,
+  events: readonly ('input' | 'change')[] = ['input', 'change'],
+): Promise<void> {
+  const input = colorPicker(testId);
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(input) as object,
+      'value',
+    )?.set;
+    for (const type of events) {
+      setter?.call(input, value);
+      input.dispatchEvent(new Event(type, { bubbles: true }));
+    }
+  });
+  await settle(3);
+}
+
+function sceneFill(id: string): unknown {
+  return sceneNode(id).node.fill;
+}
+
+describe('multi-layer solid fills', () => {
+  it('shows applicable fill controls and lists layers top first', async () => {
+    await startWithDocument('fill-layers.json', multiFillDocument);
+    await selectLayer('shape');
+
+    expect(propertyControl('property-group-shape')).not.toBeNull();
+    expect(propertyControl('fill-section')).not.toBeNull();
+    expect(propertyControl('fill-add')).not.toBeNull();
+
+    // The panel lists the visually top-most layer first, while the document
+    // and the canvas keep the bottom-to-top order.
+    expect(propertyInput('第 1 层 HEX').value).toBe('#dbeafe');
+    expect(propertyInput('第 2 层 HEX').value).toBe('#112233');
+    expect(propertyInput('第 1 层不透明度').value).toBe('50');
+    expect(propertyInput('第 1 层颜色透明度').value).toBe('100');
+    expect(propertyInput('第 2 层不透明度').value).toBe('100');
+    expect(sceneFill('shape')).toEqual([
+      '#112233',
+      { type: 'solid', color: '#dbeafe', opacity: 0.5 },
+    ]);
+
+    await selectLayer('caption');
+    expect(propertyControl('fill-add')).not.toBeNull();
+    await click(propertyControl('fill-add')!);
+    expect(sceneFill('caption')).toBe('#f3f4f6');
+
+    await selectLayer('star');
+    expect(propertyControl('property-group-shape')).toBeNull();
+    expect(propertyControl('fill-add')).toBeNull();
+  });
+
+  it('adds a layer at the visual top as one undo step', async () => {
+    const filePath = await startWithDocument(
+      'fill-add.json',
+      multiFillDocument,
+    );
+    await selectLayer('shape');
+
+    await click(propertyControl('fill-add')!);
+
+    expect(propertyInput('第 1 层 HEX').value).toBe('#f3f4f6');
+    expect(propertyInput('第 2 层 HEX').value).toBe('#dbeafe');
+    expect(propertyInput('第 3 层 HEX').value).toBe('#112233');
+    expect(sceneFill('shape')).toEqual([
+      '#112233',
+      { type: 'solid', color: '#dbeafe', opacity: 0.5 },
+      '#f3f4f6',
+    ]);
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    await clickButton('撤销');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#dbeafe');
+    expect(sceneFill('shape')).toEqual([
+      '#112233',
+      { type: 'solid', color: '#dbeafe', opacity: 0.5 },
+    ]);
+
+    await clickButton('重做');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#f3f4f6');
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [
+        { type: 'color', color: '#112233' },
+        { type: 'color', color: '#dbeafe', opacity: 0.5 },
+        { type: 'color', color: '#f3f4f6' },
+      ],
+    });
+
+    await pageReload(filePath, 'shape');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#f3f4f6');
+    expect(propertyInput('第 3 层 HEX').value).toBe('#112233');
+  });
+
+  it('previews a HEX color and commits it as one undo step', async () => {
+    await startWithDocument('fill-hex.json', multiFillDocument);
+    await selectLayer('shape');
+
+    await setInput('第 1 层 HEX', '#ff0000');
+    expect(sceneFill('shape')).toEqual([
+      '#112233',
+      { type: 'solid', color: '#ff0000', opacity: 0.5 },
+    ]);
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    await pressKey('第 1 层 HEX', 'Enter');
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    await clickButton('撤销');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#dbeafe');
+    expect(sceneFill('shape')).toEqual([
+      '#112233',
+      { type: 'solid', color: '#dbeafe', opacity: 0.5 },
+    ]);
+  });
+
+  it('previews while picking a color and commits when the picker closes', async () => {
+    await startWithDocument('fill-picker.json', multiFillDocument);
+    await selectLayer('shape');
+
+    await setColorPicker('fill-color-1', '#00ff00', ['input']);
+    expect(sceneFill('shape')).toEqual([
+      '#112233',
+      { type: 'solid', color: '#00ff00', opacity: 0.5 },
+    ]);
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    await setColorPicker('fill-color-1', '#00ff00', ['change']);
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    await clickButton('撤销');
+    expect(sceneFill('shape')).toEqual([
+      '#112233',
+      { type: 'solid', color: '#dbeafe', opacity: 0.5 },
+    ]);
+  });
+
+  it('keeps color transparency and layer opacity independent across reopening', async () => {
+    const filePath = await startWithDocument('fill-transparency.json', {
+      version: 2,
+      children: [
+        {
+          id: 'shape',
+          type: 'rectangle',
+          width: 80,
+          height: 40,
+          fill: [{ type: 'color', color: '#dbeafe' }],
+        },
+      ],
+    });
+    await selectLayer('shape');
+
+    await setInput('第 1 层颜色透明度', '50');
+    expect(sceneFill('shape')).toBe('#dbeafe80');
+    await pressKey('第 1 层颜色透明度', 'Enter');
+    await setInput('第 1 层不透明度', '40');
+    await pressKey('第 1 层不透明度', 'Enter');
+
+    expect(sceneFill('shape')).toEqual({
+      type: 'solid',
+      color: '#dbeafe80',
+      opacity: 0.4,
+    });
+    await requestClose();
+
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [{ type: 'color', color: '#dbeafe80', opacity: 0.4 }],
+    });
+
+    await pageReload(filePath, 'shape');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#dbeafe80');
+    expect(propertyInput('第 1 层颜色透明度').value).toBe('50');
+    expect(propertyInput('第 1 层不透明度').value).toBe('40');
+    expect(sceneFill('shape')).toEqual({
+      type: 'solid',
+      color: '#dbeafe80',
+      opacity: 0.4,
+    });
+  });
+
+  it('reorders layers, saves the stored order and undoes the move', async () => {
+    const filePath = await startWithDocument(
+      'fill-reorder.json',
+      multiFillDocument,
+    );
+    await selectLayer('shape');
+
+    await click(propertyControl('fill-move-down-1')!);
+    expect(propertyInput('第 1 层 HEX').value).toBe('#112233');
+    expect(propertyInput('第 2 层 HEX').value).toBe('#dbeafe');
+    expect(sceneFill('shape')).toEqual([
+      { type: 'solid', color: '#dbeafe', opacity: 0.5 },
+      '#112233',
+    ]);
+
+    await clickButton('撤销');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#dbeafe');
+    expect(sceneFill('shape')).toEqual([
+      '#112233',
+      { type: 'solid', color: '#dbeafe', opacity: 0.5 },
+    ]);
+
+    await clickButton('重做');
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [
+        { type: 'color', color: '#dbeafe', opacity: 0.5 },
+        { type: 'color', color: '#112233' },
+      ],
+    });
+
+    await pageReload(filePath, 'shape');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#112233');
+    expect(propertyInput('第 2 层 HEX').value).toBe('#dbeafe');
+  });
+
+  it('deletes one layer and keeps the remaining order', async () => {
+    await startWithDocument('fill-delete-layer.json', multiFillDocument);
+    await selectLayer('shape');
+
+    await click(propertyControl('fill-remove-1')!);
+    expect(propertyControl('fill-layer-2')).toBeNull();
+    expect(propertyInput('第 1 层 HEX').value).toBe('#112233');
+    expect(sceneFill('shape')).toBe('#112233');
+
+    await clickButton('撤销');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#dbeafe');
+    expect(propertyInput('第 2 层 HEX').value).toBe('#112233');
+    expect(sceneFill('shape')).toEqual([
+      '#112233',
+      { type: 'solid', color: '#dbeafe', opacity: 0.5 },
+    ]);
+  });
+
+  it('cancels a fill preview with Escape without leaving a stale draft', async () => {
+    await startWithDocument('fill-escape.json', multiFillDocument);
+    await selectLayer('shape');
+
+    await setInput('第 1 层 HEX', '#ff0000');
+    expect(sceneFill('shape')).toEqual([
+      '#112233',
+      { type: 'solid', color: '#ff0000', opacity: 0.5 },
+    ]);
+
+    await pressKey('第 1 层 HEX', 'Escape');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#dbeafe');
+    expect(sceneFill('shape')).toEqual([
+      '#112233',
+      { type: 'solid', color: '#dbeafe', opacity: 0.5 },
+    ]);
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    await click(propertyControl('fill-add')!);
+    expect(propertyInput('第 1 层 HEX').value).toBe('#f3f4f6');
+    expect(propertyInput('第 2 层 HEX').value).toBe('#dbeafe');
+    expect(propertyInput('第 3 层 HEX').value).toBe('#112233');
+  });
+
+  it('keeps an invalid HEX out of the preview, history and saved file', async () => {
+    const filePath = await startWithDocument('fill-invalid.json', {
+      version: 2,
+      children: [
+        {
+          id: 'shape',
+          type: 'rectangle',
+          width: 80,
+          height: 40,
+          fill: [{ type: 'color', color: '#112233' }],
+        },
+      ],
+    });
+    await selectLayer('shape');
+
+    await setInput('第 1 层 HEX', 'not-a-color');
+    expect(sceneFill('shape')).toBe('#112233');
+    expect(buttonByText('撤销').disabled).toBe(true);
+    expect(propertyInput('第 1 层 HEX').getAttribute('aria-invalid')).toBe(
+      'true',
+    );
+
+    await blur('第 1 层 HEX');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#112233');
+    await requestClose();
+
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [{ type: 'color', color: '#112233' }],
+    });
+  });
+
+  it('removes the last layer into no fill and restores it with undo', async () => {
+    const filePath = await startWithDocument('fill-empty.json', {
+      version: 2,
+      children: [
+        {
+          id: 'shape',
+          type: 'rectangle',
+          width: 80,
+          height: 40,
+          fill: [{ type: 'color', color: '#112233' }],
+        },
+      ],
+    });
+    await selectLayer('shape');
+
+    await click(propertyControl('fill-remove-1')!);
+    expect(propertyControl('fill-layer-1')).toBeNull();
+    expect(sceneFill('shape')).toBeUndefined();
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    await clickButton('撤销');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#112233');
+    expect(sceneFill('shape')).toBe('#112233');
+
+    await click(propertyControl('fill-remove-1')!);
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).not.toHaveProperty('fill');
+  });
+});
+
 /** Re-renders the current app after reopening the saved file. */
-async function pageReload(filePath: string): Promise<void> {
+async function pageReload(filePath: string, elementId = 'item'): Promise<void> {
   await openJson(filePath);
   await clickButton('打开设计稿');
-  await selectLayer('item');
+  await selectLayer(elementId);
 }

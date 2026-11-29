@@ -27,6 +27,8 @@
     "oneline",
     "reparent",
     "reparents",
+    "rrggbb",
+    "rrggbbaa",
     "selecto",
     "shadcn",
     "startable",

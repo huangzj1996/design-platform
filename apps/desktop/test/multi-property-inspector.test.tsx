@@ -329,7 +329,8 @@ describe('multi-selection property inspector', () => {
     expect(propertyControl('position-section')).not.toBeNull();
     expect(propertyControl('appearance-section')).not.toBeNull();
     expect(propertyControl('dimensions-section')).toBeNull();
-    expect(propertyControl('fill-section')).toBeNull();
+    // Both rectangles declare a fill, so the shape group offers it too.
+    expect(propertyControl('fill-section')).not.toBeNull();
     expect(propertyControl('text-section')).toBeNull();
 
     for (const label of ['X', 'Y', '旋转', '不透明度', '圆角']) {

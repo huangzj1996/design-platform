@@ -25,7 +25,6 @@ import {
   Download,
   Frame,
   Layers,
-  Minus,
   PanelRightClose,
   PanelRightOpen,
   Plus,
@@ -37,7 +36,6 @@ import type { ChangeEvent, ReactNode } from 'react';
 import { useId, useMemo, useState } from 'react';
 import { ELEMENT_TYPE_LABELS, selectionLabel } from './element-labels';
 import {
-  COLOR_SWATCH_CLASS,
   CONTROL_CLASS,
   INPUT_CLASS,
   SECTION_ACTION_CLASS,
@@ -70,7 +68,6 @@ interface PropertiesPanelProps extends InspectorFieldsProps {
 
 type TextElement = Extract<DesignElement, { type: 'text' }>;
 type IconElement = Extract<DesignElement, { type: 'icon' }>;
-type FillLayer = NonNullable<DesignElement['fill']>[number];
 
 const CHILD_TYPES: readonly ElementType[] = [
   'text',
@@ -98,56 +95,8 @@ const ALIGNMENT_BUTTONS: ReadonlyArray<{
   { alignment: 'bottom', label: '底部对齐', icon: AlignEndVertical },
 ];
 
-function normalizeColor(value: string | undefined): string {
-  return value !== undefined && /^#[0-9a-f]{6}$/i.test(value)
-    ? value
-    : '#000000';
-}
-
 function numericOrUndefined(value: unknown): number | undefined {
   return typeof value === 'number' ? value : undefined;
-}
-
-function colorFill(layers: readonly FillLayer[] | undefined) {
-  return layers?.find((layer) => layer.type === 'color');
-}
-
-function withFillColor(
-  layers: readonly FillLayer[] | undefined,
-  color: string,
-): FillLayer[] {
-  const next = [...(layers ?? [])];
-  const index = next.findIndex((layer) => layer.type === 'color');
-  if (index < 0) {
-    next.push({ type: 'color', color });
-    return next;
-  }
-  const current = next[index];
-  next[index] =
-    current?.type === 'color' && current.opacity !== undefined
-      ? { type: 'color', color, opacity: current.opacity }
-      : { type: 'color', color };
-  return next;
-}
-
-function withFillOpacity(
-  layers: readonly FillLayer[] | undefined,
-  opacity: number | undefined,
-): FillLayer[] {
-  const next = [...(layers ?? [])];
-  const index = next.findIndex((layer) => layer.type === 'color');
-  if (index < 0) {
-    return next;
-  }
-  const current = next[index];
-  if (current?.type !== 'color') {
-    return next;
-  }
-  next[index] =
-    opacity === undefined
-      ? { type: 'color', color: current.color }
-      : { type: 'color', color: current.color, opacity };
-  return next;
 }
 
 interface NumberFieldProps {
@@ -236,31 +185,6 @@ function TextField({ label, value, onChange }: TextFieldProps) {
         onChange={(event) => onChange(event.target.value)}
         className={INPUT_CLASS}
       />
-    </label>
-  );
-}
-
-function ColorField({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: string | undefined;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-2">
-      <input
-        type="color"
-        aria-label={label}
-        value={normalizeColor(value)}
-        onChange={(event) => onChange(event.target.value)}
-        className={COLOR_SWATCH_CLASS}
-      />
-      <span className="truncate font-mono text-[12px] text-[#171717]">
-        {value ?? normalizeColor(value)}
-      </span>
     </label>
   );
 }
@@ -409,80 +333,6 @@ function IconFields({ element, onUpdate }: ElementFieldsProps<IconElement>) {
         value={element.icon}
         onChange={(value) => onUpdate({ icon: value })}
       />
-    </Section>
-  );
-}
-
-function PercentField({
-  label,
-  value,
-  onChange,
-  prefix,
-}: {
-  label: string;
-  value: number | undefined;
-  onChange: (value: number | undefined) => void;
-  prefix?: string;
-}) {
-  return (
-    <NumberField
-      label={label}
-      prefix={prefix ?? null}
-      suffix={prefix === undefined ? '%' : undefined}
-      value={Number(((value ?? 1) * 100).toFixed(10))}
-      min={0}
-      max={100}
-      step="any"
-      onChange={(next) => onChange(next === undefined ? undefined : next / 100)}
-    />
-  );
-}
-
-function PaintSection({
-  title,
-  testId,
-  onAdd,
-  onRemove,
-  children,
-}: {
-  title: string;
-  testId: string;
-  onAdd: () => void;
-  onRemove: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <Section
-      title={title}
-      testId={testId}
-      action={
-        <button
-          type="button"
-          aria-label={`添加${title}`}
-          data-testid={`${testId}-add`}
-          disabled={children !== null}
-          onClick={onAdd}
-          className={SECTION_ACTION_CLASS}
-        >
-          <Plus size={13} />
-        </button>
-      }
-    >
-      {children === null ? null : (
-        <div className="flex items-center">
-          <div className="flex h-8 min-w-0 flex-1 items-stretch rounded-lg border border-[#E4E4E4] bg-[#F7F7F7] focus-within:border-ring [&>label:last-child]:h-full [&>label:last-child]:max-w-[72px] [&>label:last-child]:rounded-none [&>label:last-child]:border-0 [&>label:last-child]:border-l">
-            {children}
-          </div>
-          <button
-            type="button"
-            aria-label={`移除${title}`}
-            onClick={onRemove}
-            className={SECTION_ACTION_CLASS}
-          >
-            <Minus size={13} />
-          </button>
-        </div>
-      )}
     </Section>
   );
 }
@@ -684,34 +534,6 @@ function InspectorFields({
               groupId={group.id}
             />
           ))}
-
-          <PaintSection
-            title="填充"
-            testId="fill-section"
-            onAdd={() =>
-              onUpdate({ fill: [{ type: 'color', color: '#f3f4f6' }] })
-            }
-            onRemove={() => onUpdate({ fill: undefined })}
-          >
-            {element.fill === undefined ? null : (
-              <>
-                <ColorField
-                  label="填充颜色"
-                  value={colorFill(element.fill)?.color}
-                  onChange={(value) =>
-                    onUpdate({ fill: withFillColor(element.fill, value) })
-                  }
-                />
-                <PercentField
-                  label="填充透明度"
-                  value={numericOrUndefined(colorFill(element.fill)?.opacity)}
-                  onChange={(value) =>
-                    onUpdate({ fill: withFillOpacity(element.fill, value) })
-                  }
-                />
-              </>
-            )}
-          </PaintSection>
 
           {element.type === 'text' ? (
             <TextFields element={element} onUpdate={onUpdate} />

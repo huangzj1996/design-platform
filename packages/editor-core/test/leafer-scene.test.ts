@@ -151,6 +151,36 @@ describe('createLeaferScene', () => {
     expect(box.node.data).toEqual({ elementId: 'box' });
   });
 
+  it('stacks solid layers bottom to top with independent color alpha and layer opacity', () => {
+    const layered = documentFrom({
+      version: 2,
+      children: [
+        {
+          id: 'layered',
+          type: 'rectangle',
+          width: 20,
+          height: 10,
+          fill: [
+            { type: 'color', color: '#112233' },
+            { type: 'color', color: '#44556680' },
+            { type: 'color', color: '#778899', opacity: 0.25 },
+          ],
+        },
+      ],
+    });
+
+    const node = findNode(createLeaferScene(layered).roots, 'layered');
+
+    // Leafer paints array entries in order, so the stored bottom-to-top list
+    // puts the last layer on top. The alpha byte and layer opacity stay
+    // independent in the adapted paint.
+    expect(node.node.fill).toEqual([
+      '#112233',
+      '#44556680',
+      { type: 'solid', color: '#778899', opacity: 0.25 },
+    ]);
+  });
+
   it('resolves variable references for rendering only', () => {
     const variableDocument = documentFrom({
       version: 2,

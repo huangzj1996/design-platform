@@ -25,6 +25,7 @@ const CONFIG_FIELDS = [
 
 const ALL_NODE_TYPES = ['frame', 'rectangle', 'ellipse', 'text', 'icon'];
 const STROKE_NODE_TYPES = ['frame', 'rectangle', 'ellipse', 'text'];
+const FILL_NODE_TYPES = ['frame', 'rectangle', 'ellipse', 'text'];
 
 const LAYOUT_IDS = [
   'width',
@@ -53,6 +54,7 @@ describe('property configuration', () => {
       'layout',
       'opacity',
       'cornerRadius',
+      'fill',
       'strokeColor',
       'strokeWidth',
       'strokeAlignment',
@@ -152,6 +154,16 @@ describe('property configuration', () => {
       enumValues: ['none', 'horizontal', 'vertical'],
       nodeType: ['frame'],
     });
+    expect(propertyDefinitionById('fill')).toMatchObject({
+      group: 'shape',
+      path: 'fill',
+      label: '填充',
+      valueKind: 'fill',
+      nodeType: FILL_NODE_TYPES,
+      unit: undefined,
+      optional: true,
+      enumValues: undefined,
+    });
     for (const property of PROPERTY_CONFIG) {
       if (property.valueKind !== 'enum') {
         expect(property.enumValues).toBeUndefined();
@@ -175,6 +187,7 @@ describe('property configuration', () => {
       ...LAYOUT_IDS,
       'opacity',
       'cornerRadius',
+      'fill',
       ...strokeIds,
     ]);
     for (const type of ['rectangle', 'ellipse', 'text'] as const) {
@@ -186,6 +199,7 @@ describe('property configuration', () => {
           ...LAYOUT_IDS.filter((id) => id !== 'layout'),
           'opacity',
           'cornerRadius',
+          'fill',
           ...strokeIds,
         ],
       );
