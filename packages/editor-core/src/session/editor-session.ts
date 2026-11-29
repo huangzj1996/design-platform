@@ -7,7 +7,12 @@ import {
   type Diagnostic,
 } from '@design-ai/design-schema';
 import { findElementParent } from '../document/alignment';
-import { deleteElement, findElement, updateElement } from '../document/edit';
+import {
+  deleteElement,
+  findElement,
+  updateElement,
+  type ElementPatch,
+} from '../document/edit';
 import {
   moveElement,
   moveElementTo,
@@ -24,6 +29,11 @@ export const EDIT_HISTORY_LIMIT = 100;
 /** Immutable state read by the canvas, layer tree and inspector. */
 export interface EditorSnapshot {
   readonly document: DesignDocument;
+  /**
+   * Uncommitted property preview derived from `document`, or `null`. The
+   * canvas may render it, but saving and history read the committed document.
+   */
+  readonly previewDocument: DesignDocument | null;
   /** Selected element ids in selection order, without duplicates. */
   readonly selectedElementIds: readonly string[];
   readonly inspectorExpanded: boolean;
@@ -74,6 +84,17 @@ export type EditorCommand =
       elementId: string;
       name: string;
     }
+  | {
+      /**
+       * Previews a property patch without committing it. Repeated previews for
+       * the same element merge, so sibling fields stay visible together.
+       */
+      type: 'preview-element';
+      elementId: string;
+      patch: ElementPatch;
+    }
+  | { type: 'commit-preview' }
+  | { type: 'cancel-preview' }
   | {
       /** Records the save target without adding a design history step. */
       type: 'set-document-path';
@@ -157,6 +178,14 @@ function sameIds(left: readonly string[], right: readonly string[]): boolean {
   );
 }
 
+/** Structural comparison for plain JSON design documents. */
+function sameDocumentContent(
+  left: DesignDocument,
+  right: DesignDocument,
+): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
 function createSelectors(): EditorSelectors {
   return {
     elementById(snapshot, id) {
@@ -206,6 +235,7 @@ function createSelectors(): EditorSelectors {
 export function createEditorSession(document: DesignDocument): EditorSession {
   let snapshot: EditorSnapshot = {
     document,
+    previewDocument: null,
     selectedElementIds: [],
     inspectorExpanded: true,
   };
@@ -215,6 +245,8 @@ export function createEditorSession(document: DesignDocument): EditorSession {
   let undoStack: DesignDocument[] = [];
   /** Documents superseded by undo, most recently undone last. */
   let redoStack: DesignDocument[] = [];
+  /** Merged patch behind the current preview; never part of history. */
+  let preview: { elementId: string; patch: ElementPatch } | null = null;
 
   function publish(next: EditorSnapshot): EditorCommandResult {
     snapshot = next;
@@ -263,23 +295,42 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     redoStack.length = 0;
   }
 
+  /** Drops the uncommitted preview without touching the committed document. */
+  function clearPreview(): void {
+    preview = null;
+  }
+
   /** Publishes an edited or restored document, keeping valid selections. */
   function publishDocument(document: DesignDocument): EditorCommandResult {
+    clearPreview();
     const selectedElementIds = normalizeSelection(
       snapshot.selectedElementIds,
       document,
     );
-    return publish({ ...snapshot, document, selectedElementIds });
+    return publish({
+      ...snapshot,
+      document,
+      previewDocument: null,
+      selectedElementIds,
+    });
   }
 
   /**
    * Validates one edited document, then records and publishes it as a single
-   * history step. Invalid documents leave the snapshot and history unchanged.
+   * history step. Invalid documents and edits that restore the committed
+   * content leave the snapshot and history unchanged.
    */
   function commitDocument(document: DesignDocument): EditorCommandResult {
     const validation = validateDesignDocument(document);
     if (!validation.ok) {
       return invalid(validation.errors);
+    }
+    if (sameDocumentContent(validation.document, snapshot.document)) {
+      if (snapshot.previewDocument === null) {
+        return noChange();
+      }
+      clearPreview();
+      return publish({ ...snapshot, previewDocument: null });
     }
     recordEdit();
     return publishDocument(validation.document);
@@ -400,17 +451,76 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     );
   }
 
+  /**
+   * Builds an uncommitted document from the committed one. Preview publishes
+   * are view state: they never record history, clear redo or mark the
+   * document for saving.
+   */
+  function previewElementCommand(command: {
+    elementId: string;
+    patch: ElementPatch;
+  }): EditorCommandResult {
+    if (findElement(snapshot.document, command.elementId) === undefined) {
+      return elementNotFound(command.elementId, '预览');
+    }
+    const patch =
+      preview?.elementId === command.elementId
+        ? { ...preview.patch, ...command.patch }
+        : { ...command.patch };
+    const document = updateElement(snapshot.document, command.elementId, patch);
+    const validation = validateDesignDocument(document);
+    if (!validation.ok) {
+      return invalid(validation.errors);
+    }
+    preview = { elementId: command.elementId, patch };
+    return publish({ ...snapshot, previewDocument: validation.document });
+  }
+
+  /** Commits the accumulated preview as exactly one history step. */
+  function commitPreviewCommand(): EditorCommandResult {
+    const previewDocument = snapshot.previewDocument;
+    if (preview === null || previewDocument === null) {
+      return noChange();
+    }
+    const validation = validateDesignDocument(previewDocument);
+    if (!validation.ok) {
+      return invalid(validation.errors);
+    }
+    if (sameDocumentContent(validation.document, snapshot.document)) {
+      clearPreview();
+      return publish({ ...snapshot, previewDocument: null });
+    }
+    recordEdit();
+    return publishDocument(validation.document);
+  }
+
+  /** Restores the committed document view and discards the preview. */
+  function cancelPreviewCommand(): EditorCommandResult {
+    if (preview === null && snapshot.previewDocument === null) {
+      return noChange();
+    }
+    clearPreview();
+    return publish({ ...snapshot, previewDocument: null });
+  }
+
   function setDocumentPath(filePath: string): EditorCommandResult {
     if (snapshot.document.filePath === filePath) {
       return noChange();
     }
     // The save target belongs to every version of the document, so restored
-    // snapshots keep pointing at it without becoming history steps.
+    // snapshots and previews keep pointing at it without becoming edits.
     const withPath = (document: DesignDocument): DesignDocument =>
       document.filePath === filePath ? document : { ...document, filePath };
     undoStack = undoStack.map(withPath);
     redoStack = redoStack.map(withPath);
-    return publish({ ...snapshot, document: withPath(snapshot.document) });
+    return publish({
+      ...snapshot,
+      document: withPath(snapshot.document),
+      previewDocument:
+        snapshot.previewDocument === null
+          ? null
+          : withPath(snapshot.previewDocument),
+    });
   }
 
   function undoCommand(): EditorCommandResult {
@@ -450,6 +560,12 @@ export function createEditorSession(document: DesignDocument): EditorSession {
           return deleteElementCommand(command.elementId);
         case 'rename-element':
           return renameElementCommand(command.elementId, command.name);
+        case 'preview-element':
+          return previewElementCommand(command);
+        case 'commit-preview':
+          return commitPreviewCommand();
+        case 'cancel-preview':
+          return cancelPreviewCommand();
         case 'set-document-path':
           return setDocumentPath(command.filePath);
         case 'undo':

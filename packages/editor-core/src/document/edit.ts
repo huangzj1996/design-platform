@@ -166,7 +166,8 @@ export function addElement(
 
 /**
  * Merges a local patch into one element. Fields not present in the patch keep
- * their current value, and unrelated elements are returned unchanged.
+ * their current value, an explicit `undefined` removes a declaration so its
+ * default applies again, and unrelated elements are returned unchanged.
  */
 export function updateElement(
   document: DesignDocument,
@@ -180,9 +181,24 @@ export function updateElement(
   return {
     ...document,
     children: mapElements(document.children, (element) =>
-      element.id === id ? ({ ...element, ...patch } as DesignElement) : element,
+      element.id === id ? applyElementPatch(element, patch) : element,
     ),
   };
+}
+
+function applyElementPatch(
+  element: DesignElement,
+  patch: ElementPatch,
+): DesignElement {
+  const next: Record<string, unknown> = { ...element };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) {
+      delete next[key];
+    } else {
+      next[key] = value;
+    }
+  }
+  return next as DesignElement;
 }
 
 /**

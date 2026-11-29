@@ -84,6 +84,8 @@ interface SidebarResizeStart {
 
 export interface EditorProps {
   document: DesignDocument | null;
+  /** Uncommitted property preview rendered instead of the committed document. */
+  previewDocument: DesignDocument | null;
   selectionId: string | null;
   /** The active tab's inspector expansion, owned by its session snapshot. */
   inspectorExpanded: boolean;
@@ -100,6 +102,12 @@ export interface EditorProps {
   onDropElement: (drop: CanvasDrop) => boolean;
   onAddRoot: (type: ElementType) => void;
   onUpdate: (patch: ElementPatch) => void;
+  /** Publishes an uncommitted property preview to the canvas. */
+  onPreviewProperty: (patch: ElementPatch) => void;
+  /** Commits the accumulated property preview as one history step. */
+  onCommitProperty: () => void;
+  /** Discards the property preview. */
+  onCancelProperty: () => void;
   onAlign: (alignment: ElementAlignment) => void;
   onAddChild: (type: ElementType) => void;
   /** Commits an inline layer rename as one edit. */
@@ -123,6 +131,7 @@ export interface EditorProps {
  */
 export function Editor({
   document,
+  previewDocument,
   selectionId,
   inspectorExpanded,
   tabBar,
@@ -136,6 +145,9 @@ export function Editor({
   onDropElement,
   onAddRoot,
   onUpdate,
+  onPreviewProperty,
+  onCommitProperty,
+  onCancelProperty,
   onAlign,
   onAddChild,
   onRename,
@@ -302,7 +314,7 @@ export function Editor({
     >
       <div className="absolute inset-0 z-0">
         <Canvas
-          document={document}
+          document={previewDocument ?? document}
           selectionId={selectionId}
           viewport={viewport}
           selectable={tool === 'pointer'}
@@ -559,6 +571,9 @@ export function Editor({
                 expanded={inspectorExpanded}
                 onToggle={onToggleInspector}
                 onUpdate={onUpdate}
+                onPreviewProperty={onPreviewProperty}
+                onCommitProperty={onCommitProperty}
+                onCancelProperty={onCancelProperty}
                 onAlign={onAlign}
                 onAddChild={onAddChild}
                 onDelete={onDelete}

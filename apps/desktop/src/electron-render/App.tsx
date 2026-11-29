@@ -17,6 +17,7 @@ import {
 } from '@design-ai/editor-core';
 import { CircleUser, Play } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type {
   AppSession,
   CreateDesignFileResult,
@@ -34,6 +35,8 @@ import {
   applySaveFailure,
   canRedoOf,
   canUndoOf,
+  cancelPreviewInState,
+  commitPreviewInState,
   deleteElementInState,
   documentName,
   documentOf,
@@ -43,6 +46,8 @@ import {
   markSaving,
   moveElementToInState,
   placeElementInState,
+  previewDocumentOf,
+  previewPropertyInState,
   redoInState,
   renameElementInState,
   selectElement,
@@ -378,6 +383,13 @@ export function App({
    * for the retry entry.
    */
   const saveBeforeAction = async (action: PendingAction): Promise<boolean> => {
+    // Leaving, replacing or closing completes any legal property draft first;
+    // the flush below must therefore read the rendered committed snapshot.
+    if (previewDocumentOf(editorStateRef.current) !== null) {
+      flushSync(() => {
+        updateActiveEditor(commitPreviewInState);
+      });
+    }
     if (documentOf(editorStateRef.current) === null) {
       return true;
     }
@@ -621,8 +633,32 @@ export function App({
     }
   };
 
+  /**
+   * Selection changes complete a pending property edit first, so a legal
+   * draft becomes one history step instead of being discarded.
+   */
   const handleSelect = (id: string | null) => {
-    updateActiveEditor((current) => selectElement(current, id));
+    updateActiveEditor((current) =>
+      selectElement(commitPreviewInState(current), id),
+    );
+  };
+
+  const handlePreviewProperty = (patch: ElementPatch) => {
+    updateActiveEditor((current) => {
+      const elementId = selectionIdOf(current);
+      if (elementId === null) {
+        return current;
+      }
+      return previewPropertyInState(current, elementId, patch);
+    });
+  };
+
+  const handleCommitProperty = () => {
+    updateActiveEditor(commitPreviewInState);
+  };
+
+  const handleCancelProperty = () => {
+    updateActiveEditor(cancelPreviewInState);
   };
 
   const handleToggleInspector = () => {
@@ -663,9 +699,10 @@ export function App({
     // The canvas needs the answer synchronously, but the commit must resolve
     // against the latest tab state in case the document changed mid-drag.
     updateActiveEditor((latest) => {
-      const latestDocument = documentOf(latest);
+      const committed = commitPreviewInState(latest);
+      const latestDocument = documentOf(committed);
       if (latestDocument === null) {
-        return latest;
+        return committed;
       }
       const latestTarget = resolveDropTarget(
         latestDocument,
@@ -674,10 +711,10 @@ export function App({
         drop.position,
       );
       if (latestTarget === null) {
-        return latest;
+        return committed;
       }
       return moveElementToInState(
-        latest,
+        committed,
         drop.elementId,
         latestTarget.parentId,
         latestTarget.position,
@@ -688,24 +725,26 @@ export function App({
 
   const handleUpdate = (patch: ElementPatch) => {
     updateActiveEditor((current) => {
-      const document = documentOf(current);
-      const selectionId = selectionIdOf(current);
+      const committed = commitPreviewInState(current);
+      const document = documentOf(committed);
+      const selectionId = selectionIdOf(committed);
       if (document === null || selectionId === null) {
-        return current;
+        return committed;
       }
-      return commitEdit(current, updateElement(document, selectionId, patch));
+      return commitEdit(committed, updateElement(document, selectionId, patch));
     });
   };
 
   const handleAlign = (alignment: ElementAlignment) => {
     updateActiveEditor((current) => {
-      const document = documentOf(current);
-      const selectionId = selectionIdOf(current);
+      const committed = commitPreviewInState(current);
+      const document = documentOf(committed);
+      const selectionId = selectionIdOf(committed);
       if (document === null || selectionId === null) {
-        return current;
+        return committed;
       }
       return commitEdit(
-        current,
+        committed,
         alignElement(document, selectionId, alignment),
       );
     });
@@ -713,13 +752,14 @@ export function App({
 
   const handleAddRoot = (type: ElementType) => {
     updateActiveEditor((current) => {
-      const document = documentOf(current);
+      const committed = commitPreviewInState(current);
+      const document = documentOf(committed);
       if (document === null) {
-        return current;
+        return committed;
       }
       const id = createElementId(document, type);
       return commitEdit(
-        current,
+        committed,
         addElement(document, null, createDefaultElement(type, id)),
         id,
       );
@@ -728,14 +768,15 @@ export function App({
 
   const handleAddChild = (type: ElementType) => {
     updateActiveEditor((current) => {
-      const document = documentOf(current);
-      const selectionId = selectionIdOf(current);
+      const committed = commitPreviewInState(current);
+      const document = documentOf(committed);
+      const selectionId = selectionIdOf(committed);
       if (document === null || selectionId === null) {
-        return current;
+        return committed;
       }
       const id = createElementId(document, type);
       return commitEdit(
-        current,
+        committed,
         addElement(document, selectionId, createDefaultElement(type, id)),
         id,
       );
@@ -743,29 +784,34 @@ export function App({
   };
 
   const handleRename = (id: string, name: string) => {
-    updateActiveEditor((current) => renameElementInState(current, id, name));
+    updateActiveEditor((current) =>
+      renameElementInState(commitPreviewInState(current), id, name),
+    );
   };
 
   const handlePlaceElement = (placement: LayerDropPlacement) => {
-    updateActiveEditor((current) => placeElementInState(current, placement));
+    updateActiveEditor((current) =>
+      placeElementInState(commitPreviewInState(current), placement),
+    );
   };
 
   const handleDelete = () => {
     updateActiveEditor((current) => {
-      const selectionId = selectionIdOf(current);
+      const committed = commitPreviewInState(current);
+      const selectionId = selectionIdOf(committed);
       if (selectionId === null) {
-        return current;
+        return committed;
       }
-      return deleteElementInState(current, selectionId);
+      return deleteElementInState(committed, selectionId);
     });
   };
 
   const handleUndo = () => {
-    updateActiveEditor(undoInState);
+    updateActiveEditor((current) => undoInState(cancelPreviewInState(current)));
   };
 
   const handleRedo = () => {
-    updateActiveEditor(redoInState);
+    updateActiveEditor((current) => redoInState(cancelPreviewInState(current)));
   };
 
   const document = documentOf(editorState);
@@ -859,6 +905,7 @@ export function App({
 
           <Editor
             document={document}
+            previewDocument={previewDocumentOf(editorState)}
             selectionId={selectionIdOf(editorState)}
             inspectorExpanded={inspectorExpandedOf(editorState)}
             tabBar={tabBar}
@@ -874,6 +921,9 @@ export function App({
             onDropElement={handleDropElement}
             onAddRoot={handleAddRoot}
             onUpdate={handleUpdate}
+            onPreviewProperty={handlePreviewProperty}
+            onCommitProperty={handleCommitProperty}
+            onCancelProperty={handleCancelProperty}
             onAlign={handleAlign}
             onAddChild={handleAddChild}
             onRename={handleRename}

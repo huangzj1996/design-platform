@@ -1,10 +1,8 @@
 import {
   findLayoutNode,
   layoutDesignDocument,
-  resolveVariableValue,
   type DesignDocument,
   type DesignElement,
-  type DesignVariables,
   type ElementType,
 } from '@design-ai/design-schema';
 import {
@@ -44,11 +42,18 @@ import type { ChangeEvent, ReactNode } from 'react';
 import { useId, useMemo, useState } from 'react';
 import { ELEMENT_TYPE_LABELS, elementLabel } from './element-labels';
 import { InspectorScrollArea } from './InspectorScrollArea';
+import { PropertyFields } from './property-fields';
 
 interface InspectorFieldsProps {
   document: DesignDocument;
   element: DesignElement;
   onUpdate: (patch: ElementPatch) => void;
+  /** Publishes an uncommitted property preview to the canvas. */
+  onPreviewProperty: (patch: ElementPatch) => void;
+  /** Commits the accumulated property preview as one history step. */
+  onCommitProperty: () => void;
+  /** Discards the property preview. */
+  onCancelProperty: () => void;
   onAlign: (alignment: ElementAlignment) => void;
   onAddChild: (type: ElementType) => void;
   onDelete: () => void;
@@ -190,14 +195,6 @@ function numeric(value: unknown, fallback = 0): number {
 
 function numericOrUndefined(value: unknown): number | undefined {
   return typeof value === 'number' ? value : undefined;
-}
-
-/** Resolves a coordinate declaration so bound positions show their value. */
-function resolvedCoordinate(
-  value: unknown,
-  variables: Readonly<DesignVariables>,
-): number {
-  return numeric(resolveVariableValue(value, variables));
 }
 
 function dimensionMode(value: unknown): DimensionMode {
@@ -521,47 +518,6 @@ function AlignmentSection({
             <Icon size={15} strokeWidth={2} />
           </button>
         ))}
-      </div>
-    </Section>
-  );
-}
-
-function PositionSection({
-  element,
-  variables,
-  layoutX,
-  layoutY,
-  computed,
-  onUpdate,
-}: ElementFieldsProps<DesignElement> & {
-  variables: Readonly<DesignVariables>;
-  layoutX: number;
-  layoutY: number;
-  computed: boolean;
-}) {
-  return (
-    <Section title="位置" testId="position-section">
-      <div className="flex gap-2">
-        <NumberField
-          label="X"
-          value={computed ? layoutX : resolvedCoordinate(element.x, variables)}
-          disabled={computed}
-          onChange={(value) => onUpdate({ x: value })}
-        />
-        <NumberField
-          label="Y"
-          value={computed ? layoutY : resolvedCoordinate(element.y, variables)}
-          disabled={computed}
-          onChange={(value) => onUpdate({ y: value })}
-        />
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        <NumberField
-          label="旋转"
-          prefix="R"
-          value={numeric(element.rotation)}
-          onChange={(value) => onUpdate({ rotation: value })}
-        />
       </div>
     </Section>
   );
@@ -1145,6 +1101,9 @@ function InspectorFields({
   document,
   element,
   onUpdate,
+  onPreviewProperty,
+  onCommitProperty,
+  onCancelProperty,
   onAlign,
   onAddChild,
   onDelete,
@@ -1182,13 +1141,16 @@ function InspectorFields({
 
       <AlignmentSection enabled={canAlign} onAlign={onAlign} />
 
-      <PositionSection
+      <PropertyFields
+        document={document}
         element={element}
-        variables={document.variables}
+        groupId="position"
+        computed={parentUsesAutoLayout}
         layoutX={layoutNode?.box.x ?? 0}
         layoutY={layoutNode?.box.y ?? 0}
-        computed={parentUsesAutoLayout}
-        onUpdate={onUpdate}
+        onPreview={onPreviewProperty}
+        onCommit={onCommitProperty}
+        onCancel={onCancelProperty}
       />
 
       {element.type === 'frame' ? (
@@ -1214,23 +1176,17 @@ function InspectorFields({
         ) : null}
       </Section>
 
-      <Section title="外观" testId="appearance-section">
-        <div className="flex gap-2">
-          <PercentField
-            label="不透明度"
-            prefix="%"
-            value={numericOrUndefined(element.opacity)}
-            onChange={(value) => onUpdate({ opacity: value })}
-          />
-          <NumberField
-            label="圆角"
-            prefix={<Square size={13} />}
-            value={numeric(element.cornerRadius)}
-            min={0}
-            onChange={(value) => onUpdate({ cornerRadius: value })}
-          />
-        </div>
-      </Section>
+      <PropertyFields
+        document={document}
+        element={element}
+        groupId="appearance"
+        computed={parentUsesAutoLayout}
+        layoutX={layoutNode?.box.x ?? 0}
+        layoutY={layoutNode?.box.y ?? 0}
+        onPreview={onPreviewProperty}
+        onCommit={onCommitProperty}
+        onCancel={onCancelProperty}
+      />
 
       <PaintSection
         title="填充"

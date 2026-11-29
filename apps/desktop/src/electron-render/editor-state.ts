@@ -8,6 +8,7 @@ import {
   type EditorCommand,
   type EditorSession,
   type EditorSnapshot,
+  type ElementPatch,
   type ElementPosition,
 } from '@design-ai/editor-core';
 import { errorMessage } from './error-message';
@@ -38,6 +39,7 @@ export const CREATE_FAILURE_TITLE = '无法新建设计稿';
 export const MOVE_FAILURE_TITLE = '无法移动元素';
 export const DELETE_FAILURE_TITLE = '无法删除元素';
 export const RENAME_FAILURE_TITLE = '无法重命名图层';
+export const PROPERTY_FAILURE_TITLE = '无法修改属性';
 export const HISTORY_FAILURE_TITLE = '无法撤销或重做';
 
 export interface EditorState {
@@ -80,6 +82,11 @@ export const initialEditorState: EditorState = {
 /** The document currently shown by a tab, sourced from its session. */
 export function documentOf(state: EditorState): DesignDocument | null {
   return state.snapshot?.document ?? null;
+}
+
+/** The uncommitted property preview shown by the canvas, if any. */
+export function previewDocumentOf(state: EditorState): DesignDocument | null {
+  return state.snapshot?.previewDocument ?? null;
 }
 
 /** The first selected element id, used by the single-selection editor UI. */
@@ -237,6 +244,7 @@ export function editDocument(
   if (state.session === null) {
     return state;
   }
+  const before = state.snapshot?.document ?? null;
   const replaced = state.session.dispatch({
     type: 'replace-document',
     document,
@@ -248,6 +256,9 @@ export function editDocument(
     type: 'select',
     elementIds: selectionId === null ? [] : [selectionId],
   });
+  if (selected.snapshot.document === before) {
+    return { ...state, snapshot: selected.snapshot };
+  }
   return markEdited(state, selected.snapshot);
 }
 
@@ -281,7 +292,10 @@ function applyDocumentCommand(
   if (!result.changed) {
     return state;
   }
-  return { ...markEdited(state, result.snapshot), diagnostics: [] };
+  if (result.snapshot.document !== state.snapshot?.document) {
+    return { ...markEdited(state, result.snapshot), diagnostics: [] };
+  }
+  return { ...state, snapshot: result.snapshot, diagnostics: [] };
 }
 
 /** Commits one drag landing as a single history step. */
@@ -361,6 +375,40 @@ export function renameElementInState(
     state,
     { type: 'rename-element', elementId, name },
     RENAME_FAILURE_TITLE,
+  );
+}
+
+/**
+ * Updates the uncommitted canvas preview. Preview state is view-only: it does
+ * not dirty the tab, add history or enter the saved document.
+ */
+export function previewPropertyInState(
+  state: EditorState,
+  elementId: string,
+  patch: ElementPatch,
+): EditorState {
+  return applyDocumentCommand(
+    state,
+    { type: 'preview-element', elementId, patch },
+    PROPERTY_FAILURE_TITLE,
+  );
+}
+
+/** Commits the accumulated property preview as exactly one undo step. */
+export function commitPreviewInState(state: EditorState): EditorState {
+  return applyDocumentCommand(
+    state,
+    { type: 'commit-preview' },
+    PROPERTY_FAILURE_TITLE,
+  );
+}
+
+/** Discards the property preview and restores the committed values. */
+export function cancelPreviewInState(state: EditorState): EditorState {
+  return applyDocumentCommand(
+    state,
+    { type: 'cancel-preview' },
+    PROPERTY_FAILURE_TITLE,
   );
 }
 

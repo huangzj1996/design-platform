@@ -34,6 +34,20 @@ export {
   type PencilDiagnosticCode,
 } from './pencil/diagnostics';
 export {
+  PROPERTY_CONFIG,
+  PROPERTY_GROUPS,
+  getPropertyValue,
+  propertiesForElement,
+  propertyConfig,
+  propertyDefinitionById,
+  propertyGroups,
+  type PropertyDefinition,
+  type PropertyGroupDefinition,
+  type PropertyGroupId,
+  type PropertyUnit,
+  type PropertyValueKind,
+} from './properties';
+export {
   importPencilDocument,
   type PencilImportFailure,
   type PencilImportResult,
