@@ -874,7 +874,7 @@ describe('desktop editing workflow', () => {
     await click(layerRow('clipper'));
 
     await click(control('clip-content'));
-    await setInput('填充透明度', '40');
+    await setInput('第 1 层不透明度', '40');
     await setInput('不透明度', '80');
     await setInput('圆角', '12');
     await click(control('stroke-section-add'));
@@ -882,7 +882,7 @@ describe('desktop editing workflow', () => {
     await setInput('描边宽度', '2');
 
     await click(layerRow('overflow'));
-    await setInput('填充透明度', '50');
+    await setInput('第 1 层不透明度', '50');
 
     await requestClose();
     const reopened = await readDesignFile(filePath);

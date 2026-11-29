@@ -20,6 +20,7 @@ const CONFIG_FIELDS = [
 ].sort();
 
 const ALL_NODE_TYPES = ['frame', 'rectangle', 'ellipse', 'text', 'icon'];
+const FILL_NODE_TYPES = ['frame', 'rectangle', 'ellipse', 'text'];
 
 describe('property configuration', () => {
   it('declares every shipped property with the fixed nine fields', () => {
@@ -29,6 +30,7 @@ describe('property configuration', () => {
       'rotation',
       'opacity',
       'cornerRadius',
+      'fill',
     ]);
     expect(new Set(PROPERTY_CONFIG.map((property) => property.id)).size).toBe(
       PROPERTY_CONFIG.length,
@@ -36,7 +38,9 @@ describe('property configuration', () => {
 
     for (const property of PROPERTY_CONFIG) {
       expect(Object.keys(property).sort()).toEqual(CONFIG_FIELDS);
-      expect(property.nodeType).toEqual(ALL_NODE_TYPES);
+      expect(property.nodeType).toEqual(
+        property.id === 'fill' ? FILL_NODE_TYPES : ALL_NODE_TYPES,
+      );
       expect(property.optional).toBe(true);
       expect(property.path.startsWith('.')).toBe(false);
       expect(property.path.startsWith('$')).toBe(false);
@@ -78,6 +82,16 @@ describe('property configuration', () => {
       valueKind: 'number',
       unit: 'px',
     });
+    expect(propertyDefinitionById('fill')).toMatchObject({
+      group: 'shape',
+      path: 'fill',
+      label: '填充',
+      valueKind: 'fill',
+      nodeType: FILL_NODE_TYPES,
+      unit: undefined,
+      optional: true,
+      enumValues: undefined,
+    });
     for (const property of PROPERTY_CONFIG) {
       expect(property.enumValues).toBeUndefined();
     }
@@ -86,7 +100,9 @@ describe('property configuration', () => {
   it('filters the applicable properties by element type', () => {
     for (const type of ALL_NODE_TYPES) {
       expect(propertiesForElement(type).map((property) => property.id)).toEqual(
-        ['x', 'y', 'rotation', 'opacity', 'cornerRadius'],
+        type === 'icon'
+          ? ['x', 'y', 'rotation', 'opacity', 'cornerRadius']
+          : ['x', 'y', 'rotation', 'opacity', 'cornerRadius', 'fill'],
       );
     }
   });

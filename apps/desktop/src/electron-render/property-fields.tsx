@@ -23,6 +23,7 @@ import {
   type ChangeEvent,
   type KeyboardEvent,
 } from 'react';
+import { FillPropertyControl } from './fill-control';
 import {
   CONTROL_CLASS,
   INPUT_CLASS,
@@ -373,16 +374,28 @@ function PropertyGroupSection({
       </button>
       {collapsed ? null : (
         <div id={contentId} className="grid grid-cols-2 gap-2">
-          {fields.map((property) => (
-            <NumberPropertyControl
-              key={`${element.id}:${property.id}`}
-              property={property}
-              context={context}
-              onPreview={onPreview}
-              onCommit={onCommit}
-              onCancel={onCancel}
-            />
-          ))}
+          {fields.map((property) =>
+            property.valueKind === 'fill' ? (
+              <FillPropertyControl
+                key={`${element.id}:${property.id}`}
+                path={property.path}
+                element={element}
+                variables={context.variables}
+                onPreview={onPreview}
+                onCommit={onCommit}
+                onCancel={onCancel}
+              />
+            ) : property.valueKind === 'number' ? (
+              <NumberPropertyControl
+                key={`${element.id}:${property.id}`}
+                property={property}
+                context={context}
+                onPreview={onPreview}
+                onCommit={onCommit}
+                onCancel={onCancel}
+              />
+            ) : null,
+          )}
         </div>
       )}
     </section>

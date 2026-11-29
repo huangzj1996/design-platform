@@ -264,26 +264,6 @@ function withFillColor(
   return next;
 }
 
-function withFillOpacity(
-  layers: readonly FillLayer[] | undefined,
-  opacity: number | undefined,
-): FillLayer[] {
-  const next = [...(layers ?? [])];
-  const index = next.findIndex((layer) => layer.type === 'color');
-  if (index < 0) {
-    return next;
-  }
-  const current = next[index];
-  if (current?.type !== 'color') {
-    return next;
-  }
-  next[index] =
-    opacity === undefined
-      ? { type: 'color', color: current.color }
-      : { type: 'color', color: current.color, opacity };
-  return next;
-}
-
 function strokeColor(element: DesignElement): string | undefined {
   return colorFill(element.stroke?.fill)?.color;
 }
@@ -912,31 +892,6 @@ function IconFields({ element, onUpdate }: ElementFieldsProps<IconElement>) {
   );
 }
 
-function PercentField({
-  label,
-  value,
-  onChange,
-  prefix,
-}: {
-  label: string;
-  value: number | undefined;
-  onChange: (value: number | undefined) => void;
-  prefix?: string;
-}) {
-  return (
-    <NumberField
-      label={label}
-      prefix={prefix ?? null}
-      suffix={prefix === undefined ? '%' : undefined}
-      value={Number(((value ?? 1) * 100).toFixed(10))}
-      min={0}
-      max={100}
-      step="any"
-      onChange={(next) => onChange(next === undefined ? undefined : next / 100)}
-    />
-  );
-}
-
 function PaintSection({
   title,
   testId,
@@ -1178,31 +1133,7 @@ function InspectorFields({
 
       <PropertyFields {...propertyFieldsProps} groupId="appearance" />
 
-      <PaintSection
-        title="填充"
-        testId="fill-section"
-        onAdd={() => onUpdate({ fill: [{ type: 'color', color: '#f3f4f6' }] })}
-        onRemove={() => onUpdate({ fill: undefined })}
-      >
-        {element.fill === undefined ? null : (
-          <>
-            <ColorField
-              label="填充颜色"
-              value={colorFill(element.fill)?.color}
-              onChange={(value) =>
-                onUpdate({ fill: withFillColor(element.fill, value) })
-              }
-            />
-            <PercentField
-              label="填充透明度"
-              value={numericOrUndefined(colorFill(element.fill)?.opacity)}
-              onChange={(value) =>
-                onUpdate({ fill: withFillOpacity(element.fill, value) })
-              }
-            />
-          </>
-        )}
-      </PaintSection>
+      <PropertyFields {...propertyFieldsProps} groupId="shape" />
 
       <PaintSection
         title="描边"

@@ -117,6 +117,19 @@ export const PROPERTY_CONFIG: readonly PropertyDefinition[] = [
     optional: true,
     enumValues: undefined,
   },
+  {
+    id: 'fill',
+    group: 'shape',
+    path: 'fill',
+    label: '填充',
+    valueKind: 'fill',
+    // Icons use their fill as the painted icon color rather than a stack of
+    // background layers, so the multi-layer fill control does not apply.
+    nodeType: ['frame', 'rectangle', 'ellipse', 'text'],
+    unit: undefined,
+    optional: true,
+    enumValues: undefined,
+  },
 ];
 
 const byId = new Map(
