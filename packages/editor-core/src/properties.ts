@@ -14,8 +14,11 @@ export type PropertyGroupId =
 export type PropertyValueKind =
   'string' | 'number' | 'boolean' | 'enum' | 'color' | 'fill';
 
-/** Display unit appended to a property input. */
-export type PropertyUnit = 'px' | 'deg' | '%';
+/**
+ * Display unit appended to a property input. `x` marks a multiple of the
+ * font size, as used by line height.
+ */
+export type PropertyUnit = 'px' | 'deg' | '%' | 'x';
 
 /**
  * A property's data path, either the same for every element type or resolved
@@ -229,6 +232,85 @@ export const PROPERTY_CONFIG: readonly PropertyDefinition[] = [
     unit: 'px',
     optional: true,
     enumValues: undefined,
+  },
+  {
+    id: 'content',
+    group: 'text',
+    path: 'textStyle.content',
+    label: '文案',
+    valueKind: 'string',
+    nodeType: ['text'],
+    unit: undefined,
+    // Content is part of the text element contract, not an optional style.
+    optional: false,
+    enumValues: undefined,
+  },
+  {
+    id: 'fontFamily',
+    group: 'text',
+    path: 'textStyle.fontFamily',
+    label: '字体',
+    valueKind: 'string',
+    nodeType: ['text'],
+    unit: undefined,
+    optional: true,
+    enumValues: undefined,
+  },
+  {
+    id: 'fontSize',
+    group: 'text',
+    path: 'textStyle.fontSize',
+    label: '字号',
+    valueKind: 'number',
+    nodeType: ['text'],
+    unit: 'px',
+    optional: true,
+    enumValues: undefined,
+  },
+  {
+    id: 'fontWeight',
+    group: 'text',
+    path: 'textStyle.fontWeight',
+    label: '字重',
+    valueKind: 'number',
+    nodeType: ['text'],
+    unit: undefined,
+    optional: true,
+    enumValues: undefined,
+  },
+  {
+    id: 'lineHeight',
+    group: 'text',
+    path: 'textStyle.lineHeight',
+    label: '行高',
+    valueKind: 'number',
+    nodeType: ['text'],
+    // Stored and displayed as a multiple of the font size.
+    unit: 'x',
+    optional: true,
+    enumValues: undefined,
+  },
+  {
+    id: 'textAlign',
+    group: 'text',
+    path: 'textStyle.textAlign',
+    label: '水平对齐',
+    valueKind: 'enum',
+    nodeType: ['text'],
+    unit: undefined,
+    optional: true,
+    enumValues: ['left', 'center', 'right', 'justify'],
+  },
+  {
+    id: 'textGrowth',
+    group: 'text',
+    path: 'textStyle.textGrowth',
+    label: '文本自适应',
+    valueKind: 'enum',
+    nodeType: ['text'],
+    unit: undefined,
+    optional: true,
+    enumValues: ['auto', 'fixed-width', 'fixed-width-height'],
   },
   {
     id: 'fill',

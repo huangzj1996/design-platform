@@ -38,6 +38,16 @@ const LAYOUT_IDS = [
   'layout',
 ];
 
+const TEXT_IDS = [
+  'content',
+  'fontFamily',
+  'fontSize',
+  'fontWeight',
+  'lineHeight',
+  'textAlign',
+  'textGrowth',
+];
+
 describe('property configuration', () => {
   it('declares every shipped property with the fixed nine fields', () => {
     expect(PROPERTY_CONFIG.map((property) => property.id)).toEqual([
@@ -54,6 +64,7 @@ describe('property configuration', () => {
       'layout',
       'opacity',
       'cornerRadius',
+      ...TEXT_IDS,
       'fill',
       'strokeColor',
       'strokeWidth',
@@ -190,7 +201,7 @@ describe('property configuration', () => {
       'fill',
       ...strokeIds,
     ]);
-    for (const type of ['rectangle', 'ellipse', 'text'] as const) {
+    for (const type of ['rectangle', 'ellipse'] as const) {
       expect(propertiesForElement(type).map((property) => property.id)).toEqual(
         [
           'x',
@@ -204,6 +215,19 @@ describe('property configuration', () => {
         ],
       );
     }
+    expect(propertiesForElement('text').map((property) => property.id)).toEqual(
+      [
+        'x',
+        'y',
+        'rotation',
+        ...LAYOUT_IDS.filter((id) => id !== 'layout'),
+        'opacity',
+        'cornerRadius',
+        ...TEXT_IDS,
+        'fill',
+        ...strokeIds,
+      ],
+    );
     expect(propertiesForElement('icon').map((property) => property.id)).toEqual(
       [
         'x',
@@ -256,6 +280,77 @@ describe('property configuration', () => {
     for (const id of ['x', 'y', 'rotation', 'opacity', 'cornerRadius']) {
       expect(propertyDefinitionById(id)?.nodeType).toEqual(ALL_NODE_TYPES);
       expect(propertyDefinitionById(id)?.optional).toBe(true);
+    }
+  });
+
+  it('declares text typography only for text elements', () => {
+    expect(propertyDefinitionById('content')).toMatchObject({
+      group: 'text',
+      path: 'textStyle.content',
+      label: '文案',
+      valueKind: 'string',
+      nodeType: ['text'],
+      unit: undefined,
+      optional: false,
+      enumValues: undefined,
+    });
+    expect(propertyDefinitionById('fontFamily')).toMatchObject({
+      group: 'text',
+      path: 'textStyle.fontFamily',
+      valueKind: 'string',
+      unit: undefined,
+      optional: true,
+    });
+    expect(propertyDefinitionById('fontSize')).toMatchObject({
+      group: 'text',
+      path: 'textStyle.fontSize',
+      valueKind: 'number',
+      unit: 'px',
+      optional: true,
+    });
+    expect(propertyDefinitionById('fontWeight')).toMatchObject({
+      group: 'text',
+      path: 'textStyle.fontWeight',
+      valueKind: 'number',
+      unit: undefined,
+      optional: true,
+    });
+    expect(propertyDefinitionById('lineHeight')).toMatchObject({
+      group: 'text',
+      path: 'textStyle.lineHeight',
+      valueKind: 'number',
+      unit: 'x',
+      optional: true,
+    });
+    expect(propertyDefinitionById('textAlign')).toMatchObject({
+      group: 'text',
+      path: 'textStyle.textAlign',
+      valueKind: 'enum',
+      nodeType: ['text'],
+      optional: true,
+      enumValues: ['left', 'center', 'right', 'justify'],
+    });
+    expect(propertyDefinitionById('textGrowth')).toMatchObject({
+      group: 'text',
+      path: 'textStyle.textGrowth',
+      valueKind: 'enum',
+      nodeType: ['text'],
+      optional: true,
+      enumValues: ['auto', 'fixed-width', 'fixed-width-height'],
+    });
+
+    for (const id of TEXT_IDS) {
+      const property = propertyDefinitionById(id);
+      expect(property?.group).toBe('text');
+      expect(property?.nodeType).toEqual(['text']);
+      expect(
+        resolvePropertyPath(property!, 'text').startsWith('textStyle.'),
+      ).toBe(true);
+    }
+    for (const type of ['frame', 'rectangle', 'ellipse', 'icon'] as const) {
+      expect(
+        propertiesForElement(type).map((property) => property.id),
+      ).not.toEqual(expect.arrayContaining(TEXT_IDS));
     }
   });
 
