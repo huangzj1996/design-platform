@@ -11,6 +11,8 @@ import { deleteElement, findElement, updateElement } from '../document/edit';
 import {
   moveElement,
   moveElementTo,
+  placeElement,
+  type ElementPlacement,
   type ElementPosition,
 } from '../document/move';
 
@@ -48,6 +50,19 @@ export type EditorCommand =
       elementId: string;
       parentId: string | null;
       position: ElementPosition;
+    }
+  | {
+      /**
+       * Places one element under a new parent and sibling order as one atomic
+       * edit. Layer panel drops preserve the canvas position; an unchanged
+       * placement is a no-op.
+       */
+      type: 'place-element';
+      elementId: string;
+      parentId: string | null;
+      beforeId?: string;
+      afterId?: string;
+      preserveCanvasPosition: boolean;
     }
   | { type: 'delete-element'; elementId: string }
   | {
@@ -329,6 +344,34 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     return commitDocument(document);
   }
 
+  /** Applies a layer panel placement as one history step. */
+  function placeElementCommand(command: {
+    elementId: string;
+    parentId: string | null;
+    beforeId?: string;
+    afterId?: string;
+    preserveCanvasPosition: boolean;
+  }): EditorCommandResult {
+    if (findElement(snapshot.document, command.elementId) === undefined) {
+      return elementNotFound(command.elementId, '移动');
+    }
+    const placement: ElementPlacement = {
+      parentId: command.parentId,
+      beforeId: command.beforeId,
+      afterId: command.afterId,
+      preserveCanvasPosition: command.preserveCanvasPosition,
+    };
+    const document = placeElement(
+      snapshot.document,
+      command.elementId,
+      placement,
+    );
+    if (document === snapshot.document) {
+      return noChange();
+    }
+    return commitDocument(document);
+  }
+
   function deleteElementCommand(elementId: string): EditorCommandResult {
     if (findElement(snapshot.document, elementId) === undefined) {
       return elementNotFound(elementId, '删除');
@@ -401,6 +444,8 @@ export function createEditorSession(document: DesignDocument): EditorSession {
           return moveElementCommand(command);
         case 'move-element-to':
           return moveElementToCommand(command);
+        case 'place-element':
+          return placeElementCommand(command);
         case 'delete-element':
           return deleteElementCommand(command.elementId);
         case 'rename-element':

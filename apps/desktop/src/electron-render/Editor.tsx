@@ -22,6 +22,7 @@ import {
 } from './canvas-engine';
 import { CanvasToolbar, type CanvasTool } from './CanvasToolbar';
 import { elementLabel } from './element-labels';
+import type { LayerDropPlacement } from './layer-drop';
 import { LayerTree } from './LayerTree';
 import { cn } from './lib/utils';
 import { PromptDock } from './PromptDock';
@@ -103,6 +104,8 @@ export interface EditorProps {
   onAddChild: (type: ElementType) => void;
   /** Commits an inline layer rename as one edit. */
   onRename: (id: string, name: string) => void;
+  /** Commits one layer panel placement as one edit. */
+  onPlaceElement: (placement: LayerDropPlacement) => void;
   onDelete: () => void;
   /** Whether the tab's session can restore an earlier design document. */
   canUndo: boolean;
@@ -136,6 +139,7 @@ export function Editor({
   onAlign,
   onAddChild,
   onRename,
+  onPlaceElement,
   onDelete,
   canUndo,
   canRedo,
@@ -448,6 +452,7 @@ export function Editor({
                       selectionId={selectionId}
                       onSelect={onSelect}
                       onRename={onRename}
+                      onPlaceElement={onPlaceElement}
                     />
                   </div>
                   <div

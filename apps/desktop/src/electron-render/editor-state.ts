@@ -11,6 +11,7 @@ import {
   type ElementPosition,
 } from '@design-ai/editor-core';
 import { errorMessage } from './error-message';
+import type { LayerDropPlacement } from './layer-drop';
 import type {
   CreateDesignFileResult,
   DesktopDiagnosticCode,
@@ -309,6 +310,28 @@ export function moveElementToInState(
   return applyDocumentCommand(
     state,
     { type: 'move-element-to', elementId, parentId, position },
+    MOVE_FAILURE_TITLE,
+  );
+}
+
+/**
+ * Commits one layer panel placement — parent, sibling order and preserved
+ * canvas position — as a single history step.
+ */
+export function placeElementInState(
+  state: EditorState,
+  placement: LayerDropPlacement,
+): EditorState {
+  return applyDocumentCommand(
+    state,
+    {
+      type: 'place-element',
+      elementId: placement.elementId,
+      parentId: placement.parentId,
+      beforeId: placement.beforeId,
+      afterId: placement.afterId,
+      preserveCanvasPosition: placement.preserveCanvasPosition,
+    },
     MOVE_FAILURE_TITLE,
   );
 }
