@@ -42,6 +42,7 @@ import {
   inspectorExpandedOf,
   markSaving,
   moveElementToInState,
+  placeElementInState,
   redoInState,
   renameElementInState,
   selectElement,
@@ -53,6 +54,7 @@ import {
 } from './editor-state';
 import { Home } from './Home';
 import { errorMessage } from './error-message';
+import type { LayerDropPlacement } from './layer-drop';
 import { TabBar } from './TabBar';
 import { useAutosave } from './use-autosave';
 import {
@@ -744,6 +746,10 @@ export function App({
     updateActiveEditor((current) => renameElementInState(current, id, name));
   };
 
+  const handlePlaceElement = (placement: LayerDropPlacement) => {
+    updateActiveEditor((current) => placeElementInState(current, placement));
+  };
+
   const handleDelete = () => {
     updateActiveEditor((current) => {
       const selectionId = selectionIdOf(current);
@@ -871,6 +877,7 @@ export function App({
             onAlign={handleAlign}
             onAddChild={handleAddChild}
             onRename={handleRename}
+            onPlaceElement={handlePlaceElement}
             onDelete={handleDelete}
             canUndo={canUndoOf(editorState)}
             canRedo={canRedoOf(editorState)}

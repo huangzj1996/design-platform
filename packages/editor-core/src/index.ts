@@ -17,12 +17,16 @@ export {
   type ElementPatch,
 } from './document/edit';
 export {
+  containsElement,
   declarationPosition,
   dragMoveTarget,
+  isFreeLayoutContainer,
   moveElement,
   moveElementTo,
+  placeElement,
   resolveDropTarget,
   type DropTarget,
+  type ElementPlacement,
   type ElementPosition,
 } from './document/move';
 export {

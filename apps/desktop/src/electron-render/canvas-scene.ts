@@ -6,6 +6,7 @@ import {
   type DesignVariables,
   type LayoutBox,
 } from '@design-ai/design-schema';
+import { isFreeLayoutContainer } from '@design-ai/editor-core';
 import {
   createLeaferScene,
   iconPaintKey,
@@ -134,13 +135,6 @@ export interface CanvasDropTarget {
   box: LayoutBox;
 }
 
-function isFreeLayoutContainer(node: CanvasSceneNode): boolean {
-  return (
-    node.element.type === 'frame' &&
-    (node.element.layout ?? 'horizontal') === 'none'
-  );
-}
-
 function containsPoint(
   box: LayoutBox,
   point: { x: number; y: number },
@@ -191,7 +185,7 @@ export function findCanvasDropTarget(
         }
       }
       if (inside) {
-        if (isFreeLayoutContainer(node)) {
+        if (isFreeLayoutContainer(node.element)) {
           return { parentId: node.id, box };
         }
         // The front-most node under the pointer paints over what is behind.

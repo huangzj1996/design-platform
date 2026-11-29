@@ -4,6 +4,7 @@ import {
   type DesignDocument,
   type DesignElement,
   type DesignVariables,
+  type ElementSize,
   type LayoutNode,
 } from '@design-ai/design-schema';
 import { findElementParent, resolvedPadding } from './alignment';
@@ -130,6 +131,8 @@ interface LocatedElement {
   element: DesignElement;
   /** Absolute top-left of the element's border box within the canvas. */
   origin: ElementPosition;
+  /** Laid-out size, used when a parent-relative size loses its basis. */
+  size: ElementSize;
   parentId: string | null;
 }
 
@@ -151,6 +154,7 @@ function locateElements(document: DesignDocument): Map<string, LocatedElement> {
       located.set(node.element.id, {
         element: node.element,
         origin,
+        size: { width: node.box.width, height: node.box.height },
         parentId,
       });
       if (node.element.type === 'frame') {
@@ -163,8 +167,12 @@ function locateElements(document: DesignDocument): Map<string, LocatedElement> {
   return located;
 }
 
-/** Whether `id` is the element itself or one of its descendants. */
-function containsElement(element: DesignElement, id: string): boolean {
+/**
+ * Whether `id` is the element itself or one of its descendants. Placement
+ * validation is shared with the renderer, so panel previews and committed
+ * drops reject exactly the same targets.
+ */
+export function containsElement(element: DesignElement, id: string): boolean {
   const pending: DesignElement[] = [element];
   while (pending.length > 0) {
     const current = pending.pop();
@@ -186,7 +194,7 @@ function containsElement(element: DesignElement, id: string): boolean {
  * and `none` frames place children by declaration, so auto layout frames and
  * leaf elements cannot become drop targets.
  */
-function acceptsFreeChildren(
+export function isFreeLayoutContainer(
   element: DesignElement | undefined,
 ): element is Extract<DesignElement, { type: 'frame' }> {
   return (
@@ -216,6 +224,40 @@ function contentOrigin(
   return { x: container.origin.x + left, y: container.origin.y + top };
 }
 
+/** One element to move, located in the document before the move. */
+interface MoveSource {
+  /** Every element's pre-move location, reused for origin conversions. */
+  located: Map<string, LocatedElement>;
+  element: LocatedElement;
+}
+
+/**
+ * Locates the element to move and checks that its target parent can receive
+ * it. A missing element, a leaf or auto-layout parent, or the element's own
+ * subtree rejects the move.
+ */
+function resolveMoveSource(
+  document: DesignDocument,
+  elementId: string,
+  parentId: string | null,
+): MoveSource | null {
+  const located = locateElements(document);
+  const element = located.get(elementId);
+  if (element === undefined) {
+    return null;
+  }
+  if (parentId !== null) {
+    const container = located.get(parentId);
+    if (!isFreeLayoutContainer(container?.element)) {
+      return null;
+    }
+    if (containsElement(element.element, parentId)) {
+      return null;
+    }
+  }
+  return { located, element };
+}
+
 /** A landing resolved against one container. */
 export interface DropTarget {
   /** The free-layout container receiving the element, or null for the root. */
@@ -243,7 +285,7 @@ export function resolveDropTarget(
   let container: LocatedElement | null = null;
   if (parentId !== null) {
     const candidate = located.get(parentId);
-    if (!acceptsFreeChildren(candidate?.element)) {
+    if (!isFreeLayoutContainer(candidate?.element)) {
       return null;
     }
     if (containsElement(element.element, parentId)) {
@@ -301,29 +343,76 @@ function withPosition(
     : ({ ...element, ...patch } as DesignElement);
 }
 
-/** Removes one element, returning the remaining tree and the element. */
+/**
+ * Whether a dimension is a layout mode instead of a fixed number. A mode
+ * derives its size from the parent content box or the element's own content,
+ * neither of which the document root can supply.
+ */
+function isModeDimension(dimension: unknown): boolean {
+  return dimension === 'fit_content' || dimension === 'fill_container';
+}
+
+/**
+ * Gives mode dimensions the size they had in the old parent. The document root
+ * has no content box to fill and no owning parent to fit, so keeping the mode
+ * would make the moved document invalid; a fixed size keeps the element's look
+ * instead.
+ */
+function withRootSize(
+  element: DesignElement,
+  size: ElementSize,
+): DesignElement {
+  if (element.type === 'text') {
+    const style = element.textStyle;
+    const patch: { width?: number; height?: number } = {};
+    if (isModeDimension(style.width)) {
+      patch.width = round(size.width);
+    }
+    if (isModeDimension(style.height)) {
+      patch.height = round(size.height);
+    }
+    return Object.keys(patch).length === 0
+      ? element
+      : { ...element, textStyle: { ...style, ...patch } };
+  }
+  const patch: { width?: number; height?: number } = {};
+  if (isModeDimension(element.width)) {
+    patch.width = round(size.width);
+  }
+  if (isModeDimension(element.height)) {
+    patch.height = round(size.height);
+  }
+  return Object.keys(patch).length === 0
+    ? element
+    : ({ ...element, ...patch } as DesignElement);
+}
+
+/** Removes one element, returning the remaining tree, the element and its index. */
 function detachElement(
   elements: readonly DesignElement[],
   id: string,
-): { elements: DesignElement[]; removed: DesignElement | null } {
+): { elements: DesignElement[]; removed: DesignElement | null; index: number } {
   const remaining: DesignElement[] = [];
   let removed: DesignElement | null = null;
+  let index = -1;
   for (const element of elements) {
     if (removed === null && element.id === id) {
       removed = element;
+      index = remaining.length;
       continue;
     }
     if (removed === null && element.type === 'frame') {
       const nested = detachElement(element.children ?? [], id);
       if (nested.removed !== null) {
         removed = nested.removed;
+        index = nested.index;
         remaining.push({ ...element, children: nested.elements });
         continue;
       }
     }
     remaining.push(element);
   }
-  return { elements: remaining, removed };
+  return { elements: remaining, removed, index };
 }
 
 /** Appends a child as the last, front-most child of one frame. */
@@ -366,20 +455,11 @@ export function moveElementTo(
   parentId: string | null,
   position: ElementPosition,
 ): DesignDocument {
-  const located = locateElements(document);
-  const element = located.get(elementId);
-  if (element === undefined) {
+  const source = resolveMoveSource(document, elementId, parentId);
+  if (source === null) {
     return document;
   }
-  if (parentId !== null) {
-    const container = located.get(parentId);
-    if (!acceptsFreeChildren(container?.element)) {
-      return document;
-    }
-    if (containsElement(element.element, parentId)) {
-      return document;
-    }
-  }
+  const { element } = source;
   if (parentId === element.parentId) {
     const patch = declarationPatch(
       element.element,
@@ -392,7 +472,10 @@ export function moveElementTo(
     return moveElement(document, elementId, patch);
   }
 
-  const moved = withPosition(element.element, position, document.variables);
+  let moved = withPosition(element.element, position, document.variables);
+  if (parentId === null) {
+    moved = withRootSize(moved, element.size);
+  }
   const detached = detachElement(document.children, elementId);
   if (detached.removed === null) {
     return document;
@@ -405,4 +488,183 @@ export function moveElementTo(
     return document;
   }
   return { ...document, children };
+}
+
+/** Where one element goes in the element tree. */
+export interface ElementPlacement {
+  /** New parent: a free-layout frame id, or null for the document root. */
+  parentId: string | null;
+  /** Insert immediately before this sibling, when it survives the detach. */
+  beforeId?: string;
+  /** Insert immediately after this sibling, when it survives the detach. */
+  afterId?: string;
+  /**
+   * Keeps the element's pre-drag canvas top-left and converts it into the new
+   * parent's content box. Layer panel drops carry no canvas landing, so the
+   * flag is always explicit and never silently defaults to a jump.
+   */
+  preserveCanvasPosition: boolean;
+}
+
+/** One insertion into a sibling list and the index it took there. */
+interface InsertResult {
+  elements: DesignElement[];
+  index: number;
+}
+
+/** Inserts `child` into `list`, resolving a before/after sibling target. */
+function insertIntoList(
+  list: readonly DesignElement[],
+  child: DesignElement,
+  beforeId: string | undefined,
+  afterId: string | undefined,
+): InsertResult | null {
+  let index = list.length;
+  if (beforeId !== undefined) {
+    const at = list.findIndex((element) => element.id === beforeId);
+    if (at < 0) {
+      return null;
+    }
+    index = at;
+  } else if (afterId !== undefined) {
+    const at = list.findIndex((element) => element.id === afterId);
+    if (at < 0) {
+      return null;
+    }
+    index = at + 1;
+  }
+  return {
+    elements: [...list.slice(0, index), child, ...list.slice(index)],
+    index,
+  };
+}
+
+/** Inserts `child` into the root list or one frame, by id. */
+function insertIntoParent(
+  elements: readonly DesignElement[],
+  parentId: string | null,
+  child: DesignElement,
+  beforeId: string | undefined,
+  afterId: string | undefined,
+): InsertResult | null {
+  if (parentId === null) {
+    return insertIntoList(elements, child, beforeId, afterId);
+  }
+  for (let index = 0; index < elements.length; index += 1) {
+    const element = elements[index];
+    if (element === undefined || element.type !== 'frame') {
+      continue;
+    }
+    if (element.id === parentId) {
+      const inserted = insertIntoList(
+        element.children ?? [],
+        child,
+        beforeId,
+        afterId,
+      );
+      if (inserted === null) {
+        return null;
+      }
+      const next = [...elements];
+      next[index] = { ...element, children: inserted.elements };
+      return { elements: next, index: inserted.index };
+    }
+    if (element.children === undefined) {
+      continue;
+    }
+    const nested = insertIntoParent(
+      element.children,
+      parentId,
+      child,
+      beforeId,
+      afterId,
+    );
+    if (nested !== null) {
+      const next = [...elements];
+      next[index] = { ...element, children: nested.elements };
+      return { elements: next, index: nested.index };
+    }
+  }
+  return null;
+}
+
+/**
+ * Places one element at an explicit tree position: new parent, sibling order
+ * and, when the drop carries a canvas landing or asks to keep one, its
+ * declaration coordinates. The insertion resolves after detaching the element,
+ * so before/after sibling targets and the final index stay unambiguous.
+ *
+ * A layer panel drop outside the canvas keeps the element's canvas top-left
+ * and converts it into the target's content box; a same-parent reorder leaves
+ * declarations and variable references untouched. Invalid parents (leaves,
+ * auto-layout frames, the element's own subtree) and missing targets return the
+ * document unchanged, and an unchanged placement returns the same value.
+ */
+export function placeElement(
+  document: DesignDocument,
+  elementId: string,
+  placement: ElementPlacement,
+): DesignDocument {
+  const { parentId } = placement;
+  const source = resolveMoveSource(document, elementId, parentId);
+  if (source === null) {
+    return document;
+  }
+  const { located, element } = source;
+  // Dropping a row before or after itself cannot move anything.
+  if (placement.beforeId === elementId || placement.afterId === elementId) {
+    return document;
+  }
+
+  const detached = detachElement(document.children, elementId);
+  if (detached.removed === null) {
+    return document;
+  }
+  const inserted = insertIntoParent(
+    detached.elements,
+    parentId,
+    detached.removed,
+    placement.beforeId,
+    placement.afterId,
+  );
+  if (inserted === null) {
+    return document;
+  }
+
+  const next: DesignDocument = { ...document, children: inserted.elements };
+  const sameParent = element.parentId === parentId;
+  const orderUnchanged = sameParent && inserted.index === detached.index;
+  let placed = detached.removed;
+
+  if (placement.preserveCanvasPosition) {
+    // Same-parent reorders already keep every declaration, including
+    // variable references, so only a real parent change needs conversion.
+    if (!sameParent) {
+      // Free layout positions every child by declaration, so re-inserting a
+      // child elsewhere never moves the target container; the pre-move layout
+      // already knows its content origin.
+      const container =
+        parentId === null ? null : (located.get(parentId) ?? null);
+      const origin = contentOrigin(container, document.variables);
+      placed = withPosition(
+        placed,
+        {
+          x: round(element.origin.x - origin.x),
+          y: round(element.origin.y - origin.y),
+        },
+        document.variables,
+      );
+      if (parentId === null) {
+        placed = withRootSize(placed, element.size);
+      }
+    }
+  }
+
+  if (orderUnchanged && placed === detached.removed) {
+    return document;
+  }
+  if (placed === detached.removed) {
+    return next;
+  }
+  return updateElement(next, elementId, placed);
 }

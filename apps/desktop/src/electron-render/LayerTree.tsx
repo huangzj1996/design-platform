@@ -1,4 +1,5 @@
 import type { DesignDocument, DesignElement } from '@design-ai/design-schema';
+import { isFreeLayoutContainer } from '@design-ai/editor-core';
 import {
   ChevronDown,
   Circle,
@@ -10,6 +11,8 @@ import {
 import { useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { ELEMENT_TYPE_LABELS, elementLabel } from './element-labels';
+import type { LayerDropPlacement, LayerDropZone } from './layer-drop';
+import { useLayerDrag } from './use-layer-drag';
 
 function ElementTypeIcon({ element }: { element: DesignElement }) {
   const props = { size: 16, strokeWidth: 2 } as const;
@@ -61,16 +64,27 @@ interface LayerTreeItemProps {
   element: DesignElement;
   depth: number;
   selectionId: string | null;
-  onSelect: (id: string) => void;
+  draggingId: string | null;
+  dropZone: LayerDropZone | null;
+  dropZoneById: ReadonlyMap<string, LayerDropZone>;
   onRename: (id: string, name: string) => void;
+  onDragStart: (
+    event: React.PointerEvent<HTMLElement>,
+    element: DesignElement,
+  ) => void;
+  onRowClick: (id: string) => void;
 }
 
 function LayerTreeItem({
   element,
   depth,
   selectionId,
-  onSelect,
+  draggingId,
+  dropZone,
+  dropZoneById,
   onRename,
+  onDragStart,
+  onRowClick,
 }: LayerTreeItemProps) {
   const selected = element.id === selectionId;
   const label = elementLabel(element);
@@ -110,16 +124,30 @@ function LayerTreeItem({
     paddingLeft: `${8 + depth * 12}px`,
     paddingRight: 32,
   };
-  const selectedRowClasses = 'bg-layer-selected text-layer-selected-foreground';
+  const selectedRowClasses =
+    'rounded-lg bg-layer-selected text-layer-selected-foreground';
   const idleRowClasses = 'rounded-lg text-[#1F2937]';
+  const insideDropClasses = 'bg-[#EFF6FF] ring-2 ring-inset ring-[#4592FF]';
 
   return (
     <li
       data-layer-id={element.id}
       data-selected={selected ? 'true' : 'false'}
-      className="layer-item data-[selected=true]:overflow-hidden data-[selected=true]:rounded-lg"
+      data-layer-container={isFreeLayoutContainer(element) ? 'true' : 'false'}
+      className="layer-item relative"
     >
-      <div className="group/layer relative">
+      {dropZone === 'before' ? (
+        <span
+          data-testid="layer-drop-before"
+          className="pointer-events-none absolute -top-px right-2 left-2 z-10 h-0.5 rounded-full bg-[#4592FF]"
+        />
+      ) : null}
+      <div
+        className={cn(
+          'group/layer relative',
+          draggingId === element.id && 'opacity-40',
+        )}
+      >
         {editing ? (
           <div
             className={cn(
@@ -163,13 +191,17 @@ function LayerTreeItem({
           <button
             type="button"
             className={cn(
-              'layer-row group flex h-7 w-full cursor-pointer items-center gap-1.5 text-left text-[12px] transition-colors',
+              // touch-none keeps a touch or pen press from turning into a
+              // native pan that would cancel the drag.
+              'layer-row group flex h-7 w-full cursor-pointer touch-none items-center gap-1.5 text-left text-[12px] transition-colors',
               selected
                 ? selectedRowClasses
                 : cn(idleRowClasses, 'group-hover/layer:bg-layer-hover'),
+              dropZone === 'inside' && insideDropClasses,
             )}
             style={rowStyle}
-            onClick={() => onSelect(element.id)}
+            onClick={() => onRowClick(element.id)}
+            onPointerDown={(event) => onDragStart(event, element)}
             aria-pressed={selected}
             title={ELEMENT_TYPE_LABELS[element.type]}
           >
@@ -192,7 +224,10 @@ function LayerTreeItem({
       </div>
       {children.length > 0 ? (
         <ul
-          className={cn('layer-children', selected && 'bg-layer-descendants')}
+          className={cn(
+            'layer-children',
+            selected && 'rounded-lg bg-layer-descendants',
+          )}
         >
           {children.map((child) => (
             <LayerTreeItem
@@ -200,11 +235,21 @@ function LayerTreeItem({
               element={child}
               depth={depth + 1}
               selectionId={selectionId}
-              onSelect={onSelect}
+              draggingId={draggingId}
+              dropZone={dropZoneById.get(child.id) ?? null}
+              dropZoneById={dropZoneById}
               onRename={onRename}
+              onDragStart={onDragStart}
+              onRowClick={onRowClick}
             />
           ))}
         </ul>
+      ) : null}
+      {dropZone === 'after' ? (
+        <span
+          data-testid="layer-drop-after"
+          className="pointer-events-none absolute right-2 -bottom-px left-2 z-10 h-0.5 rounded-full bg-[#4592FF]"
+        />
       ) : null}
     </li>
   );
@@ -215,6 +260,8 @@ export interface LayerTreeProps {
   selectionId: string | null;
   onSelect: (id: string) => void;
   onRename: (id: string, name: string) => void;
+  /** Commits one panel placement as a single edit. */
+  onPlaceElement: (placement: LayerDropPlacement) => void;
 }
 
 export function LayerTree({
@@ -222,15 +269,40 @@ export function LayerTree({
   selectionId,
   onSelect,
   onRename,
+  onPlaceElement,
 }: LayerTreeProps) {
   const elements = document?.children ?? [];
+  const { draggingId, drop, begin, consumeSuppressedClick } = useLayerDrag({
+    document,
+    onPlaceElement,
+  });
+
+  /** Selects a row unless its press turned into a drag. */
+  const handleRowClick = (id: string) => {
+    if (consumeSuppressedClick()) {
+      return;
+    }
+    onSelect(id);
+  };
+
+  const dropZoneById = new Map<string, LayerDropZone>();
+  if (drop?.kind === 'row') {
+    dropZoneById.set(drop.rowId, drop.zone);
+  }
 
   return (
-    <div className="layer-tree" data-testid="layer-tree">
+    <div
+      className={cn('layer-tree', draggingId !== null && 'select-none')}
+      data-testid="layer-tree"
+    >
       <h2 className="sr-only">图层</h2>
       {elements.length === 0 ? (
         <p className="panel-empty">还没有元素</p>
       ) : (
+        // Rows follow the element-tree order, which is also Leafer's paint
+        // order: later siblings paint in front. A row's top edge therefore
+        // inserts before it (behind on the canvas) and its bottom edge inserts
+        // after it (in front); the root target appends the front-most layer.
         <ul className="layer-roots">
           {elements.map((element) => (
             <LayerTreeItem
@@ -238,11 +310,29 @@ export function LayerTree({
               element={element}
               depth={0}
               selectionId={selectionId}
-              onSelect={onSelect}
+              draggingId={draggingId}
+              dropZone={dropZoneById.get(element.id) ?? null}
+              dropZoneById={dropZoneById}
               onRename={onRename}
+              onDragStart={(event, element) => begin(event, element.id)}
+              onRowClick={handleRowClick}
             />
           ))}
         </ul>
+      )}
+      {draggingId === null ? null : (
+        <div
+          data-root-drop="true"
+          data-testid="layer-root-drop"
+          className={cn(
+            'mt-1 flex h-10 items-center justify-center rounded-lg border border-dashed text-[11px] transition-colors',
+            drop?.kind === 'root'
+              ? 'border-[#4592FF] bg-[#EFF6FF] text-[#2B6CB0]'
+              : 'border-[#D8DADF] text-[#94A3B8]',
+          )}
+        >
+          拖到此处移到根层
+        </div>
       )}
     </div>
   );
