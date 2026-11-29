@@ -3,6 +3,7 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  shell,
   type OpenDialogOptions,
 } from 'electron';
 import path from 'node:path';
@@ -12,17 +13,21 @@ import { createDesignFile } from './create-design-file';
 import { readDesignFile } from './read-design-file';
 import { DesignFileSaver } from './save-design-file';
 import { SessionStore } from './session-store';
+import { renameDesignFile, trashDesignFile } from './manage-design-file';
 import {
   CLOSE_REQUEST_CHANNEL,
   CONFIRM_CLOSE_CHANNEL,
   CREATE_DESIGN_FILE_CHANNEL,
+  DELETE_DESIGN_FILE_CHANNEL,
   DesktopDiagnosticCodes,
   LOAD_SESSION_CHANNEL,
   OPEN_DESIGN_FILE_CHANNEL,
   OPEN_DESIGN_FILE_PATH_CHANNEL,
+  RENAME_DESIGN_FILE_CHANNEL,
   SAVE_DESIGN_FILE_CHANNEL,
   SAVE_SESSION_CHANNEL,
   type CreateDesignFileResult,
+  type DeleteDesignFileResult,
   type OpenDesignFileResult,
   type SaveDesignFileInput,
   type SaveDesignFileResult,
@@ -34,6 +39,7 @@ if (started) {
 }
 
 const confirmedCloseWindows = new WeakSet<BrowserWindow>();
+const TRASH_CONFIRMATION_RESPONSE = 1;
 
 const createWindow = () => {
   // Create the browser window.
@@ -175,6 +181,50 @@ const registerDesignFileHandlers = (projectDirectory: string) => {
     confirmedCloseWindows.add(browserWindow);
     browserWindow.close();
   });
+
+  ipcMain.handle(RENAME_DESIGN_FILE_CHANNEL, (_event, input: unknown) =>
+    renameDesignFile(input),
+  );
+
+  ipcMain.handle(
+    DELETE_DESIGN_FILE_CHANNEL,
+    async (event, filePath: unknown): Promise<DeleteDesignFileResult> => {
+      if (typeof filePath !== 'string' || !path.isAbsolute(filePath)) {
+        return {
+          status: 'failed',
+          filePath: '',
+          errors: [
+            createDiagnostic(
+              DesktopDiagnosticCodes.fileWriteError,
+              '$',
+              '无效的设计稿路径',
+            ),
+          ],
+        };
+      }
+      const browserWindow = BrowserWindow.fromWebContents(event.sender);
+      return trashDesignFile(
+        filePath,
+        (target) => shell.trashItem(target),
+        async (target) => {
+          const options = {
+            type: 'warning' as const,
+            title: '删除设计稿',
+            message: `将“${path.basename(target)}”移到回收站？`,
+            detail: '文件将移到系统回收站，并从首页和已打开的标签中移除。',
+            buttons: ['取消', '移到回收站'],
+            defaultId: 0,
+            cancelId: 0,
+            noLink: true,
+          };
+          const confirmation = browserWindow
+            ? await dialog.showMessageBox(browserWindow, options)
+            : await dialog.showMessageBox(options);
+          return confirmation.response === TRASH_CONFIRMATION_RESPONSE;
+        },
+      );
+    },
+  );
 };
 
 const registerSessionHandlers = (sessionFilePath: string) => {
