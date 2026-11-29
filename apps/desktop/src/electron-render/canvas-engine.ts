@@ -1,19 +1,24 @@
 import type { ElementPosition } from '@design-ai/editor-core';
 import type { CanvasScene, CanvasSelection } from './canvas-scene';
 
+/** One completed drag the editor may commit. */
+export interface CanvasDrop {
+  elementId: string;
+  /** Free-layout container under the pointer, or null for the document root. */
+  parentId: string | null;
+  /** Landing top-left of the element in absolute scene coordinates. */
+  position: ElementPosition;
+}
+
 export interface CanvasEngineOptions {
   /** Called when the pointer selects an element, or null for empty space. */
   onSelect: (id: string | null) => void;
   /**
-   * Called when a drag ends with its start and landing positions, both
-   * relative to the element's parent border box. The editor converts them to
-   * declaration coordinates. Returning false restores the pre-drag position.
+   * Called when a drag ends over the editor with its landing container and
+   * position. The editor resolves the declaration and commits atomically.
+   * Returning false restores the pre-drag position.
    */
-  onMoveElement?: (
-    id: string,
-    from: ElementPosition,
-    to: ElementPosition,
-  ) => boolean;
+  onDropElement?: (drop: CanvasDrop) => boolean;
 }
 
 /**

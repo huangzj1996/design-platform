@@ -3,7 +3,6 @@ import {
   findElement,
   type ElementAlignment,
   type ElementPatch,
-  type ElementPosition,
 } from '@design-ai/editor-core';
 import { CircleUser, Menu, PanelLeft, Play } from 'lucide-react';
 import {
@@ -17,6 +16,7 @@ import {
 import { Canvas } from './Canvas';
 import {
   DEFAULT_CANVAS_VIEWPORT,
+  type CanvasDrop,
   type CanvasEngineFactory,
   type CanvasViewport,
 } from './canvas-engine';
@@ -95,12 +95,8 @@ export interface EditorProps {
   onCreate: () => void;
   onSelect: (id: string | null) => void;
   onToggleInspector: () => void;
-  /** Commits a drag between parent-local positions. */
-  onMoveElement: (
-    id: string,
-    from: ElementPosition,
-    to: ElementPosition,
-  ) => boolean;
+  /** Commits a drag landing into its target container. */
+  onDropElement: (drop: CanvasDrop) => boolean;
   onAddRoot: (type: ElementType) => void;
   onUpdate: (patch: ElementPatch) => void;
   onAlign: (alignment: ElementAlignment) => void;
@@ -134,7 +130,7 @@ export function Editor({
   onCreate,
   onSelect,
   onToggleInspector,
-  onMoveElement,
+  onDropElement,
   onAddRoot,
   onUpdate,
   onAlign,
@@ -307,7 +303,7 @@ export function Editor({
           viewport={viewport}
           selectable={tool === 'pointer'}
           onSelect={onSelect}
-          onMoveElement={onMoveElement}
+          onDropElement={onDropElement}
           onPointerDown={startPan}
           onPointerMove={movePan}
           onPointerUp={endPan}

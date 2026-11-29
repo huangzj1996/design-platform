@@ -1,6 +1,5 @@
 import type { DesignDocument } from '@design-ai/design-schema';
 import type { IconPaintMap } from '@design-ai/editor-core/leafer';
-import type { ElementPosition } from '@design-ai/editor-core';
 import {
   useEffect,
   useEffectEvent,
@@ -11,6 +10,7 @@ import {
 } from 'react';
 import {
   DEFAULT_CANVAS_VIEWPORT,
+  type CanvasDrop,
   type CanvasEngine,
   type CanvasEngineFactory,
   type CanvasViewport,
@@ -69,14 +69,10 @@ export interface CanvasProps {
   selectable?: boolean;
   onSelect?: (id: string | null) => void;
   /**
-   * Commits a drag between parent-local positions. Returning false restores
-   * the pre-drag preview.
+   * Commits a drag landing into its target container. Returning false
+   * restores the pre-drag preview.
    */
-  onMoveElement?: (
-    id: string,
-    from: ElementPosition,
-    to: ElementPosition,
-  ) => boolean;
+  onDropElement?: (drop: CanvasDrop) => boolean;
   /** Pointer handlers, used by the editor's hand tool to pan the viewport. */
   onPointerDown?: PointerEventHandler<HTMLDivElement>;
   onPointerMove?: PointerEventHandler<HTMLDivElement>;
@@ -92,7 +88,7 @@ export function Canvas({
   viewport = DEFAULT_CANVAS_VIEWPORT,
   selectable = true,
   onSelect,
-  onMoveElement,
+  onDropElement,
   onPointerDown,
   onPointerMove,
   onPointerUp,
@@ -106,14 +102,12 @@ export function Canvas({
       onSelect?.(id);
     }
   });
-  const emitMoveElement = useEffectEvent(
-    (id: string, from: ElementPosition, to: ElementPosition) => {
-      if (!selectable) {
-        return false;
-      }
-      return onMoveElement?.(id, from, to) ?? false;
-    },
-  );
+  const emitDropElement = useEffectEvent((drop: CanvasDrop) => {
+    if (!selectable) {
+      return false;
+    }
+    return onDropElement?.(drop) ?? false;
+  });
 
   const iconPaints = useCanvasIconPaints(document);
   const scene = useMemo(
@@ -158,7 +152,7 @@ export function Canvas({
       try {
         const created = await createEngine(host, {
           onSelect: emitSelect,
-          onMoveElement: emitMoveElement,
+          onDropElement: emitDropElement,
         });
         if (disposed) {
           created.destroy();

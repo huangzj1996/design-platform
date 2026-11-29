@@ -8,7 +8,11 @@ import {
 } from '@design-ai/design-schema';
 import { findElementParent } from '../document/alignment';
 import { deleteElement, findElement, updateElement } from '../document/edit';
-import { moveElement, type ElementPosition } from '../document/move';
+import {
+  moveElement,
+  moveElementTo,
+  type ElementPosition,
+} from '../document/move';
 
 type FrameElement = Extract<DesignElement, { type: 'frame' }>;
 
@@ -33,6 +37,17 @@ export type EditorCommand =
       elementId: string;
       /** Design declaration coordinates, relative to the parent content box. */
       position: Partial<ElementPosition>;
+    }
+  | {
+      /**
+       * Moves one element into a free-layout container (or the root) as one
+       * atomic edit, placing it at a declaration position inside that
+       * container's content box. Cross-container moves land in front.
+       */
+      type: 'move-element-to';
+      elementId: string;
+      parentId: string | null;
+      position: ElementPosition;
     }
   | { type: 'delete-element'; elementId: string }
   | {
@@ -294,6 +309,26 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     return commitDocument(document);
   }
 
+  function moveElementToCommand(command: {
+    elementId: string;
+    parentId: string | null;
+    position: ElementPosition;
+  }): EditorCommandResult {
+    if (findElement(snapshot.document, command.elementId) === undefined) {
+      return elementNotFound(command.elementId, '移动');
+    }
+    const document = moveElementTo(
+      snapshot.document,
+      command.elementId,
+      command.parentId,
+      command.position,
+    );
+    if (document === snapshot.document) {
+      return noChange();
+    }
+    return commitDocument(document);
+  }
+
   function deleteElementCommand(elementId: string): EditorCommandResult {
     if (findElement(snapshot.document, elementId) === undefined) {
       return elementNotFound(elementId, '删除');
@@ -364,6 +399,8 @@ export function createEditorSession(document: DesignDocument): EditorSession {
           return replaceDocument(command.document);
         case 'move-element':
           return moveElementCommand(command);
+        case 'move-element-to':
+          return moveElementToCommand(command);
         case 'delete-element':
           return deleteElementCommand(command.elementId);
         case 'rename-element':

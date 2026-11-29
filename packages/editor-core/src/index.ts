@@ -20,6 +20,9 @@ export {
   declarationPosition,
   dragMoveTarget,
   moveElement,
+  moveElementTo,
+  resolveDropTarget,
+  type DropTarget,
   type ElementPosition,
 } from './document/move';
 export {

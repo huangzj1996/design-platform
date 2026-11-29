@@ -296,6 +296,23 @@ export function moveElementInState(
   );
 }
 
+/**
+ * Commits one drag landing into its resolved container as a single history
+ * step, so position, parent and sibling order change atomically.
+ */
+export function moveElementToInState(
+  state: EditorState,
+  elementId: string,
+  parentId: string | null,
+  position: ElementPosition,
+): EditorState {
+  return applyDocumentCommand(
+    state,
+    { type: 'move-element-to', elementId, parentId, position },
+    MOVE_FAILURE_TITLE,
+  );
+}
+
 /** Deletes one element as a single undo step, dropping it from the selection. */
 export function deleteElementInState(
   state: EditorState,

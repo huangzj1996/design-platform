@@ -3,6 +3,7 @@ import type { ElementPosition } from '@design-ai/editor-core';
 import { selectedElementId } from '@design-ai/editor-core/leafer';
 import {
   DEFAULT_CANVAS_VIEWPORT,
+  type CanvasDrop,
   type CanvasEngine,
   type CanvasEngineOptions,
   type CanvasViewport,
@@ -11,11 +12,19 @@ import {
   CANVAS_STAGE_PADDING,
   MIN_CANVAS_SIZE,
   canvasStageSize,
+  collectSceneSubtreeIds,
+  findCanvasDropTarget,
+  type CanvasDropTarget,
   type CanvasScene,
+  type CanvasSceneNode,
   type CanvasSelection,
 } from './canvas-scene';
 
 export { selectedElementId };
+
+/** Outline color shared with the selection box. */
+const DROP_OUTLINE_COLOR = '#4592FF';
+const DROP_TARGET_FILL = 'rgba(69, 146, 255, 0.08)';
 
 /** The subset of a mounted leaf the drag handling reads and writes. */
 interface DraggedLeaf {
@@ -23,26 +32,43 @@ interface DraggedLeaf {
   draggable?: unknown;
   x: number;
   y: number;
+  overflow?: unknown;
 }
 
 /** A dragged leaf that belongs to a movable design element. */
 type DraggableLeaf = DraggedLeaf & { data: { elementId: string } };
 
+/** A frame whose clipping is lifted while a drag passes through it. */
+interface LiftedClip {
+  leaf: DraggedLeaf;
+  overflow: unknown;
+}
+
 interface ActiveDrag {
   id: string;
   leaf: DraggableLeaf;
   start: ElementPosition;
+  /** Absolute origin of the element's parent border box at drag start. */
+  origin: ElementPosition;
+  /** The dragged element and its descendants, never valid drop targets. */
+  excluded: ReadonlySet<string>;
+  /** Clipping ancestors restored when the drag ends. */
+  lifted: LiftedClip[];
+  /** Last highlighted container, so the outline follows the pointer. */
+  target: CanvasDropTarget | null;
   /** Set by Escape or an invalid release so the drag lands uncommitted. */
   cancelled: boolean;
 }
 
-/** The pointer facts a drag end carries, narrowed from Leafer's event. */
+/** The pointer facts a drag event carries, narrowed from Leafer's event. */
 interface DragRelease {
   x?: unknown;
   y?: unknown;
   /** Set by Leafer when the pointer gesture was cancelled, not released. */
   isCancel?: unknown;
   origin?: { clientX?: unknown; clientY?: unknown };
+  /** Converts the pointer to scene (page) coordinates under zoom and pan. */
+  getPagePoint?: () => { x?: unknown; y?: unknown } | undefined;
 }
 
 function isDraggableLeaf(leaf: DraggedLeaf): leaf is DraggableLeaf {
@@ -73,18 +99,126 @@ export async function createLeaferEngine(
 
   let content: LeaferElement | null = null;
   let overlay: LeaferElement | null = null;
+  let dropOutline: LeaferElement | null = null;
   let lastScene: CanvasScene | null = null;
   let lastSelection: CanvasSelection | null = null;
   let activeDrag: ActiveDrag | null = null;
+  let sceneNodesById = new Map<string, CanvasSceneNode>();
   let viewport: CanvasViewport = DEFAULT_CANVAS_VIEWPORT;
+
+  /** Absolute origin of the dragged element's parent border box. */
+  function parentOrigin(
+    path: readonly DraggedLeaf[],
+    leaf: DraggedLeaf,
+  ): ElementPosition {
+    const origin: ElementPosition = { x: 0, y: 0 };
+    const index = path.indexOf(leaf);
+    if (index === -1) {
+      return origin;
+    }
+    for (let cursor = index + 1; cursor < path.length; cursor += 1) {
+      const node = path[cursor];
+      if (node === undefined || (node as unknown) === content) {
+        break;
+      }
+      origin.x += node.x;
+      origin.y += node.y;
+    }
+    return origin;
+  }
+
+  /**
+   * Lifts clipping on the frames the dragged element sits in, so its preview
+   * stays visible while the pointer crosses a container boundary.
+   */
+  function liftClipping(leaves: readonly DraggedLeaf[]): LiftedClip[] {
+    const lifted: LiftedClip[] = [];
+    for (const leaf of leaves) {
+      const id = leaf.data?.elementId;
+      if (typeof id !== 'string') {
+        continue;
+      }
+      const node = sceneNodesById.get(id);
+      if (node?.clips !== true) {
+        continue;
+      }
+      lifted.push({ leaf, overflow: leaf.overflow });
+      leaf.overflow = 'show';
+    }
+    return lifted;
+  }
+
+  function restoreClipping(drag: ActiveDrag): void {
+    for (const entry of drag.lifted) {
+      entry.leaf.overflow = entry.overflow;
+    }
+    drag.lifted = [];
+  }
+
+  /** Scene coordinates of the pointer, independent of zoom and pan. */
+  function pointerScenePoint(event: DragRelease): ElementPosition | null {
+    const page = event.getPagePoint?.();
+    if (
+      page !== undefined &&
+      typeof page.x === 'number' &&
+      typeof page.y === 'number'
+    ) {
+      return {
+        x: page.x - CANVAS_STAGE_PADDING,
+        y: page.y - CANVAS_STAGE_PADDING,
+      };
+    }
+    return null;
+  }
+
+  function showDropOutline(target: CanvasDropTarget | null): void {
+    if (dropOutline !== null) {
+      dropOutline.destroy();
+      dropOutline = null;
+    }
+    if (target === null) {
+      return;
+    }
+    dropOutline = new Rect({
+      x: CANVAS_STAGE_PADDING + target.box.x,
+      y: CANVAS_STAGE_PADDING + target.box.y,
+      width: target.box.width,
+      height: target.box.height,
+      stroke: DROP_OUTLINE_COLOR,
+      strokeWidth: 2,
+      fill: target.parentId === null ? undefined : DROP_TARGET_FILL,
+      hittable: false,
+      zIndex: 2,
+    });
+    leafer.add(dropOutline);
+  }
+
+  /** Resolves and highlights the innermost container under the pointer. */
+  function updateDropTarget(event: DragRelease): CanvasDropTarget | null {
+    const drag = activeDrag;
+    if (drag === null || lastScene === null || drag.cancelled) {
+      return null;
+    }
+    const landing = {
+      x: drag.origin.x + drag.leaf.x,
+      y: drag.origin.y + drag.leaf.y,
+    };
+    const point = pointerScenePoint(event) ?? landing;
+    const target = findCanvasDropTarget(lastScene, point, drag.excluded);
+    if (target.parentId !== drag.target?.parentId) {
+      drag.target = target;
+      showDropOutline(target);
+    }
+    return target;
+  }
 
   /**
    * Leafer moves draggable nodes during a pointer drag, which is the canvas
-   * preview. On release the landing position is committed through the editor;
-   * an uncommitted landing restores the pre-drag position.
+   * preview. On release the landing container and position are committed
+   * through the editor; an uncommitted landing restores the pre-drag position.
    */
   leafer.on(DragEvent.START, (event) => {
-    if (options.onMoveElement === undefined) {
+    if (options.onDropElement === undefined) {
       return;
     }
     const leaves = (event.path?.list ?? []) as DraggedLeaf[];
@@ -93,12 +227,24 @@ export async function createLeaferEngine(
       return;
     }
     const id = leaf.data.elementId;
+    if (activeDrag !== null) {
+      restoreClipping(activeDrag);
+    }
     activeDrag = {
       id,
       leaf,
       start: { x: leaf.x, y: leaf.y },
+      origin: parentOrigin(leaves, leaf),
+      excluded:
+        lastScene === null
+          ? new Set([id])
+          : collectSceneSubtreeIds(lastScene, id),
+      // Only ancestors clip the preview; the element's own clip still applies.
+      lifted: liftClipping(leaves.slice(leaves.indexOf(leaf) + 1)),
+      target: null,
       cancelled: false,
     };
+    showDropOutline(null);
     options.onSelect(id);
     // The element itself previews the move; the static outline would lag.
     showSelection(null);
@@ -113,15 +259,21 @@ export async function createLeaferEngine(
     drag.cancelled = true;
     drag.leaf.x = drag.start.x;
     drag.leaf.y = drag.start.y;
+    showDropOutline(null);
   }
 
   // Leafer keeps moving the node after Escape, so a cancelled drag pins the
   // preview at its start until the pointer is released.
-  leafer.on(DragEvent.DRAG, () => {
-    if (activeDrag?.cancelled === true) {
+  leafer.on(DragEvent.DRAG, (event: DragRelease) => {
+    if (activeDrag === null) {
+      return;
+    }
+    if (activeDrag.cancelled) {
       activeDrag.leaf.x = activeDrag.start.x;
       activeDrag.leaf.y = activeDrag.start.y;
+      return;
     }
+    updateDropTarget(event);
   });
 
   /**
@@ -165,19 +317,31 @@ export async function createLeaferEngine(
       return;
     }
     activeDrag = null;
-    const accepted =
-      !drag.cancelled &&
-      event.isCancel !== true &&
-      isInsideEditor(event) &&
-      (options.onMoveElement?.(drag.id, drag.start, {
-        x: drag.leaf.x,
-        y: drag.leaf.y,
-      }) ??
-        false);
+    const landing: ElementPosition = {
+      x: drag.origin.x + drag.leaf.x,
+      y: drag.origin.y + drag.leaf.y,
+    };
+    const target =
+      !drag.cancelled && event.isCancel !== true && isInsideEditor(event)
+        ? lastScene === null
+          ? null
+          : findCanvasDropTarget(
+              lastScene,
+              pointerScenePoint(event) ?? landing,
+              drag.excluded,
+            )
+        : null;
+    const drop: CanvasDrop | null =
+      target === null
+        ? null
+        : { elementId: drag.id, parentId: target.parentId, position: landing };
+    const accepted = drop !== null && (options.onDropElement?.(drop) ?? false);
     if (!accepted) {
       drag.leaf.x = drag.start.x;
       drag.leaf.y = drag.start.y;
     }
+    restoreClipping(drag);
+    showDropOutline(null);
     showSelection(lastSelection);
   });
 
@@ -295,6 +459,14 @@ export async function createLeaferEngine(
       lastSelection = selection;
       if (scene !== lastScene) {
         lastScene = scene;
+        sceneNodesById = new Map<string, CanvasSceneNode>();
+        const indexNodes = (nodes: readonly CanvasSceneNode[]): void => {
+          for (const node of nodes) {
+            sceneNodesById.set(node.id, node);
+            indexNodes(node.children);
+          }
+        };
+        indexNodes(scene.roots);
         if (content !== null) {
           content.destroy();
         }

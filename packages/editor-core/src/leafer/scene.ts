@@ -36,6 +36,8 @@ export interface LeaferSceneNode {
    * of free-layout frames move by declaration coordinates.
    */
   movable: boolean;
+  /** Whether the frame clips its children, resolved from a bound boolean. */
+  clips: boolean;
   /** Mountable LeaferJS node, including its child nodes. */
   node: UI;
   /** Resolved text content for text elements. */
@@ -391,6 +393,7 @@ function sceneNode(
     element,
     box: { ...node.box },
     movable,
+    clips: element.type === 'frame' && resolvedBoolean(element.clip, variables),
     node: leaferNode,
     ...(text === undefined ? {} : { text }),
     ...(icon === undefined ? {} : { icon }),

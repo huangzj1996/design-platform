@@ -9,11 +9,11 @@ import {
   alignElement,
   createDefaultElement,
   createElementId,
-  dragMoveTarget,
+  moveElementTo,
+  resolveDropTarget,
   updateElement,
   type ElementAlignment,
   type ElementPatch,
-  type ElementPosition,
 } from '@design-ai/editor-core';
 import { CircleUser, Play } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -28,7 +28,7 @@ import type {
   SaveDesignFileInput,
   SaveDesignFileResult,
 } from '../electron-preload/contract';
-import type { CanvasEngineFactory } from './canvas-engine';
+import type { CanvasDrop, CanvasEngineFactory } from './canvas-engine';
 import { Editor } from './Editor';
 import {
   applySaveFailure,
@@ -41,7 +41,7 @@ import {
   initialEditorState,
   inspectorExpandedOf,
   markSaving,
-  moveElementInState,
+  moveElementToInState,
   redoInState,
   renameElementInState,
   selectElement,
@@ -203,11 +203,6 @@ function commitEdit(
     return state;
   }
   return editDocument(state, document, selectionId);
-}
-
-/** Whether a drag patch writes at least one declaration axis. */
-function hasAxisChange(position: Partial<ElementPosition>): boolean {
-  return position.x !== undefined || position.y !== undefined;
 }
 
 export function App({
@@ -633,21 +628,34 @@ export function App({
   };
 
   /**
-   * Converts one drag into a declaration patch and commits it as a single
-   * move command. Returns false when the drag cannot be applied, so the
-   * canvas restores its pre-drag preview.
+   * Resolves one drag landing into its target container's declaration and
+   * commits it as one atomic move. Returns false when the target or landing
+   * cannot be applied, so the canvas restores its pre-drag preview.
    */
-  const handleMoveElement = (
-    id: string,
-    from: ElementPosition,
-    to: ElementPosition,
-  ): boolean => {
+  const handleDropElement = (drop: CanvasDrop): boolean => {
     const document = documentOf(editorStateRef.current);
     if (document === null) {
       return false;
     }
-    const target = dragMoveTarget(document, id, from, to);
-    if (target === null || !hasAxisChange(target)) {
+    const target = resolveDropTarget(
+      document,
+      drop.elementId,
+      drop.parentId,
+      drop.position,
+    );
+    if (target === null) {
+      return false;
+    }
+    // A landing that changes nothing is not a commit, so the canvas restores
+    // its preview instead of leaving the element at an unrecorded position.
+    if (
+      moveElementTo(
+        document,
+        drop.elementId,
+        target.parentId,
+        target.position,
+      ) === document
+    ) {
       return false;
     }
     // The canvas needs the answer synchronously, but the commit must resolve
@@ -657,11 +665,21 @@ export function App({
       if (latestDocument === null) {
         return latest;
       }
-      const latestTarget = dragMoveTarget(latestDocument, id, from, to);
-      if (latestTarget === null || !hasAxisChange(latestTarget)) {
+      const latestTarget = resolveDropTarget(
+        latestDocument,
+        drop.elementId,
+        drop.parentId,
+        drop.position,
+      );
+      if (latestTarget === null) {
         return latest;
       }
-      return moveElementInState(latest, id, latestTarget);
+      return moveElementToInState(
+        latest,
+        drop.elementId,
+        latestTarget.parentId,
+        latestTarget.position,
+      );
     });
     return true;
   };
@@ -847,7 +865,7 @@ export function App({
             onCreate={handleCreate}
             onSelect={handleSelect}
             onToggleInspector={handleToggleInspector}
-            onMoveElement={handleMoveElement}
+            onDropElement={handleDropElement}
             onAddRoot={handleAddRoot}
             onUpdate={handleUpdate}
             onAlign={handleAlign}

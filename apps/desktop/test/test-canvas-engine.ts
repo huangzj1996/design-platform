@@ -4,10 +4,13 @@ import type {
   CanvasEngineOptions,
   CanvasViewport,
 } from '../src/electron-render/canvas-engine';
-import type {
-  CanvasScene,
-  CanvasSceneNode,
-  CanvasSelection,
+import {
+  collectSceneSubtreeIds,
+  findCanvasDropTarget,
+  findSceneNodeBox,
+  type CanvasScene,
+  type CanvasSceneNode,
+  type CanvasSelection,
 } from '../src/electron-render/canvas-scene';
 
 /** Records the scene and viewport handed to the canvas. */
@@ -35,15 +38,61 @@ class TestCanvasEngine implements CanvasEngine {
 
   /**
    * Simulates dragging an element between parent-local positions, selecting
-   * it first as the real drag start does.
+   * it first as the real drag start does. The pointer is assumed to follow
+   * the element's top-left, and the drop target is resolved from the scene.
    */
   drag(
     id: string,
     from: { x: number; y: number },
     to: { x: number; y: number },
   ): boolean {
+    void from;
+    const scene = this.scene;
+    if (scene === null) {
+      this.options.onSelect(id);
+      return false;
+    }
+    const located = findSceneNodeBox(scene, id);
+    if (located === null) {
+      this.options.onSelect(id);
+      return false;
+    }
+    // `to` is parent-local; the absolute parent origin is the difference
+    // between the element's absolute box and its local box.
+    const parentOrigin = {
+      x: located.box.x - located.node.box.x,
+      y: located.box.y - located.node.box.y,
+    };
+    const landing = { x: parentOrigin.x + to.x, y: parentOrigin.y + to.y };
+    return this.dragTo(id, landing, landing);
+  }
+
+  /**
+   * Simulates a drag whose pointer ends at `pointer` while the element's
+   * top-left lands at `landing`, both in absolute scene coordinates.
+   */
+  dragTo(
+    id: string,
+    pointer: { x: number; y: number },
+    landing: { x: number; y: number },
+  ): boolean {
     this.options.onSelect(id);
-    return this.options.onMoveElement?.(id, from, to) ?? false;
+    const scene = this.scene;
+    if (scene === null) {
+      return false;
+    }
+    const target = findCanvasDropTarget(
+      scene,
+      pointer,
+      collectSceneSubtreeIds(scene, id),
+    );
+    return (
+      this.options.onDropElement?.({
+        elementId: id,
+        parentId: target.parentId,
+        position: landing,
+      }) ?? false
+    );
   }
 
   destroy(): void {

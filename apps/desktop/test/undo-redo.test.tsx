@@ -307,22 +307,22 @@ describe('undo and redo', () => {
     expect(buttonByText('撤销').disabled).toBe(true);
     expect(buttonByText('重做').disabled).toBe(true);
 
-    await drag('top', { x: 10, y: 20 }, { x: 33.333, y: 20 });
-    expect(propertyInput('X').value).toBe('33.33');
-    expect(sceneNode('top').box).toMatchObject({ x: 33.33, y: 20 });
+    await drag('top', { x: 10, y: 20 }, { x: 430, y: 20 });
+    expect(propertyInput('X').value).toBe('430');
+    expect(sceneNode('top').box).toMatchObject({ x: 430, y: 20 });
     expect(buttonByText('撤销').disabled).toBe(false);
 
-    await drag('top', { x: 33.33, y: 20 }, { x: 60, y: 20 });
-    expect(propertyInput('X').value).toBe('60');
+    await drag('top', { x: 430, y: 20 }, { x: 460, y: 20 });
+    expect(propertyInput('X').value).toBe('460');
 
     await clickButton('撤销');
-    expect(propertyInput('X').value).toBe('33.33');
-    expect(sceneNode('top').box).toMatchObject({ x: 33.33, y: 20 });
+    expect(propertyInput('X').value).toBe('430');
+    expect(sceneNode('top').box).toMatchObject({ x: 430, y: 20 });
     expect(buttonByText('重做').disabled).toBe(false);
 
     await clickButton('重做');
-    expect(propertyInput('X').value).toBe('60');
-    expect(sceneNode('top').box).toMatchObject({ x: 60, y: 20 });
+    expect(propertyInput('X').value).toBe('460');
+    expect(sceneNode('top').box).toMatchObject({ x: 460, y: 20 });
 
     // The restored landing is what autosave persists.
     await clickButton('撤销');
@@ -334,21 +334,21 @@ describe('undo and redo', () => {
     expect(saved.version).toBe(2);
     expect(saved.children[0]).toMatchObject({
       id: 'top',
-      x: 33.33,
+      x: 430,
       y: 20,
     });
   });
 
   it('undoes and redoes with the standard keyboard shortcuts', async () => {
     await startWithDocument('keyboard.json', historyDocument);
-    await drag('top', { x: 10, y: 20 }, { x: 33.333, y: 20 });
-    expect(propertyInput('X').value).toBe('33.33');
+    await drag('top', { x: 10, y: 20 }, { x: 430, y: 20 });
+    expect(propertyInput('X').value).toBe('430');
 
     await pressShortcut('z');
     expect(propertyInput('X').value).toBe('10');
 
     await pressShortcut('z', true);
-    expect(propertyInput('X').value).toBe('33.33');
+    expect(propertyInput('X').value).toBe('430');
   });
 
   it('restores a deleted nested element in place without selecting it', async () => {

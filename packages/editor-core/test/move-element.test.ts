@@ -1,6 +1,11 @@
 import { validateDesignDocument } from '@design-ai/design-schema';
 import { describe, expect, it, vi } from 'vitest';
-import { declarationPosition, dragMoveTarget } from '../src/document/move';
+import {
+  declarationPosition,
+  dragMoveTarget,
+  moveElementTo,
+  resolveDropTarget,
+} from '../src/document/move';
 import { createEditorSession } from '../src/session/editor-session';
 
 function documentFrom(input: unknown) {
@@ -286,5 +291,224 @@ describe('move-element command', () => {
         ? board.children?.map((child) => child.id)
         : undefined,
     ).toEqual(['chip', 'stack']);
+  });
+});
+
+function boardOf(document: ReturnType<typeof documentFrom>) {
+  const board = document.children[1];
+  return board?.type === 'frame' ? board : undefined;
+}
+
+describe('resolveDropTarget', () => {
+  it('converts a root landing into canvas coordinates', () => {
+    expect(
+      resolveDropTarget(document, 'chip', null, { x: 100.005, y: 120 }),
+    ).toEqual({ parentId: null, position: { x: 100.01, y: 120 } });
+  });
+
+  it('subtracts the target content inset, including resolved padding', () => {
+    // The board's content box starts at left 8 and top 16.
+    expect(
+      resolveDropTarget(document, 'top', 'board', { x: 58, y: 76 }),
+    ).toEqual({ parentId: 'board', position: { x: 50, y: 60 } });
+  });
+
+  it('rejects leaves, auto-layout frames and the element own subtree', () => {
+    expect(
+      resolveDropTarget(document, 'top', 'chip', { x: 1, y: 1 }),
+    ).toBeNull();
+    expect(
+      resolveDropTarget(document, 'top', 'stack', { x: 1, y: 1 }),
+    ).toBeNull();
+    expect(
+      resolveDropTarget(document, 'board', 'board', { x: 1, y: 1 }),
+    ).toBeNull();
+    expect(
+      resolveDropTarget(document, 'board', 'chip', { x: 1, y: 1 }),
+    ).toBeNull();
+    expect(
+      resolveDropTarget(document, 'missing', null, { x: 1, y: 1 }),
+    ).toBeNull();
+  });
+});
+
+describe('moveElementTo', () => {
+  it('moves a nested element back to the root as the front-most sibling', () => {
+    const moved = moveElementTo(document, 'chip', null, { x: 50, y: 60 });
+
+    expect(moved).not.toBe(document);
+    expect(moved.children.map((element) => element.id)).toEqual([
+      'top',
+      'board',
+      'chip',
+    ]);
+    expect(moved.children[2]).toMatchObject({ id: 'chip', x: 50, y: 60 });
+    expect(boardOf(moved)?.children?.map((child) => child.id)).toEqual([
+      'stack',
+    ]);
+  });
+
+  it('appends an element after the target children, preserving descendants', () => {
+    const moved = moveElementTo(document, 'top', 'board', { x: 10, y: 12 });
+
+    expect(moved.children.map((element) => element.id)).toEqual(['board']);
+    const board = moved.children[0];
+    expect(
+      board?.type === 'frame'
+        ? board.children?.map((child) => child.id)
+        : undefined,
+    ).toEqual(['chip', 'stack', 'top']);
+    expect(
+      board?.type === 'frame' ? board.children?.[2] : undefined,
+    ).toMatchObject({ id: 'top', x: 10, y: 12, width: 40 });
+  });
+
+  it('moves a container with its whole subtree', () => {
+    const moved = moveElementTo(document, 'board', null, { x: 33, y: 44 });
+
+    expect(moved.children.map((element) => element.id)).toEqual([
+      'top',
+      'board',
+    ]);
+    expect(moved.children[1]).toMatchObject({ id: 'board', x: 33, y: 44 });
+    expect(boardOf(moved)?.children?.map((child) => child.id)).toEqual([
+      'chip',
+      'stack',
+    ]);
+  });
+
+  it('keeps sibling order for a same-parent move and drops unchanged axes', () => {
+    const moved = moveElementTo(document, 'chip', 'board', { x: 12, y: 5 });
+
+    // x still resolves to 12 and y is unchanged, so declarations stay as-is.
+    expect(boardOf(moved)?.children?.[0]).toMatchObject({
+      id: 'chip',
+      x: '$chip-x',
+      y: 5,
+    });
+    expect(boardOf(moved)?.children?.map((child) => child.id)).toEqual([
+      'chip',
+      'stack',
+    ]);
+  });
+
+  it('keeps a fractional declaration when a same-parent drag crosses one axis', () => {
+    const precise = documentFrom({
+      version: 2,
+      variables: {
+        'precise-x': { type: 'number', value: 10.333333 },
+      },
+      children: [
+        {
+          id: 'precise',
+          type: 'rectangle',
+          x: '$precise-x',
+          y: 20,
+          width: 20,
+          height: 20,
+        },
+      ],
+    });
+
+    const moved = moveElementTo(precise, 'precise', null, {
+      x: 10.33,
+      y: 35,
+    });
+
+    expect(moved.children[0]).toMatchObject({
+      id: 'precise',
+      x: '$precise-x',
+      y: 35,
+    });
+  });
+
+  it('returns the same document for invalid targets or an unchanged landing', () => {
+    expect(moveElementTo(document, 'top', 'chip', { x: 1, y: 1 })).toBe(
+      document,
+    );
+    expect(moveElementTo(document, 'board', 'board', { x: 1, y: 1 })).toBe(
+      document,
+    );
+    expect(moveElementTo(document, 'chip', 'board', { x: 12, y: 5 })).toBe(
+      document,
+    );
+    expect(moveElementTo(document, 'missing', null, { x: 1, y: 1 })).toBe(
+      document,
+    );
+  });
+});
+
+describe('move-element-to command', () => {
+  it('reparents atomically with one undo step and one redo step', () => {
+    const session = createEditorSession(document);
+    session.dispatch({ type: 'select', elementIds: ['top'] });
+
+    const result = session.dispatch({
+      type: 'move-element-to',
+      elementId: 'top',
+      parentId: 'board',
+      position: { x: 10, y: 12 },
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.changed).toBe(true);
+    expect(result.snapshot.selectedElementIds).toEqual(['top']);
+    expect(result.snapshot.document.children.map((el) => el.id)).toEqual([
+      'board',
+    ]);
+    const board = result.snapshot.document.children[0];
+    expect(
+      board?.type === 'frame' ? board.children?.[2] : undefined,
+    ).toMatchObject({ id: 'top', x: 10, y: 12 });
+    expect(result.snapshot.document.variables).toEqual(document.variables);
+    expect(session.canUndo()).toBe(true);
+
+    const undone = session.dispatch({ type: 'undo' });
+    expect(undone.snapshot.document.children.map((el) => el.id)).toEqual([
+      'top',
+      'board',
+    ]);
+    expect(undone.snapshot.document.children[0]).toMatchObject({
+      id: 'top',
+      x: 10,
+      y: '$top-y',
+    });
+    expect(
+      boardOf(undone.snapshot.document)?.children?.map((child) => child.id),
+    ).toEqual(['chip', 'stack']);
+    expect(session.canUndo()).toBe(false);
+
+    const redone = session.dispatch({ type: 'redo' });
+    expect(redone.snapshot.document.children.map((el) => el.id)).toEqual([
+      'board',
+    ]);
+  });
+
+  it('keeps the snapshot for an invalid container or a no-op landing', () => {
+    const session = createEditorSession(document);
+    const before = session.getSnapshot();
+    const listener = vi.fn();
+    session.subscribe(listener);
+
+    const invalid = session.dispatch({
+      type: 'move-element-to',
+      elementId: 'top',
+      parentId: 'stack',
+      position: { x: 1, y: 1 },
+    });
+    expect(invalid.ok).toBe(true);
+    expect(invalid.changed).toBe(false);
+    expect(invalid.snapshot).toBe(before);
+
+    const missing = session.dispatch({
+      type: 'move-element-to',
+      elementId: 'missing',
+      parentId: null,
+      position: { x: 1, y: 1 },
+    });
+    expect(missing.ok).toBe(false);
+    expect(missing.snapshot).toBe(before);
+    expect(missing.diagnostics[0]?.code).toBe('element_not_found');
+    expect(listener).not.toHaveBeenCalled();
   });
 });

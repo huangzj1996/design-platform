@@ -211,17 +211,20 @@ async function requestClose(): Promise<void> {
   await settle();
 }
 
-type SavedRectangle = Record<string, unknown> & {
+type SavedNode = Record<string, unknown> & {
   id: string;
   x?: number | string;
   y?: number | string;
+  children?: SavedNode[];
 };
+
+type SavedRectangle = SavedNode;
 
 interface SavedDocument {
   version: number;
   filePath: string;
   variables: unknown;
-  children: Array<Record<string, unknown>>;
+  children: SavedNode[];
 }
 
 async function readSaved(filePath: string): Promise<SavedDocument> {
@@ -235,10 +238,10 @@ describe('dragging free-positioned elements', () => {
     await renderApp();
     await clickButton('打开设计稿');
 
-    expect(await drag('top', { x: 10, y: 20 }, { x: 33.333, y: 20 })).toBe(
-      true,
-    );
-    expect(propertyInput('X').value).toBe('33.33');
+    // The landing is over blank canvas outside the board, so it stays at the
+    // document root instead of being adopted by the frame.
+    expect(await drag('top', { x: 10, y: 20 }, { x: 430, y: 20 })).toBe(true);
+    expect(propertyInput('X').value).toBe('430');
     expect(propertyInput('Y').value).toBe('20');
 
     // Card padding insets the declaration by 10 on each axis; y is unchanged
@@ -258,7 +261,7 @@ describe('dragging free-positioned elements', () => {
     expect(saved.children[0] as SavedRectangle).toMatchObject({
       id: 'top',
       type: 'rectangle',
-      x: 33.33,
+      x: 430,
       y: 20,
       width: 40,
       height: 30,
@@ -299,7 +302,7 @@ describe('dragging free-positioned elements', () => {
     await clickButton('打开设计稿');
     const scene = canvas.engine?.scene;
     expect(findSceneNode(scene ?? null, 'top').box).toMatchObject({
-      x: 33.33,
+      x: 430,
       y: 20,
     });
     expect(findSceneNode(scene ?? null, 'chip').box).toMatchObject({
@@ -328,5 +331,107 @@ describe('dragging free-positioned elements', () => {
       x: 10,
       y: 20,
     });
+  });
+
+  it('reports a landing that changes nothing as rejected', async () => {
+    const filePath = await writeJson('noop-drag.json', dragDocument);
+    await openJson(filePath);
+    await renderApp();
+    await clickButton('打开设计稿');
+
+    expect(await drag('chip', { x: 22, y: 28 }, { x: 22, y: 28 })).toBe(false);
+    expect(propertyInput('X').value).toBe('12');
+
+    await requestClose();
+    expect(writeLog).toHaveLength(0);
+  });
+});
+
+describe('dragging between containers', () => {
+  it('moves a nested element into its grandparent, undo restores it, and reopen keeps the move', async () => {
+    const filePath = await writeJson('reparent.json', dragDocument);
+    await openJson(filePath);
+    await renderApp();
+    await clickButton('打开设计稿');
+
+    // Landing on blank board space outside the card reparents the chip.
+    expect(await drag('chip', { x: 22, y: 28 }, { x: 290, y: 190 })).toBe(true);
+    expect(propertyInput('X').value).toBe('310');
+    expect(propertyInput('Y').value).toBe('210');
+    expect(
+      findSceneNode(canvas.engine?.scene ?? null, 'board').children.map(
+        (node) => node.id,
+      ),
+    ).toEqual(['card', 'chip']);
+
+    // One undo restores the whole landing: parent, coordinates and order.
+    await clickButton('撤销');
+    expect(
+      findSceneNode(canvas.engine?.scene ?? null, 'board').children.map(
+        (node) => node.id,
+      ),
+    ).toEqual(['card']);
+    expect(
+      findSceneNode(canvas.engine?.scene ?? null, 'chip').box,
+    ).toMatchObject({ x: 22, y: 28 });
+
+    await clickButton('重做');
+    expect(
+      findSceneNode(canvas.engine?.scene ?? null, 'board').children.map(
+        (node) => node.id,
+      ),
+    ).toEqual(['card', 'chip']);
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    const board = saved.children.find((child) => child.id === 'board');
+    expect(board?.children?.map((child) => child.id)).toEqual(['card', 'chip']);
+    expect(board?.children?.[1]).toMatchObject({
+      id: 'chip',
+      x: 310,
+      y: 210,
+    });
+    const card = board?.children?.[0];
+    expect(card?.children).toEqual([]);
+
+    // Reopening mounts the chip at the same canvas position under the board.
+    await openJson(filePath);
+    await clickButton('打开设计稿');
+    const scene = canvas.engine?.scene ?? null;
+    expect(
+      findSceneNode(scene, 'board').children.map((node) => node.id),
+    ).toEqual(['card', 'chip']);
+    expect(findSceneNode(scene, 'chip').box).toMatchObject({ x: 310, y: 210 });
+  });
+
+  it('adopts a root element into a nested free-layout container', async () => {
+    const filePath = await writeJson('adopt.json', dragDocument);
+    await openJson(filePath);
+    await renderApp();
+    await clickButton('打开设计稿');
+
+    // The pointer is inside the card, so the card becomes the new parent.
+    expect(await drag('top', { x: 10, y: 20 }, { x: 100, y: 100 })).toBe(true);
+    expect(canvas.engine?.scene?.roots.map((node) => node.id)).toEqual([
+      'board',
+    ]);
+    const card = findSceneNode(canvas.engine?.scene ?? null, 'card');
+    expect(card.children.map((node) => node.id)).toEqual(['chip', 'top']);
+    // The scene box is relative to the card border, so it includes padding.
+    expect(
+      findSceneNode(canvas.engine?.scene ?? null, 'top').box,
+    ).toMatchObject({ x: 80, y: 80 });
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    const board = saved.children.find((child) => child.id === 'board');
+    const savedCard = board?.children?.[0];
+    expect(savedCard?.children?.map((child) => child.id)).toEqual([
+      'chip',
+      'top',
+    ]);
+    // The card content box starts at 30,30, so the declaration is 70,70.
+    expect(savedCard?.children?.[1]).toMatchObject({ id: 'top', x: 70, y: 70 });
+    expect(saved.children.map((child) => child.id)).toEqual(['board']);
   });
 });

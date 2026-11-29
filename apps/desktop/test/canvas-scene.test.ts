@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest';
 import {
   buildCanvasScene,
   collectCanvasIconKeys,
+  collectSceneSubtreeIds,
+  findCanvasDropTarget,
   findCanvasSelection,
   loadCanvasIconPaints,
 } from '../src/electron-render/canvas-scene';
@@ -268,5 +270,178 @@ describe('findCanvasSelection', () => {
   it('returns null for a missing selection or an unknown element', () => {
     expect(findCanvasSelection(scene, null)).toBeNull();
     expect(findCanvasSelection(scene, 'missing')).toBeNull();
+  });
+});
+
+describe('findCanvasDropTarget', () => {
+  const containers = documentFrom({
+    version: 2,
+    variables: {
+      'do-clip': { type: 'boolean', value: true },
+    },
+    children: [
+      {
+        id: 'board',
+        type: 'frame',
+        layout: 'none',
+        width: 400,
+        height: 300,
+        padding: [10, 10, 10, 10],
+        children: [
+          {
+            id: 'card',
+            type: 'frame',
+            layout: 'none',
+            x: 20,
+            y: 20,
+            width: 200,
+            height: 120,
+            padding: [10, 10, 10, 10],
+            children: [
+              {
+                id: 'chip',
+                type: 'rectangle',
+                x: 30,
+                y: 30,
+                width: 40,
+                height: 40,
+              },
+            ],
+          },
+          {
+            id: 'overlay',
+            type: 'frame',
+            layout: 'none',
+            x: 150,
+            y: 30,
+            width: 100,
+            height: 100,
+          },
+        ],
+      },
+      {
+        id: 'clipped',
+        type: 'frame',
+        layout: 'none',
+        x: 500,
+        y: 0,
+        width: 100,
+        height: 100,
+        clip: '$do-clip',
+        children: [
+          {
+            id: 'hidden',
+            type: 'frame',
+            layout: 'none',
+            x: 200,
+            y: 10,
+            width: 20,
+            height: 20,
+          },
+        ],
+      },
+      {
+        id: 'auto',
+        type: 'frame',
+        layout: 'vertical',
+        x: 0,
+        y: 400,
+        width: 200,
+        height: 100,
+        children: [
+          {
+            id: 'auto-child',
+            type: 'frame',
+            layout: 'none',
+            width: 50,
+            height: 50,
+          },
+        ],
+      },
+      {
+        id: 'banner',
+        type: 'frame',
+        layout: 'vertical',
+        x: 250,
+        y: 60,
+        width: 100,
+        height: 50,
+      },
+    ],
+  });
+  const scene = buildCanvasScene(containers);
+  const none: ReadonlySet<string> = new Set();
+
+  it('returns the innermost free-layout container with absolute geometry', () => {
+    expect(findCanvasDropTarget(scene, { x: 50, y: 50 }, none)).toEqual({
+      parentId: 'card',
+      box: { x: 30, y: 30, width: 200, height: 120 },
+    });
+  });
+
+  it('prefers the front-most overlapping container', () => {
+    // Both the card and the overlay contain this point; the overlay is the
+    // later sibling, so it is painted on top.
+    expect(findCanvasDropTarget(scene, { x: 180, y: 90 }, none).parentId).toBe(
+      'overlay',
+    );
+  });
+
+  it('never targets a container hidden behind a front element', () => {
+    // The banner is painted over the board and cannot receive free children.
+    // The board behind it must not silently become the target.
+    expect(findCanvasDropTarget(scene, { x: 260, y: 70 }, none).parentId).toBe(
+      null,
+    );
+  });
+
+  it('falls back to the root over blank canvas', () => {
+    expect(findCanvasDropTarget(scene, { x: 450, y: 550 }, none)).toEqual({
+      parentId: null,
+      box: { x: 0, y: 0, width: scene.width, height: scene.height },
+    });
+  });
+
+  it('skips excluded subtrees instead of targeting the dragged element', () => {
+    const excluded = new Set(['overlay']);
+    expect(
+      findCanvasDropTarget(scene, { x: 180, y: 90 }, excluded).parentId,
+    ).toBe('card');
+
+    const dragBoard = new Set(['board', 'card', 'chip', 'overlay']);
+    expect(
+      findCanvasDropTarget(scene, { x: 50, y: 50 }, dragBoard).parentId,
+    ).toBeNull();
+  });
+
+  it('reaches free frames nested inside auto layout but never targets them', () => {
+    expect(findCanvasDropTarget(scene, { x: 10, y: 410 }, none).parentId).toBe(
+      'auto-child',
+    );
+    // Blank auto-layout space belongs to the nearest free-layout ancestor.
+    expect(
+      findCanvasDropTarget(scene, { x: 150, y: 450 }, none).parentId,
+    ).toBeNull();
+  });
+
+  it('honours clipping when searching children outside a frame', () => {
+    // The hidden child sits outside its clipping frame and is not reachable.
+    expect(
+      findCanvasDropTarget(scene, { x: 705, y: 15 }, none).parentId,
+    ).toBeNull();
+  });
+
+  it('collects one subtree with nested identities', () => {
+    expect([...collectSceneSubtreeIds(scene, 'card')].sort()).toEqual([
+      'card',
+      'chip',
+    ]);
+    expect([...collectSceneSubtreeIds(scene, 'board')].sort()).toEqual([
+      'board',
+      'card',
+      'chip',
+      'overlay',
+    ]);
+    expect(collectSceneSubtreeIds(scene, 'missing').size).toBe(0);
   });
 });

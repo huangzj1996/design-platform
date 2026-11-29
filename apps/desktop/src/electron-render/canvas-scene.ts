@@ -126,9 +126,134 @@ export async function loadCanvasIconPaints(
   return Object.fromEntries(entries);
 }
 
+/** A free-layout container the pointer is over, in absolute scene space. */
+export interface CanvasDropTarget {
+  /** The container element id, or null for the document root. */
+  parentId: string | null;
+  /** Absolute canvas box of the container, used for the drag highlight. */
+  box: LayoutBox;
+}
+
+function isFreeLayoutContainer(node: CanvasSceneNode): boolean {
+  return (
+    node.element.type === 'frame' &&
+    (node.element.layout ?? 'horizontal') === 'none'
+  );
+}
+
+function containsPoint(
+  box: LayoutBox,
+  point: { x: number; y: number },
+): boolean {
+  return (
+    point.x >= box.x &&
+    point.x <= box.x + box.width &&
+    point.y >= box.y &&
+    point.y <= box.y + box.height
+  );
+}
+
+/**
+ * Finds the innermost free-layout container under a scene point. Siblings are
+ * visited front to back, matching paint order, and children are searched
+ * before their own frame; an element's excluded subtree never becomes a
+ * target, so a drag cannot land inside itself. A node painted over the point
+ * hides every sibling behind it, even when it cannot receive children itself.
+ * Points over blank canvas fall back to the document root. Frames that clip
+ * hide their children, so a clipped child outside its frame is unreachable.
+ */
+export function findCanvasDropTarget(
+  scene: CanvasScene,
+  point: { x: number; y: number },
+  excluded: ReadonlySet<string>,
+): CanvasDropTarget {
+  const visit = (
+    nodes: readonly CanvasSceneNode[],
+    offsetX: number,
+    offsetY: number,
+  ): CanvasDropTarget | null => {
+    for (let index = nodes.length - 1; index >= 0; index -= 1) {
+      const node = nodes[index];
+      if (node === undefined || excluded.has(node.id)) {
+        continue;
+      }
+      const box: LayoutBox = {
+        x: offsetX + node.box.x,
+        y: offsetY + node.box.y,
+        width: node.box.width,
+        height: node.box.height,
+      };
+      const inside = containsPoint(box, point);
+      if (inside || !node.clips) {
+        const nested = visit(node.children, box.x, box.y);
+        if (nested !== null) {
+          return nested;
+        }
+      }
+      if (inside) {
+        if (isFreeLayoutContainer(node)) {
+          return { parentId: node.id, box };
+        }
+        // The front-most node under the pointer paints over what is behind.
+        return null;
+      }
+    }
+    return null;
+  };
+
+  return (
+    visit(scene.roots, 0, 0) ?? {
+      parentId: null,
+      box: { x: 0, y: 0, width: scene.width, height: scene.height },
+    }
+  );
+}
+
+/** Ids of one scene node and every node beneath it. */
+export function collectSceneSubtreeIds(
+  scene: CanvasScene,
+  id: string,
+): Set<string> {
+  const ids = new Set<string>();
+  const find = (nodes: readonly CanvasSceneNode[]): CanvasSceneNode | null => {
+    for (const node of nodes) {
+      if (node.id === id) {
+        return node;
+      }
+      const nested = find(node.children);
+      if (nested !== null) {
+        return nested;
+      }
+    }
+    return null;
+  };
+  const root = find(scene.roots);
+  if (root === null) {
+    return ids;
+  }
+  const pending = [root];
+  while (pending.length > 0) {
+    const node = pending.pop();
+    if (node === undefined) {
+      continue;
+    }
+    ids.add(node.id);
+    pending.push(...node.children);
+  }
+  return ids;
+}
+
 interface LocatedNode {
   node: CanvasSceneNode;
   box: LayoutBox;
+}
+
+/** Absolute canvas box of one scene node, or null when it is missing. */
+export function findSceneNodeBox(
+  scene: CanvasScene,
+  id: string,
+): LocatedNode | null {
+  return locateNode(scene.roots, id, 0, 0);
 }
 
 function locateNode(
