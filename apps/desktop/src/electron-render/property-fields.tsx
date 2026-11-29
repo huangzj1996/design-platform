@@ -6,6 +6,7 @@ import {
 } from '@design-ai/design-schema';
 import {
   commonPropertiesForElements,
+  DEFAULT_STROKE_COLOR,
   getPropertyValue,
   PROPERTY_GROUPS,
   propertyPatch,
@@ -25,10 +26,12 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type FormEvent,
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
 import {
+  COLOR_SWATCH_CLASS,
   CONTROL_CLASS,
   INPUT_CLASS,
   SECTION_ACTION_CLASS,
@@ -94,12 +97,16 @@ const ENUM_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> =
       end: '末端',
       stretch: '拉伸',
     },
+    strokeAlignment: { inner: '内侧', center: '居中', outer: '外侧' },
+    strokeStyle: { solid: '实线', dashed: '虚线', dotted: '点线' },
   };
 
 const ENUM_DEFAULT_VALUES: Readonly<Record<string, string>> = {
   layout: 'horizontal',
   justify: 'start',
   align: 'start',
+  strokeAlignment: 'center',
+  strokeStyle: 'solid',
 };
 
 /** Names the stored default next to the clearing option. */
@@ -200,7 +207,66 @@ const PROPERTY_RULES: Readonly<Record<string, PropertyRule>> = {
   opacity: { defaultValue: 1, scale: 100, min: 0, max: 100, step: 'any' },
   cornerRadius: { defaultValue: 0, min: 0 },
   gap: { defaultValue: 0, min: 0, disabledReason: gapDisabledReason },
+  strokeWidth: { defaultValue: 1, min: 0 },
 };
+
+type FillLayer = NonNullable<DesignElement['fill']>[number];
+type ColorFillLayer = Extract<FillLayer, { type: 'color' }>;
+
+function normalizeColor(value: string | undefined): string {
+  return value !== undefined && /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i.test(value)
+    ? value.slice(0, 7)
+    : DEFAULT_STROKE_COLOR;
+}
+
+/** Reads the fill layers stored at a property path of a validated element. */
+function fillLayers(
+  element: DesignElement,
+  path: string,
+): readonly FillLayer[] {
+  const value = getPropertyValue(element, path);
+  return Array.isArray(value) ? (value as readonly FillLayer[]) : [];
+}
+
+function colorFill(
+  layers: readonly FillLayer[] | undefined,
+): ColorFillLayer | undefined {
+  return layers?.find(
+    (layer): layer is ColorFillLayer => layer.type === 'color',
+  );
+}
+
+/** Resolved color of the first color layer, if the list declares one. */
+function resolvedColor(
+  layers: readonly FillLayer[],
+  variables: Readonly<DesignVariables>,
+): string | undefined {
+  const layer = colorFill(layers);
+  if (layer === undefined) {
+    return undefined;
+  }
+  const resolved = resolveVariableValue(layer.color, variables);
+  return typeof resolved === 'string' ? resolved : undefined;
+}
+
+/** Replaces the first color layer while preserving the other layers. */
+function withColorLayer(
+  layers: readonly FillLayer[],
+  color: string,
+): FillLayer[] {
+  const next = [...layers];
+  const index = next.findIndex((layer) => layer.type === 'color');
+  if (index < 0) {
+    next.push({ type: 'color', color });
+    return next;
+  }
+  const current = next[index];
+  next[index] =
+    current?.type === 'color' && current.opacity !== undefined
+      ? { type: 'color', color, opacity: current.opacity }
+      : { type: 'color', color };
+  return next;
+}
 
 function ruleFor(property: PropertyDefinition): PropertyRule {
   return PROPERTY_RULES[property.id] ?? { defaultValue: 0 };
@@ -1011,13 +1077,16 @@ function EnumPropertyControl({
   onCommit,
 }: PropertyControlProps) {
   const labels = ENUM_LABELS[property.id] ?? {};
+  const fallback = ENUM_DEFAULT_VALUES[property.id] ?? property.enumValues?.[0];
   const states = contexts.map((context) => {
     const path = resolvePropertyPath(property, context.element.type);
     const raw = getPropertyValue(context.element, path);
+    const resolved = resolveVariableValue(raw, context.variables);
     return {
       context,
       path,
-      value: typeof raw === 'string' ? raw : '',
+      raw,
+      value: typeof resolved === 'string' ? resolved : '',
       disabledReason:
         property.id === 'justify' || property.id === 'align'
           ? alignmentDisabledReason(context)
@@ -1029,9 +1098,17 @@ function EnumPropertyControl({
     return null;
   }
   const mixed = states.some((state) => state.value !== first.value);
+  const isDefault = states.every((state) => state.raw === undefined);
   const disabledReason = states
     .map((state) => state.disabledReason)
     .find((reason) => reason !== undefined);
+  const displayValue = mixed
+    ? ''
+    : first.value === ''
+      ? property.optional
+        ? ''
+        : (fallback ?? '')
+      : first.value;
 
   const change = (next: string) => {
     onPreview(
@@ -1049,7 +1126,7 @@ function EnumPropertyControl({
         <select
           aria-label={property.label}
           data-testid={`property-${property.id}`}
-          value={mixed ? '' : first.value}
+          value={displayValue}
           disabled={disabledReason !== undefined}
           onChange={(event) => change(event.target.value)}
           className="min-w-0 flex-1 appearance-none bg-transparent text-[11px] text-[#333333] outline-none"
@@ -1069,11 +1146,166 @@ function EnumPropertyControl({
             </option>
           ))}
         </select>
+        {isDefault ? (
+          <span
+            data-testid={`property-${property.id}-default`}
+            title="使用默认值"
+            className={DEFAULT_BADGE_CLASS}
+          >
+            默认
+          </span>
+        ) : null}
       </label>
       <DisabledReason
         testId={`property-${property.id}-disabled-reason`}
         reason={disabledReason}
       />
+    </div>
+  );
+}
+
+/**
+ * Config-driven color editor. Picking a color previews it immediately and the
+ * picker's confirm or close commits the whole edit as one history step.
+ */
+function ColorPropertyControl({
+  property,
+  document,
+  contexts,
+  onPreview,
+  onCommit,
+  onCancel,
+}: PropertyControlProps) {
+  const [draft, setDraftState] = useState<string | null>(null);
+  const draftRef = useRef<string | null>(null);
+  const cancelledRef = useRef(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const commitRef = useRef<() => void>(() => {});
+  const states = contexts.map((context) => {
+    const path = resolvePropertyPath(property, context.element.type);
+    const layers = fillLayers(context.element, path);
+    return {
+      context,
+      path,
+      layers,
+      stored: resolvedColor(layers, context.variables),
+    };
+  });
+  const first = states[0];
+  const mixed =
+    first !== undefined &&
+    states.some((state) => state.stored !== first.stored);
+  const stored = mixed ? undefined : first?.stored;
+  const value = draft ?? stored ?? DEFAULT_STROKE_COLOR;
+  const showDefault =
+    draft === null && states.every((state) => state.stored === undefined);
+
+  // Switching tabs, changing the selection or committing an edit starts a
+  // fresh color draft.
+  useEffect(() => {
+    draftRef.current = null;
+    cancelledRef.current = false;
+    setDraftState(null);
+  }, [selectionKeyOf(contexts), document]);
+
+  const setDraft = (next: string | null) => {
+    draftRef.current = next;
+    setDraftState(next);
+  };
+
+  const preview = (color: string) => {
+    setDraft(color);
+    onPreview(
+      states.map((state) => ({
+        elementId: state.context.element.id,
+        patch: propertyPatch(state.path, withColorLayer(state.layers, color)),
+      })),
+    );
+  };
+
+  const commit = () => {
+    if (draftRef.current === null) {
+      return;
+    }
+    onCommit();
+    setDraft(null);
+  };
+  commitRef.current = commit;
+
+  // Input events preview each colour the user picks; the native change event
+  // fires when the picker closes and completes the edit.
+  useEffect(() => {
+    const input = inputRef.current;
+    if (input === null) {
+      return;
+    }
+    const handleNativeChange = () => {
+      commitRef.current();
+    };
+    input.addEventListener('change', handleNativeChange);
+    return () => {
+      input.removeEventListener('change', handleNativeChange);
+    };
+  }, []);
+
+  const cancel = () => {
+    cancelledRef.current = true;
+    setDraft(null);
+    onCancel();
+  };
+
+  const handleInput = (event: FormEvent<HTMLInputElement>) => {
+    preview(event.currentTarget.value);
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      cancel();
+      event.currentTarget.blur();
+    }
+  };
+
+  const handleBlur = () => {
+    if (cancelledRef.current) {
+      cancelledRef.current = false;
+      return;
+    }
+    commit();
+  };
+
+  if (first === undefined) {
+    return null;
+  }
+
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <label className={CONTROL_CLASS} title={property.label}>
+        <input
+          ref={inputRef}
+          type="color"
+          aria-label={property.label}
+          data-testid={`property-${property.id}`}
+          value={normalizeColor(value)}
+          onInput={handleInput}
+          onKeyDown={handleKeyDown}
+          onBlur={handleBlur}
+          className={COLOR_SWATCH_CLASS}
+        />
+        <span className="truncate font-mono text-[12px] text-[#171717]">
+          {value}
+        </span>
+        {showDefault ? (
+          <span
+            data-testid={`property-${property.id}-default`}
+            title="使用默认值"
+            className={DEFAULT_BADGE_CLASS}
+          >
+            默认
+          </span>
+        ) : null}
+      </label>
     </div>
   );
 }
@@ -1140,6 +1372,8 @@ function PropertyControl(props: PropertyControlProps) {
   switch (props.property.valueKind) {
     case 'number':
       return <NumberPropertyControl {...props} />;
+    case 'color':
+      return <ColorPropertyControl {...props} />;
     case 'enum':
       return <EnumPropertyControl {...props} />;
     case 'boolean':
@@ -1182,6 +1416,9 @@ function PropertyGroupSection({
     return null;
   }
   const selectionKey = selectionKeyOf(contexts);
+  const removableStroke =
+    group.id === 'shape' &&
+    contexts.some((context) => context.element.stroke !== undefined);
 
   return (
     <section
@@ -1221,6 +1458,19 @@ function PropertyGroupSection({
               onCancel={onCancel}
             />
           ))}
+          {removableStroke ? (
+            <button
+              type="button"
+              data-testid="stroke-remove"
+              onClick={() => {
+                onPreview(previewsFor(contexts, () => ({ stroke: undefined })));
+                onCommit();
+              }}
+              className="col-span-2 cursor-pointer self-start rounded px-1 py-0.5 text-[11px] text-[#777777] hover:bg-[#ECECEE]"
+            >
+              移除描边
+            </button>
+          ) : null}
         </div>
       )}
     </section>

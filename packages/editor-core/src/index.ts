@@ -7,6 +7,7 @@ export {
   type FrameAlignmentCell,
 } from './document/alignment';
 export {
+  DEFAULT_STROKE_COLOR,
   addElement,
   createBlankDocument,
   createDefaultElement,

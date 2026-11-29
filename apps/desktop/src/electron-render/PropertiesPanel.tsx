@@ -37,6 +37,7 @@ import type { ChangeEvent, ReactNode } from 'react';
 import { useId, useMemo, useState } from 'react';
 import { ELEMENT_TYPE_LABELS, selectionLabel } from './element-labels';
 import {
+  COLOR_SWATCH_CLASS,
   CONTROL_CLASS,
   INPUT_CLASS,
   SECTION_ACTION_CLASS,
@@ -103,10 +104,6 @@ function normalizeColor(value: string | undefined): string {
     : '#000000';
 }
 
-function numeric(value: unknown, fallback = 0): number {
-  return typeof value === 'number' ? value : fallback;
-}
-
 function numericOrUndefined(value: unknown): number | undefined {
   return typeof value === 'number' ? value : undefined;
 }
@@ -151,21 +148,6 @@ function withFillOpacity(
       ? { type: 'color', color: current.color }
       : { type: 'color', color: current.color, opacity };
   return next;
-}
-
-function strokeColor(element: DesignElement): string | undefined {
-  return colorFill(element.stroke?.fill)?.color;
-}
-
-function withStrokeColor(
-  element: DesignElement,
-  color: string,
-): NonNullable<DesignElement['stroke']> {
-  const stroke = element.stroke;
-  if (stroke === undefined) {
-    return { fill: [{ type: 'color', color }] };
-  }
-  return { ...stroke, fill: withFillColor(stroke.fill, color) };
 }
 
 interface NumberFieldProps {
@@ -274,7 +256,7 @@ function ColorField({
         aria-label={label}
         value={normalizeColor(value)}
         onChange={(event) => onChange(event.target.value)}
-        className="size-3.5 shrink-0 cursor-pointer rounded border border-[#D5D9E0] p-0 [&::-webkit-color-swatch]:rounded-sm [&::-webkit-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0"
+        className={COLOR_SWATCH_CLASS}
       />
       <span className="truncate font-mono text-[12px] text-[#171717]">
         {value ?? normalizeColor(value)}
@@ -725,43 +707,6 @@ function InspectorFields({
                   value={numericOrUndefined(colorFill(element.fill)?.opacity)}
                   onChange={(value) =>
                     onUpdate({ fill: withFillOpacity(element.fill, value) })
-                  }
-                />
-              </>
-            )}
-          </PaintSection>
-
-          <PaintSection
-            title="描边"
-            testId="stroke-section"
-            onAdd={() =>
-              onUpdate({
-                stroke: {
-                  fill: [{ type: 'color', color: '#000000' }],
-                  width: 1,
-                },
-              })
-            }
-            onRemove={() => onUpdate({ stroke: undefined })}
-          >
-            {element.stroke === undefined ? null : (
-              <>
-                <ColorField
-                  label="描边颜色"
-                  value={strokeColor(element)}
-                  onChange={(value) =>
-                    onUpdate({ stroke: withStrokeColor(element, value) })
-                  }
-                />
-                <NumberField
-                  label="描边宽度"
-                  prefix={null}
-                  value={numeric(element.stroke.width, 1)}
-                  min={0}
-                  onChange={(value) =>
-                    onUpdate({
-                      stroke: { ...element.stroke, width: value },
-                    })
                   }
                 />
               </>
