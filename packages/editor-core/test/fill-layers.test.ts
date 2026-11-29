@@ -1,7 +1,12 @@
+import { validateDesignDocument } from '@design-ai/design-schema';
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_GRADIENT_RADIUS,
+  DEFAULT_GRADIENT_STOPS,
+  DEFAULT_MESH_GRADIENT_POINTS,
   DEFAULT_SOLID_FILL_COLOR,
   addSolidFillLayer,
+  createGradientFillLayer,
   hexColorAlphaPercent,
   hexColorRgb,
   moveFillLayer,
@@ -9,9 +14,17 @@ import {
   removeFillLayer,
   setFillLayerColor,
   setFillLayerOpacity,
+  setFillLayerType,
+  setGradientFillType,
+  setGradientPoint,
+  setGradientRadius,
+  setGradientRotation,
+  setGradientStop,
+  setMeshPoint,
   withHexColorAlpha,
   withHexColorRgb,
   type FillLayer,
+  type GradientType,
 } from '../src/fill-layers';
 
 const layers: readonly FillLayer[] = [
@@ -88,14 +101,246 @@ describe('fill layer edits', () => {
     ]);
   });
 
-  it('leaves other layer types and out-of-range indices untouched', () => {
+  it('leaves non-color layers and out-of-range indices untouched', () => {
     const mixed: readonly FillLayer[] = [
       { type: 'color', color: '#112233' },
       { type: 'image', url: 'https://example.com/image.png' },
     ];
     expect(setFillLayerColor(mixed, 1, '#778899')).toEqual(mixed);
-    expect(setFillLayerOpacity(mixed, 1, 0.25)).toEqual(mixed);
     expect(setFillLayerColor(layers, 5, '#778899')).toEqual(layers);
     expect(setFillLayerOpacity(layers, -1, 0.25)).toEqual(layers);
+  });
+
+  it('edits the opacity of any fill layer type', () => {
+    const mixed: readonly FillLayer[] = [
+      { type: 'color', color: '#112233' },
+      {
+        type: 'gradient',
+        gradientType: 'linear',
+        start: { x: 0, y: 0 },
+        end: { x: 1, y: 1 },
+        stops: DEFAULT_GRADIENT_STOPS,
+      },
+    ];
+    expect(setFillLayerOpacity(mixed, 1, 0.25)).toEqual([
+      mixed[0],
+      { ...mixed[1], opacity: 0.25 },
+    ]);
+    expect(setFillLayerOpacity(mixed, 1, undefined)).toEqual(mixed);
+  });
+});
+
+const gradientTypes: readonly GradientType[] = [
+  'linear',
+  'radial',
+  'angular',
+  'mesh',
+];
+
+describe('gradient fill layers', () => {
+  it.each(gradientTypes)(
+    'creates a valid %s gradient with default geometry',
+    (gradientType) => {
+      const result = validateDesignDocument({
+        version: 2,
+        children: [
+          {
+            id: 'shape',
+            type: 'rectangle',
+            width: 80,
+            height: 40,
+            fill: [createGradientFillLayer(gradientType)],
+          },
+        ],
+      });
+      expect(result.ok).toBe(true);
+    },
+  );
+
+  it('uses distinct default geometry per gradient type', () => {
+    expect(createGradientFillLayer('linear')).toEqual({
+      type: 'gradient',
+      gradientType: 'linear',
+      start: { x: 0, y: 0.5 },
+      end: { x: 1, y: 0.5 },
+      stops: DEFAULT_GRADIENT_STOPS,
+    });
+    expect(createGradientFillLayer('radial')).toEqual({
+      type: 'gradient',
+      gradientType: 'radial',
+      center: { x: 0.5, y: 0.5 },
+      radius: DEFAULT_GRADIENT_RADIUS,
+      stops: DEFAULT_GRADIENT_STOPS,
+    });
+    expect(createGradientFillLayer('angular')).toEqual({
+      type: 'gradient',
+      gradientType: 'angular',
+      center: { x: 0.5, y: 0.5 },
+      rotation: 0,
+      stops: DEFAULT_GRADIENT_STOPS,
+    });
+    expect(createGradientFillLayer('mesh')).toEqual({
+      type: 'gradient',
+      gradientType: 'mesh',
+      points: DEFAULT_MESH_GRADIENT_POINTS,
+    });
+  });
+
+  it('copies default stops so editing one layer cannot leak into another', () => {
+    const first = createGradientFillLayer('linear');
+    const second = createGradientFillLayer('linear');
+    if (first.gradientType !== 'linear') {
+      throw new Error('expected a linear gradient');
+    }
+    first.stops[0].offset = 0.5;
+    expect(second).toEqual(createGradientFillLayer('linear'));
+  });
+});
+
+describe('gradient type switching', () => {
+  const solid: FillLayer = {
+    type: 'color',
+    color: '#112233',
+    opacity: 0.4,
+  };
+  const linear: FillLayer = {
+    type: 'gradient',
+    gradientType: 'linear',
+    start: { x: 0, y: 0 },
+    end: { x: 1, y: 1 },
+    stops: [
+      { offset: 0, color: '#ff0000' },
+      { offset: 1, color: '#0000ff' },
+    ],
+    opacity: 0.4,
+  };
+
+  it('replaces only the target layer and keeps its opacity', () => {
+    const switched = setFillLayerType([solid, solid], 1, 'gradient');
+    expect(switched[0]).toBe(solid);
+    expect(switched[1]).toEqual({
+      ...createGradientFillLayer('linear'),
+      opacity: 0.4,
+    });
+
+    const back = setFillLayerType([linear, linear], 0, 'color');
+    expect(back[1]).toBe(linear);
+    expect(back[0]).toEqual({
+      type: 'color',
+      color: DEFAULT_SOLID_FILL_COLOR,
+      opacity: 0.4,
+    });
+  });
+
+  it('switches gradient subtype with fresh geometry but keeps stops and opacity', () => {
+    const switched = setGradientFillType([linear], 0, 'radial');
+    expect(switched[0]).toEqual({
+      type: 'gradient',
+      gradientType: 'radial',
+      center: { x: 0.5, y: 0.5 },
+      radius: DEFAULT_GRADIENT_RADIUS,
+      stops: [
+        { offset: 0, color: '#ff0000' },
+        { offset: 1, color: '#0000ff' },
+      ],
+      opacity: 0.4,
+    });
+  });
+
+  it('ignores unrelated types and out-of-range indices', () => {
+    expect(setFillLayerType([solid], 0, 'color')).toEqual([solid]);
+    expect(setGradientFillType([solid], 0, 'linear')).toEqual([solid]);
+    expect(setFillLayerType([solid], 3, 'gradient')).toEqual([solid]);
+    expect(setGradientFillType([linear], -1, 'mesh')).toEqual([linear]);
+  });
+});
+
+describe('gradient geometry edits', () => {
+  const linear = createGradientFillLayer('linear');
+  const radial = createGradientFillLayer('radial');
+  const angular = createGradientFillLayer('angular');
+  const mesh = createGradientFillLayer('mesh');
+
+  it('moves linear start and end points on one axis', () => {
+    const moved = setGradientPoint([linear], 0, 'start', 'x', 0.25);
+    expect(moved[0]).toMatchObject({ start: { x: 0.25, y: 0.5 } });
+    const ended = setGradientPoint(moved, 0, 'end', 'y', 0.75);
+    expect(ended[0]).toMatchObject({
+      start: { x: 0.25, y: 0.5 },
+      end: { x: 1, y: 0.75 },
+    });
+    expect(linear).toEqual(createGradientFillLayer('linear'));
+  });
+
+  it('moves radial and angular centers and edits their scalar geometry', () => {
+    expect(setGradientPoint([radial], 0, 'center', 'y', 0.2)[0]).toMatchObject({
+      center: { x: 0.5, y: 0.2 },
+    });
+    expect(setGradientRadius([radial], 0, 0.75)[0]).toMatchObject({
+      radius: 0.75,
+    });
+    expect(setGradientPoint([angular], 0, 'center', 'x', 0.2)[0]).toMatchObject(
+      { center: { x: 0.2, y: 0.5 } },
+    );
+    expect(setGradientRotation([angular], 0, 45)[0]).toMatchObject({
+      rotation: 45,
+    });
+  });
+
+  it('ignores geometry that does not belong to the layer subtype', () => {
+    expect(setGradientPoint([linear], 0, 'center', 'x', 0.2)).toEqual([linear]);
+    expect(setGradientRadius([linear], 0, 0.8)).toEqual([linear]);
+    expect(setGradientRotation([radial], 0, 45)).toEqual([radial]);
+    expect(setGradientPoint([mesh], 0, 'start', 'x', 0.2)).toEqual([mesh]);
+  });
+
+  it('edits one stop offset or color without touching its neighbors', () => {
+    const moved = setGradientStop([linear], 0, 0, { offset: 0.25 });
+    expect(moved[0]).toMatchObject({
+      stops: [
+        { offset: 0.25, color: '#ffffff' },
+        { offset: 1, color: '#112233' },
+      ],
+    });
+    const recolored = setGradientStop(moved, 0, 1, { color: '#ff0000' });
+    expect(recolored[0]).toMatchObject({
+      stops: [
+        { offset: 0.25, color: '#ffffff' },
+        { offset: 1, color: '#ff0000' },
+      ],
+    });
+    expect(setGradientStop([linear], 0, 5, { color: '#ff0000' })).toEqual([
+      linear,
+    ]);
+    expect(setGradientStop([mesh], 0, 0, { offset: 0.5 })).toEqual([mesh]);
+  });
+
+  it('edits one mesh point position and color', () => {
+    const moved = setMeshPoint([mesh], 0, 1, 0, { x: 0.2, y: 0.3 });
+    expect(moved[0]).toMatchObject({
+      points: [
+        [
+          { x: 0, y: 0 },
+          { x: 1, y: 0 },
+        ],
+        [
+          { x: 0.2, y: 0.3 },
+          { x: 1, y: 1 },
+        ],
+      ] as unknown as unknown[],
+    });
+    const recolored = setMeshPoint(moved, 0, 0, 1, { color: '#ff0000' });
+    expect(recolored[0]).toMatchObject({
+      gradientType: 'mesh',
+      points: [
+        [
+          { x: 0, y: 0 },
+          { x: 1, y: 0, color: '#ff0000' },
+        ],
+        expect.any(Array),
+      ],
+    });
+    expect(setMeshPoint([mesh], 0, 5, 0, { x: 0.2 })).toEqual([mesh]);
+    expect(setMeshPoint([linear], 0, 0, 0, { x: 0.2 })).toEqual([linear]);
   });
 });

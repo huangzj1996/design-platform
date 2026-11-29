@@ -6,8 +6,73 @@ export type FillLayer = NonNullable<DesignElement['fill']>[number];
 /** One solid color fill layer. */
 export type ColorFillLayer = Extract<FillLayer, { type: 'color' }>;
 
+/** One gradient fill layer of any geometry. */
+export type GradientFillLayer = Extract<FillLayer, { type: 'gradient' }>;
+
+/** Gradient geometries supported by the design document. */
+export type GradientType = GradientFillLayer['gradientType'];
+
+/** One linear gradient fill layer. */
+export type LinearGradientFillLayer = Extract<
+  GradientFillLayer,
+  { gradientType: 'linear' }
+>;
+
+/** One radial gradient fill layer. */
+export type RadialGradientFillLayer = Extract<
+  GradientFillLayer,
+  { gradientType: 'radial' }
+>;
+
+/** One angular gradient fill layer. */
+export type AngularGradientFillLayer = Extract<
+  GradientFillLayer,
+  { gradientType: 'angular' }
+>;
+
+/** One mesh gradient fill layer. */
+export type MeshGradientFillLayer = Extract<
+  GradientFillLayer,
+  { gradientType: 'mesh' }
+>;
+
+/** One normalized point or color stop of a gradient. */
+export type GradientPoint = LinearGradientFillLayer['start'];
+export type GradientStop = LinearGradientFillLayer['stops'][number];
+export type MeshGradientPoint = MeshGradientFillLayer['points'][number][number];
+
 /** Color used by a newly added solid fill layer. */
 export const DEFAULT_SOLID_FILL_COLOR = '#f3f4f6';
+
+/** Default stops of a newly created gradient layer. */
+export const DEFAULT_GRADIENT_STOPS: readonly GradientStop[] = [
+  { offset: 0, color: '#ffffff' },
+  { offset: 1, color: '#112233' },
+];
+
+/** Default radius of a radial gradient, normalized against the element width. */
+export const DEFAULT_GRADIENT_RADIUS = 0.5;
+
+/** Corner colors of a newly created 2x2 mesh gradient. */
+const DEFAULT_MESH_COLORS = [
+  '#ffffff',
+  '#dbeafe',
+  '#bfdbfe',
+  '#1f2328',
+] as const;
+
+/** Default 2x2 mesh, ordered top to bottom and left to right. */
+export const DEFAULT_MESH_GRADIENT_POINTS: readonly (readonly MeshGradientPoint[])[] =
+  [
+    [
+      { x: 0, y: 0, color: DEFAULT_MESH_COLORS[0] },
+      { x: 1, y: 0, color: DEFAULT_MESH_COLORS[1] },
+    ],
+    [
+      { x: 0, y: 1, color: DEFAULT_MESH_COLORS[2] },
+      { x: 1, y: 1, color: DEFAULT_MESH_COLORS[3] },
+    ],
+  ];
 
 /** Whether a fill color uses the `#rrggbb` or `#rrggbbaa` form. */
 export function isValidHexColor(value: string): boolean {
@@ -120,22 +185,96 @@ export function moveFillLayer(
   return next;
 }
 
+/** Replaces one layer through `update`; out-of-range indices stay untouched. */
+function replaceFillLayer(
+  layers: readonly FillLayer[],
+  index: number,
+  update: (layer: FillLayer) => FillLayer,
+): FillLayer[] {
+  const next = [...layers];
+  const layer = layers[index];
+  if (layer === undefined) {
+    return next;
+  }
+  next[index] = update(layer);
+  return next;
+}
+
 /**
- * Replaces one solid layer through `update`. Out-of-range indices and layers
- * of other types stay untouched.
+ * Replaces one solid layer through `update`. Layers of other types stay
+ * untouched.
  */
 function replaceColorFillLayer(
   layers: readonly FillLayer[],
   index: number,
   update: (layer: ColorFillLayer) => ColorFillLayer,
 ): FillLayer[] {
-  const next = [...layers];
-  const layer = layers[index];
-  if (layer?.type !== 'color') {
-    return next;
+  return replaceFillLayer(layers, index, (layer) =>
+    layer.type === 'color' ? update(layer) : layer,
+  );
+}
+
+function withOpacity(
+  layer: FillLayer,
+  opacity: FillLayer['opacity'],
+): FillLayer {
+  return opacity === undefined ? layer : { ...layer, opacity };
+}
+
+/**
+ * Creates a gradient layer with valid default geometry. Gradient subtype
+ * switches keep the existing stops and layer opacity.
+ */
+export function createGradientFillLayer(
+  gradientType: GradientType,
+  options: {
+    readonly opacity?: FillLayer['opacity'];
+    readonly stops?: readonly GradientStop[];
+  } = {},
+): GradientFillLayer {
+  const stops = (options.stops ?? DEFAULT_GRADIENT_STOPS).map((stop) => ({
+    ...stop,
+  }));
+  const opacity =
+    options.opacity === undefined ? {} : { opacity: options.opacity };
+  switch (gradientType) {
+    case 'linear':
+      return {
+        type: 'gradient',
+        gradientType,
+        start: { x: 0, y: 0.5 },
+        end: { x: 1, y: 0.5 },
+        stops,
+        ...opacity,
+      };
+    case 'radial':
+      return {
+        type: 'gradient',
+        gradientType,
+        center: { x: 0.5, y: 0.5 },
+        radius: DEFAULT_GRADIENT_RADIUS,
+        stops,
+        ...opacity,
+      };
+    case 'angular':
+      return {
+        type: 'gradient',
+        gradientType,
+        center: { x: 0.5, y: 0.5 },
+        rotation: 0,
+        stops,
+        ...opacity,
+      };
+    case 'mesh':
+      return {
+        type: 'gradient',
+        gradientType,
+        points: DEFAULT_MESH_GRADIENT_POINTS.map((row) =>
+          row.map((point) => ({ ...point })),
+        ),
+        ...opacity,
+      };
   }
-  next[index] = update(layer);
-  return next;
 }
 
 /**
@@ -154,17 +293,201 @@ export function setFillLayerColor(
 }
 
 /**
- * Replaces one solid layer's opacity. `undefined` removes the declaration so
- * the fully opaque default applies again.
+ * Replaces one layer's opacity for every fill type. `undefined` removes the
+ * declaration so the fully opaque default applies again.
  */
 export function setFillLayerOpacity(
   layers: readonly FillLayer[],
   index: number,
   opacity: number | undefined,
 ): FillLayer[] {
-  return replaceColorFillLayer(layers, index, (layer) =>
-    opacity === undefined
-      ? { type: 'color', color: layer.color }
-      : { ...layer, opacity },
+  return replaceFillLayer(layers, index, (layer) => {
+    if (opacity !== undefined) {
+      return withOpacity(layer, opacity);
+    }
+    const next = { ...layer };
+    delete next.opacity;
+    return next;
+  });
+}
+
+/**
+ * Switches one layer between a solid color and a gradient. The new type starts
+ * from valid defaults and keeps the layer opacity; other layers stay intact.
+ */
+export function setFillLayerType(
+  layers: readonly FillLayer[],
+  index: number,
+  type: 'color' | 'gradient',
+): FillLayer[] {
+  return replaceFillLayer(layers, index, (layer) => {
+    if (type === 'color') {
+      return layer.type === 'color'
+        ? layer
+        : withOpacity(
+            { type: 'color', color: DEFAULT_SOLID_FILL_COLOR },
+            layer.opacity,
+          );
+    }
+    return layer.type === 'gradient'
+      ? layer
+      : createGradientFillLayer('linear', { opacity: layer.opacity });
+  });
+}
+
+/**
+ * Switches one gradient layer's geometry. Stops and layer opacity survive, so
+ * only the fields that belong to the new geometry are replaced.
+ */
+export function setGradientFillType(
+  layers: readonly FillLayer[],
+  index: number,
+  gradientType: GradientType,
+): FillLayer[] {
+  return replaceFillLayer(layers, index, (layer) =>
+    layer.type === 'gradient'
+      ? createGradientFillLayer(gradientType, {
+          opacity: layer.opacity,
+          ...(layer.gradientType === 'mesh' ? {} : { stops: layer.stops }),
+        })
+      : layer,
   );
+}
+
+function withPointAxis(
+  point: GradientPoint,
+  axis: 'x' | 'y',
+  value: number,
+): GradientPoint {
+  return axis === 'x' ? { ...point, x: value } : { ...point, y: value };
+}
+
+/**
+ * Moves one linear start/end point or a radial/angular center. Geometry that
+ * does not belong to the layer subtype is left untouched.
+ */
+export function setGradientPoint(
+  layers: readonly FillLayer[],
+  index: number,
+  key: 'start' | 'end' | 'center',
+  axis: 'x' | 'y',
+  value: number,
+): FillLayer[] {
+  return replaceFillLayer(layers, index, (layer) => {
+    if (layer.type !== 'gradient') {
+      return layer;
+    }
+    switch (layer.gradientType) {
+      case 'linear':
+        if (key === 'start') {
+          return { ...layer, start: withPointAxis(layer.start, axis, value) };
+        }
+        if (key === 'end') {
+          return { ...layer, end: withPointAxis(layer.end, axis, value) };
+        }
+        return layer;
+      case 'radial':
+      case 'angular':
+        return key === 'center'
+          ? { ...layer, center: withPointAxis(layer.center, axis, value) }
+          : layer;
+      case 'mesh':
+        return layer;
+    }
+  });
+}
+
+/** Replaces a radial gradient's non-negative radius. */
+export function setGradientRadius(
+  layers: readonly FillLayer[],
+  index: number,
+  radius: number,
+): FillLayer[] {
+  return replaceFillLayer(layers, index, (layer) =>
+    layer.type === 'gradient' && layer.gradientType === 'radial'
+      ? { ...layer, radius }
+      : layer,
+  );
+}
+
+/** Replaces an angular gradient's rotation in degrees. */
+export function setGradientRotation(
+  layers: readonly FillLayer[],
+  index: number,
+  rotation: number,
+): FillLayer[] {
+  return replaceFillLayer(layers, index, (layer) =>
+    layer.type === 'gradient' && layer.gradientType === 'angular'
+      ? { ...layer, rotation }
+      : layer,
+  );
+}
+
+/** Replaces one stop's offset, color, or both. */
+export function setGradientStop(
+  layers: readonly FillLayer[],
+  index: number,
+  stopIndex: number,
+  patch: { readonly offset?: number; readonly color?: string },
+): FillLayer[] {
+  return replaceFillLayer(layers, index, (layer) => {
+    if (
+      layer.type !== 'gradient' ||
+      layer.gradientType === 'mesh' ||
+      stopIndex < 0 ||
+      stopIndex >= layer.stops.length
+    ) {
+      return layer;
+    }
+    return {
+      ...layer,
+      stops: layer.stops.map((stop, current) =>
+        current === stopIndex
+          ? {
+              ...stop,
+              ...(patch.offset === undefined ? {} : { offset: patch.offset }),
+              ...(patch.color === undefined ? {} : { color: patch.color }),
+            }
+          : stop,
+      ),
+    };
+  });
+}
+
+/** Replaces one mesh vertex's position, color, or both. */
+export function setMeshPoint(
+  layers: readonly FillLayer[],
+  index: number,
+  rowIndex: number,
+  columnIndex: number,
+  patch: { readonly x?: number; readonly y?: number; readonly color?: string },
+): FillLayer[] {
+  return replaceFillLayer(layers, index, (layer) => {
+    if (layer.type !== 'gradient' || layer.gradientType !== 'mesh') {
+      return layer;
+    }
+    const row = layer.points[rowIndex];
+    if (row === undefined || columnIndex < 0 || columnIndex >= row.length) {
+      return layer;
+    }
+    return {
+      ...layer,
+      points: layer.points.map((pointsRow, currentRow) =>
+        currentRow === rowIndex
+          ? pointsRow.map((point, currentColumn) =>
+              currentColumn === columnIndex
+                ? {
+                    ...point,
+                    ...(patch.x === undefined ? {} : { x: patch.x }),
+                    ...(patch.y === undefined ? {} : { y: patch.y }),
+                    ...(patch.color === undefined
+                      ? {}
+                      : { color: patch.color }),
+                  }
+                : point,
+            )
+          : pointsRow,
+      ),
+    };
+  });
 }

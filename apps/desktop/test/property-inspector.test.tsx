@@ -1601,3 +1601,430 @@ async function pageReload(filePath: string, elementId = 'item'): Promise<void> {
   await clickButton('打开设计稿');
   await selectLayer(elementId);
 }
+
+const linearGradientDocument = {
+  version: 2,
+  children: [
+    {
+      id: 'shape',
+      type: 'rectangle',
+      width: 100,
+      height: 50,
+      fill: [
+        { type: 'color', color: '#112233' },
+        {
+          type: 'gradient',
+          gradientType: 'linear',
+          start: { x: 0, y: 0 },
+          end: { x: 1, y: 1 },
+          stops: [
+            { offset: 0, color: '#ffffff' },
+            { offset: 1, color: '#000000' },
+          ],
+          opacity: 0.5,
+        },
+      ],
+    },
+  ],
+};
+
+function gradientPaint(id: string, index = 1): Record<string, unknown> {
+  const fill = sceneFill(id);
+  if (!Array.isArray(fill)) {
+    throw new Error(`Expected stacked fill paints for ${id}`);
+  }
+  return fill[index] as Record<string, unknown>;
+}
+
+describe('gradient fills', () => {
+  it('edits linear geometry and stops and keeps them across reopening', async () => {
+    const filePath = await startWithDocument(
+      'gradient-linear.json',
+      linearGradientDocument,
+    );
+    await selectLayer('shape');
+
+    expect(propertySelect('第 1 层填充类型').value).toBe('gradient');
+    expect(propertySelect('第 1 层渐变类型').value).toBe('linear');
+    expect(propertyInput('第 1 层起点 X').value).toBe('0');
+    expect(propertyInput('第 1 层起点 Y').value).toBe('0');
+    expect(propertyInput('第 1 层终点 X').value).toBe('100');
+    expect(propertyInput('第 1 层终点 Y').value).toBe('100');
+    expect(propertyInput('第 1 层色标 1 位置').value).toBe('0');
+    expect(propertyInput('第 1 层色标 1 HEX').value).toBe('#ffffff');
+    expect(propertyInput('第 1 层色标 2 HEX').value).toBe('#000000');
+    expect(gradientPaint('shape')).toMatchObject({
+      type: 'linear',
+      from: { type: 'percent', x: 0, y: 0 },
+      to: { type: 'percent', x: 1, y: 1 },
+      opacity: 0.5,
+    });
+
+    await setInput('第 1 层起点 X', '25');
+    expect(gradientPaint('shape')).toMatchObject({
+      from: { type: 'percent', x: 0.25, y: 0 },
+    });
+    expect(buttonByText('撤销').disabled).toBe(true);
+    await pressKey('第 1 层起点 X', 'Enter');
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    await setInput('第 1 层色标 1 位置', '25');
+    await pressKey('第 1 层色标 1 位置', 'Enter');
+    expect(gradientPaint('shape')).toMatchObject({
+      stops: [
+        { offset: 0.25, color: '#ffffff' },
+        { offset: 1, color: '#000000' },
+      ],
+    });
+
+    await setInput('第 1 层色标 2 HEX', '#ff0000');
+    await pressKey('第 1 层色标 2 HEX', 'Enter');
+
+    await clickButton('撤销');
+    expect(gradientPaint('shape')).toMatchObject({
+      stops: [
+        { offset: 0.25, color: '#ffffff' },
+        { offset: 1, color: '#000000' },
+      ],
+    });
+    await clickButton('重做');
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [
+        { type: 'color', color: '#112233' },
+        {
+          type: 'gradient',
+          gradientType: 'linear',
+          start: { x: 0.25, y: 0 },
+          end: { x: 1, y: 1 },
+          stops: [
+            { offset: 0.25, color: '#ffffff' },
+            { offset: 1, color: '#ff0000' },
+          ],
+          opacity: 0.5,
+        },
+      ],
+    });
+
+    await pageReload(filePath, 'shape');
+    expect(propertyInput('第 1 层起点 X').value).toBe('25');
+    expect(propertyInput('第 1 层色标 1 位置').value).toBe('25');
+    expect(propertyInput('第 1 层色标 2 HEX').value).toBe('#ff0000');
+  });
+
+  it('rejects a stop offset that would overtake the next stop', async () => {
+    await startWithDocument('gradient-stop-order.json', {
+      version: 2,
+      children: [
+        {
+          id: 'shape',
+          type: 'rectangle',
+          width: 100,
+          height: 50,
+          fill: [
+            {
+              type: 'gradient',
+              gradientType: 'linear',
+              start: { x: 0, y: 0 },
+              end: { x: 1, y: 1 },
+              stops: [
+                { offset: 0, color: '#ffffff' },
+                { offset: 0.5, color: '#000000' },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    await selectLayer('shape');
+
+    await setInput('第 1 层色标 1 位置', '60');
+    expect(
+      propertyInput('第 1 层色标 1 位置').getAttribute('aria-invalid'),
+    ).toBe('true');
+    expect(sceneFill('shape')).toMatchObject({
+      stops: [
+        { offset: 0, color: '#ffffff' },
+        { offset: 0.5, color: '#000000' },
+      ],
+    });
+
+    await blur('第 1 层色标 1 位置');
+    expect(propertyInput('第 1 层色标 1 位置').value).toBe('0');
+    expect(buttonByText('撤销').disabled).toBe(true);
+  });
+
+  it('switches a solid layer to gradients and back with one undo step', async () => {
+    const filePath = await startWithDocument('gradient-switch.json', {
+      version: 2,
+      children: [
+        {
+          id: 'shape',
+          type: 'rectangle',
+          width: 100,
+          height: 50,
+          fill: [{ type: 'color', color: '#112233', opacity: 0.4 }],
+        },
+      ],
+    });
+    await selectLayer('shape');
+
+    expect(propertySelect('第 1 层填充类型').value).toBe('color');
+    expect(propertyControl('fill-gradient-type-1')).toBeNull();
+    await selectOption('第 1 层填充类型', 'gradient');
+
+    expect(propertySelect('第 1 层渐变类型').value).toBe('linear');
+    expect(propertyInput('第 1 层不透明度').value).toBe('40');
+    expect(sceneFill('shape')).toMatchObject({
+      type: 'linear',
+      from: { type: 'percent', x: 0, y: 0.5 },
+      to: { type: 'percent', x: 1, y: 0.5 },
+      opacity: 0.4,
+    });
+
+    await clickButton('撤销');
+    expect(propertySelect('第 1 层填充类型').value).toBe('color');
+    expect(propertyControl('fill-gradient-type-1')).toBeNull();
+    expect(sceneFill('shape')).toEqual({
+      type: 'solid',
+      color: '#112233',
+      opacity: 0.4,
+    });
+
+    await clickButton('重做');
+    await selectOption('第 1 层渐变类型', 'radial');
+    expect(sceneFill('shape')).toMatchObject({
+      type: 'radial',
+      from: { type: 'percent', x: 0.5, y: 0.5 },
+      to: { type: 'percent', x: 1, y: 0.5 },
+      opacity: 0.4,
+    });
+
+    await clickButton('撤销');
+    expect(propertySelect('第 1 层渐变类型').value).toBe('linear');
+    expect(sceneFill('shape')).toMatchObject({
+      type: 'linear',
+      from: { type: 'percent', x: 0, y: 0.5 },
+      to: { type: 'percent', x: 1, y: 0.5 },
+      opacity: 0.4,
+    });
+    await clickButton('重做');
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [
+        {
+          type: 'gradient',
+          gradientType: 'radial',
+          center: { x: 0.5, y: 0.5 },
+          radius: 0.5,
+          opacity: 0.4,
+        },
+      ],
+    });
+
+    await pageReload(filePath, 'shape');
+    expect(propertySelect('第 1 层填充类型').value).toBe('gradient');
+    expect(propertySelect('第 1 层渐变类型').value).toBe('radial');
+    expect(propertyInput('第 1 层不透明度').value).toBe('40');
+  });
+
+  it('switches a gradient back to a solid without keeping stale geometry', async () => {
+    const filePath = await startWithDocument(
+      'gradient-to-solid.json',
+      linearGradientDocument,
+    );
+    await selectLayer('shape');
+
+    await selectOption('第 1 层填充类型', 'color');
+    expect(propertyControl('fill-gradient-type-1')).toBeNull();
+    expect(sceneFill('shape')).toEqual([
+      '#112233',
+      { type: 'solid', color: '#f3f4f6', opacity: 0.5 },
+    ]);
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    const fill = (savedItem(saved) as { fill: Array<Record<string, unknown>> })
+      .fill;
+    expect(fill[1]).toEqual({ type: 'color', color: '#f3f4f6', opacity: 0.5 });
+  });
+
+  it('edits radial center and radius', async () => {
+    const filePath = await startWithDocument('gradient-radial.json', {
+      version: 2,
+      children: [
+        {
+          id: 'shape',
+          type: 'rectangle',
+          width: 100,
+          height: 50,
+          fill: [
+            {
+              type: 'gradient',
+              gradientType: 'radial',
+              center: { x: 0.5, y: 0.5 },
+              radius: 0.5,
+              stops: [
+                { offset: 0, color: '#ffffff' },
+                { offset: 1, color: '#000000' },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    await selectLayer('shape');
+
+    expect(propertyInput('第 1 层中心 X').value).toBe('50');
+    expect(propertyInput('第 1 层半径').value).toBe('50');
+    await setInput('第 1 层中心 X', '25');
+    await pressKey('第 1 层中心 X', 'Enter');
+    await setInput('第 1 层半径', '75');
+    await pressKey('第 1 层半径', 'Enter');
+
+    expect(sceneFill('shape')).toMatchObject({
+      type: 'radial',
+      from: { type: 'percent', x: 0.25, y: 0.5 },
+      to: { type: 'percent', x: 1, y: 0.5 },
+    });
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [
+        {
+          type: 'gradient',
+          gradientType: 'radial',
+          center: { x: 0.25, y: 0.5 },
+          radius: 0.75,
+        },
+      ],
+    });
+  });
+
+  it('edits angular rotation in degrees', async () => {
+    const filePath = await startWithDocument('gradient-angular.json', {
+      version: 2,
+      children: [
+        {
+          id: 'shape',
+          type: 'rectangle',
+          width: 100,
+          height: 50,
+          fill: [
+            {
+              type: 'gradient',
+              gradientType: 'angular',
+              center: { x: 0.5, y: 0.5 },
+              rotation: 0,
+              stops: [
+                { offset: 0, color: '#ff0000' },
+                { offset: 1, color: '#0000ff' },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    await selectLayer('shape');
+
+    expect(propertyInput('第 1 层旋转').value).toBe('0');
+    await setInput('第 1 层旋转', '45');
+    await pressKey('第 1 层旋转', 'Enter');
+    expect(sceneFill('shape')).toMatchObject({
+      type: 'angular',
+      from: { type: 'percent', x: 0.5, y: 0.5 },
+      rotation: 45,
+    });
+
+    await requestClose();
+    await pageReload(filePath, 'shape');
+    expect(propertyInput('第 1 层旋转').value).toBe('45');
+  });
+
+  it('edits mesh point positions and colors', async () => {
+    const filePath = await startWithDocument('gradient-mesh.json', {
+      version: 2,
+      children: [
+        {
+          id: 'shape',
+          type: 'rectangle',
+          width: 100,
+          height: 50,
+          fill: [
+            {
+              type: 'gradient',
+              gradientType: 'mesh',
+              points: [
+                [
+                  { x: 0, y: 0, color: '#ff0000' },
+                  { x: 1, y: 0, color: '#00ff00' },
+                ],
+                [
+                  { x: 0, y: 1, color: '#0000ff' },
+                  { x: 1, y: 1, color: '#ffffff' },
+                ],
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    await selectLayer('shape');
+
+    expect(propertySelect('第 1 层渐变类型').value).toBe('mesh');
+    expect(propertyInput('第 1 层网格点 1-1 X').value).toBe('0');
+    expect(propertyInput('第 1 层网格点 2-2 HEX').value).toBe('#ffffff');
+    expect(sceneFill('shape')).toMatchObject({ type: 'image' });
+
+    const before = (sceneFill('shape') as { url: string }).url;
+    await setInput('第 1 层网格点 1-1 X', '50');
+    await pressKey('第 1 层网格点 1-1 X', 'Enter');
+    await setInput('第 1 层网格点 2-2 HEX', '#000000');
+    await pressKey('第 1 层网格点 2-2 HEX', 'Enter');
+
+    const after = (sceneFill('shape') as { url: string }).url;
+    expect(after).not.toBe(before);
+    const svg = decodeURIComponent(after.slice('data:image/svg+xml,'.length));
+    expect(svg).toContain('points="50.00,0.00');
+
+    await clickButton('撤销');
+    expect(
+      decodeURIComponent(
+        (sceneFill('shape') as { url: string }).url.slice(
+          'data:image/svg+xml,'.length,
+        ),
+      ),
+    ).toContain('points="50.00,0.00');
+    await clickButton('重做');
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [
+        {
+          type: 'gradient',
+          gradientType: 'mesh',
+          points: [
+            [
+              { x: 0.5, y: 0, color: '#ff0000' },
+              { x: 1, y: 0, color: '#00ff00' },
+            ],
+            [
+              { x: 0, y: 1, color: '#0000ff' },
+              { x: 1, y: 1, color: '#000000' },
+            ],
+          ],
+        },
+      ],
+    });
+
+    await pageReload(filePath, 'shape');
+    expect(propertyInput('第 1 层网格点 1-1 X').value).toBe('50');
+    expect(propertyInput('第 1 层网格点 2-2 HEX').value).toBe('#000000');
+  });
+});
