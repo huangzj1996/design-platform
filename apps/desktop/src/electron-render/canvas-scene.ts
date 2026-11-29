@@ -6,7 +6,11 @@ import {
   type DesignVariables,
   type LayoutBox,
 } from '@design-ai/design-schema';
-import { isFreeLayoutContainer } from '@design-ai/editor-core';
+import {
+  autoLayoutInsertion,
+  isContainerElement,
+  type AutoLayoutDirection,
+} from '@design-ai/editor-core';
 import {
   createLeaferScene,
   iconPaintKey,
@@ -127,12 +131,28 @@ export async function loadCanvasIconPaints(
   return Object.fromEntries(entries);
 }
 
-/** A free-layout container the pointer is over, in absolute scene space. */
+/** Space kept between an auto-layout insertion line and its frame edge. */
+const INSERTION_LINE_INSET = 6;
+/** Thickness of the auto-layout insertion line in scene units. */
+const INSERTION_LINE_THICKNESS = 2;
+
+/** An auto-layout boundary the pointer would insert at. */
+export interface CanvasDropInsertion {
+  layout: AutoLayoutDirection;
+  /** Insert before this sibling; absent appends after the last child. */
+  beforeId?: string;
+  /** Absolute scene-space line drawn during the drag preview. */
+  line: LayoutBox;
+}
+
+/** A container the pointer is over, in absolute scene space. */
 export interface CanvasDropTarget {
   /** The container element id, or null for the document root. */
   parentId: string | null;
   /** Absolute canvas box of the container, used for the drag highlight. */
   box: LayoutBox;
+  /** Auto-layout insertion hint; free-layout containers have none. */
+  insertion?: CanvasDropInsertion;
 }
 
 function containsPoint(
@@ -148,13 +168,84 @@ function containsPoint(
 }
 
 /**
- * Finds the innermost free-layout container under a scene point. Siblings are
- * visited front to back, matching paint order, and children are searched
- * before their own frame; an element's excluded subtree never becomes a
- * target, so a drag cannot land inside itself. A node painted over the point
- * hides every sibling behind it, even when it cannot receive children itself.
- * Points over blank canvas fall back to the document root. Frames that clip
- * hide their children, so a clipped child outside its frame is unreachable.
+ * Computes the insertion hint for one auto-layout frame. Children boxes are
+ * converted to scene space and the dragged child is mapped out, so the line
+ * and sibling id describe the order committed after the drag.
+ */
+function autoLayoutDropInsertion(
+  node: CanvasSceneNode,
+  box: LayoutBox,
+  point: { x: number; y: number },
+  excluded: ReadonlySet<string>,
+): CanvasDropInsertion | undefined {
+  const element = node.element;
+  if (!isContainerElement(element)) {
+    return undefined;
+  }
+  const layout = element.layout ?? 'horizontal';
+  if (layout === 'none') {
+    return undefined;
+  }
+  const children = node.children.map((child) => ({
+    id: child.id,
+    box: {
+      x: box.x + child.box.x,
+      y: box.y + child.box.y,
+      width: child.box.width,
+      height: child.box.height,
+    },
+  }));
+  const { slot, beforeId } = autoLayoutInsertion(
+    children,
+    layout,
+    point,
+    excluded,
+  );
+  // The line follows the pointer's own slot, including the static position of
+  // the dragged child, so it still reacts while the element previews away.
+  const previous = children[slot - 1];
+  const next = children[slot];
+  if (previous === undefined && next === undefined) {
+    return undefined;
+  }
+  const axis = layout === 'vertical' ? 'y' : 'x';
+  const size = layout === 'vertical' ? 'height' : 'width';
+  let coordinate: number;
+  if (previous !== undefined && next !== undefined) {
+    coordinate = (previous.box[axis] + previous.box[size] + next.box[axis]) / 2;
+  } else if (next !== undefined) {
+    coordinate = next.box[axis];
+  } else if (previous !== undefined) {
+    coordinate = previous.box[axis] + previous.box[size];
+  } else {
+    return undefined;
+  }
+  const line: LayoutBox =
+    layout === 'horizontal'
+      ? {
+          x: round(coordinate),
+          y: round(box.y + INSERTION_LINE_INSET),
+          width: INSERTION_LINE_THICKNESS,
+          height: Math.max(0, round(box.height - INSERTION_LINE_INSET * 2)),
+        }
+      : {
+          x: round(box.x + INSERTION_LINE_INSET),
+          y: round(coordinate),
+          width: Math.max(0, round(box.width - INSERTION_LINE_INSET * 2)),
+          height: INSERTION_LINE_THICKNESS,
+        };
+  return { layout, beforeId, line };
+}
+
+/**
+ * Finds the innermost container under a scene point. Siblings are visited
+ * front to back, matching paint order, and children are searched before their
+ * own frame; an element's excluded subtree never becomes a target, so a drag
+ * cannot land inside itself. A node painted over the point hides every sibling
+ * behind it, even when it cannot receive children itself. Points over blank
+ * canvas fall back to the document root. Frames that clip hide their children,
+ * so a clipped child outside its frame is unreachable. Auto-layout frames also
+ * report the insertion boundary the pointer expresses.
  */
 export function findCanvasDropTarget(
   scene: CanvasScene,
@@ -185,8 +276,11 @@ export function findCanvasDropTarget(
         }
       }
       if (inside) {
-        if (isFreeLayoutContainer(node.element)) {
-          return { parentId: node.id, box };
+        if (isContainerElement(node.element)) {
+          const insertion = autoLayoutDropInsertion(node, box, point, excluded);
+          return insertion === undefined
+            ? { parentId: node.id, box }
+            : { parentId: node.id, box, insertion };
         }
         // The front-most node under the pointer paints over what is behind.
         return null;

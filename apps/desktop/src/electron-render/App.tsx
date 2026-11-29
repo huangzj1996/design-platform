@@ -7,10 +7,10 @@ import {
 import {
   addElement,
   alignElement,
+  applyCanvasPlacement,
   createDefaultElement,
   createElementId,
-  moveElementTo,
-  resolveDropTarget,
+  resolveCanvasPlacement,
   updateElement,
   type ElementAlignment,
   type ElementPatch,
@@ -32,6 +32,7 @@ import type {
 import type { CanvasDrop, CanvasEngineFactory } from './canvas-engine';
 import { Editor } from './Editor';
 import {
+  applyCanvasPlacementInState,
   applySaveFailure,
   canRedoOf,
   canUndoOf,
@@ -44,7 +45,6 @@ import {
   initialEditorState,
   inspectorExpandedOf,
   markSaving,
-  moveElementToInState,
   placeElementInState,
   previewDocumentOf,
   previewPropertyInState,
@@ -667,33 +667,30 @@ export function App({
   };
 
   /**
-   * Resolves one drag landing into its target container's declaration and
-   * commits it as one atomic move. Returns false when the target or landing
-   * cannot be applied, so the canvas restores its pre-drag preview.
+   * Resolves one drag landing into its target container and commits it as one
+   * atomic edit. Free layout keeps the landing declaration; auto layout uses
+   * the pointer to choose the insertion order. Returns false when the target
+   * cannot be applied or changes nothing, so the canvas restores its preview.
    */
   const handleDropElement = (drop: CanvasDrop): boolean => {
     const document = documentOf(editorStateRef.current);
     if (document === null) {
       return false;
     }
-    const target = resolveDropTarget(
+    const placement = resolveCanvasPlacement(
       document,
       drop.elementId,
       drop.parentId,
       drop.position,
+      drop.pointer,
     );
-    if (target === null) {
+    if (placement === null) {
       return false;
     }
     // A landing that changes nothing is not a commit, so the canvas restores
     // its preview instead of leaving the element at an unrecorded position.
     if (
-      moveElementTo(
-        document,
-        drop.elementId,
-        target.parentId,
-        target.position,
-      ) === document
+      applyCanvasPlacement(document, drop.elementId, placement) === document
     ) {
       return false;
     }
@@ -705,20 +702,20 @@ export function App({
       if (latestDocument === null) {
         return committed;
       }
-      const latestTarget = resolveDropTarget(
+      const latestPlacement = resolveCanvasPlacement(
         latestDocument,
         drop.elementId,
         drop.parentId,
         drop.position,
+        drop.pointer,
       );
-      if (latestTarget === null) {
+      if (latestPlacement === null) {
         return committed;
       }
-      return moveElementToInState(
+      return applyCanvasPlacementInState(
         committed,
         drop.elementId,
-        latestTarget.parentId,
-        latestTarget.position,
+        latestPlacement,
       );
     });
     return true;

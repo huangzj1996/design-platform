@@ -5,6 +5,7 @@ import {
 } from '@design-ai/design-schema';
 import {
   createEditorSession,
+  type CanvasPlacement,
   type EditorCommand,
   type EditorSession,
   type EditorSnapshot,
@@ -353,6 +354,32 @@ export function placeElementInState(
     },
     MOVE_FAILURE_TITLE,
   );
+}
+
+/**
+ * Commits one resolved canvas placement as a single history step: a free
+ * landing moves the element to its declaration, while an auto-layout insertion
+ * places it among the target's children.
+ */
+export function applyCanvasPlacementInState(
+  state: EditorState,
+  elementId: string,
+  placement: CanvasPlacement,
+): EditorState {
+  if (placement.kind === 'free') {
+    return moveElementToInState(
+      state,
+      elementId,
+      placement.parentId,
+      placement.position,
+    );
+  }
+  return placeElementInState(state, {
+    elementId,
+    parentId: placement.parentId,
+    beforeId: placement.beforeId,
+    preserveCanvasPosition: false,
+  });
 }
 
 /** Deletes one element as a single undo step, dropping it from the selection. */

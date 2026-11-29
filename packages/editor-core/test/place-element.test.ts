@@ -237,7 +237,7 @@ describe('placeElement', () => {
     expect(moved.children[0]).toMatchObject({ id: 'board', x: 100, y: 50 });
   });
 
-  it('rejects self, descendants, leaves and auto-layout parents', () => {
+  it('rejects self, descendants and leaves but accepts auto-layout parents', () => {
     expect(
       placeElement(document, 'board', {
         parentId: 'board',
@@ -256,12 +256,24 @@ describe('placeElement', () => {
         preserveCanvasPosition: true,
       }),
     ).toBe(document);
+
+    // Auto layout arranges the element itself, so its declarations stay.
+    const intoColumn = placeElement(document, 'alpha', {
+      parentId: 'column',
+      preserveCanvasPosition: true,
+    });
+    const column = intoColumn.children.find(
+      (element) => element.id === 'column',
+    );
     expect(
-      placeElement(document, 'alpha', {
-        parentId: 'column',
-        preserveCanvasPosition: true,
-      }),
-    ).toBe(document);
+      column?.type === 'frame'
+        ? column.children?.map((child) => child.id)
+        : undefined,
+    ).toEqual(['column-child', 'alpha']);
+    expect(
+      column?.type === 'frame' ? column.children?.[1] : undefined,
+    ).toMatchObject({ id: 'alpha', x: 10, y: 20 });
+
     expect(
       placeElement(document, 'alpha', {
         parentId: null,

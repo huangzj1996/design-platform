@@ -387,11 +387,10 @@ describe('findCanvasDropTarget', () => {
     );
   });
 
-  it('never targets a container hidden behind a front element', () => {
-    // The banner is painted over the board and cannot receive free children.
-    // The board behind it must not silently become the target.
+  it('targets a front-most auto-layout container', () => {
+    // The banner is painted over the board and accepts auto-layout children.
     expect(findCanvasDropTarget(scene, { x: 260, y: 70 }, none).parentId).toBe(
-      null,
+      'banner',
     );
   });
 
@@ -414,14 +413,14 @@ describe('findCanvasDropTarget', () => {
     ).toBeNull();
   });
 
-  it('reaches free frames nested inside auto layout but never targets them', () => {
+  it('reaches free frames nested inside auto layout and targets the auto frame', () => {
     expect(findCanvasDropTarget(scene, { x: 10, y: 410 }, none).parentId).toBe(
       'auto-child',
     );
-    // Blank auto-layout space belongs to the nearest free-layout ancestor.
-    expect(
-      findCanvasDropTarget(scene, { x: 150, y: 450 }, none).parentId,
-    ).toBeNull();
+    // Blank auto-layout space belongs to the innermost auto-layout container.
+    expect(findCanvasDropTarget(scene, { x: 150, y: 450 }, none).parentId).toBe(
+      'auto',
+    );
   });
 
   it('honours clipping when searching children outside a frame', () => {
@@ -443,5 +442,114 @@ describe('findCanvasDropTarget', () => {
       'overlay',
     ]);
     expect(collectSceneSubtreeIds(scene, 'missing').size).toBe(0);
+  });
+});
+
+describe('findCanvasDropTarget auto-layout insertion', () => {
+  const autoDocument = documentFrom({
+    version: 2,
+    children: [
+      {
+        id: 'dragged',
+        type: 'rectangle',
+        x: 0,
+        y: 0,
+        width: 20,
+        height: 20,
+      },
+      {
+        id: 'row',
+        type: 'frame',
+        layout: 'horizontal',
+        x: 0,
+        y: 50,
+        width: 300,
+        height: 60,
+        padding: [10, 10, 10, 10],
+        gap: 10,
+        children: [
+          { id: 'one', type: 'rectangle', width: 40, height: 20 },
+          { id: 'two', type: 'rectangle', width: 40, height: 20 },
+        ],
+      },
+      {
+        id: 'column',
+        type: 'frame',
+        layout: 'vertical',
+        x: 400,
+        y: 0,
+        width: 100,
+        height: 200,
+        padding: [10, 10, 10, 10],
+        gap: 10,
+        children: [
+          { id: 'first', type: 'rectangle', width: 20, height: 20 },
+          { id: 'second', type: 'rectangle', width: 20, height: 20 },
+        ],
+      },
+    ],
+  });
+  const autoScene = buildCanvasScene(autoDocument);
+  const none: ReadonlySet<string> = new Set();
+
+  it('reports the boundary a horizontal pointer inserts at', () => {
+    // Row content starts at (10, 60); one spans 10-50 and two 60-100.
+    expect(
+      findCanvasDropTarget(autoScene, { x: 5, y: 70 }, none),
+    ).toMatchObject({
+      parentId: 'row',
+      insertion: { layout: 'horizontal', beforeId: 'one' },
+    });
+    expect(
+      findCanvasDropTarget(autoScene, { x: 70, y: 70 }, none),
+    ).toMatchObject({
+      parentId: 'row',
+      insertion: { layout: 'horizontal', beforeId: 'two' },
+    });
+    // The line sits in the gap, halfway between the two children.
+    expect(
+      findCanvasDropTarget(autoScene, { x: 70, y: 70 }, none).insertion?.line.x,
+    ).toBe(55);
+
+    const append = findCanvasDropTarget(autoScene, { x: 200, y: 70 }, none);
+    expect(append.parentId).toBe('row');
+    expect(append.insertion).toMatchObject({
+      layout: 'horizontal',
+      line: { x: 100 },
+    });
+    expect(append.insertion?.beforeId).toBeUndefined();
+  });
+
+  it('reports the boundary a vertical pointer inserts at', () => {
+    // Column content starts at (410, 10); first spans 10-30, second 40-60.
+    expect(
+      findCanvasDropTarget(autoScene, { x: 420, y: 35 }, none),
+    ).toMatchObject({
+      parentId: 'column',
+      insertion: { layout: 'vertical', beforeId: 'second' },
+    });
+    expect(
+      findCanvasDropTarget(autoScene, { x: 420, y: 5 }, none),
+    ).toMatchObject({
+      parentId: 'column',
+      insertion: { layout: 'vertical', beforeId: 'first' },
+    });
+  });
+
+  it('maps the insertion past the excluded dragged child', () => {
+    const draggedOne = new Set(['one', 'descendant']);
+    // The pointer sits between one and two, but one is the preview and will
+    // leave its slot, so the remaining insertion is before two.
+    expect(
+      findCanvasDropTarget(autoScene, { x: 70, y: 70 }, draggedOne),
+    ).toMatchObject({
+      parentId: 'row',
+      insertion: { beforeId: 'two' },
+    });
+    // The line still sits in the visual gap the pointer is over.
+    expect(
+      findCanvasDropTarget(autoScene, { x: 70, y: 70 }, draggedOne).insertion
+        ?.line.x,
+    ).toBe(55);
   });
 });

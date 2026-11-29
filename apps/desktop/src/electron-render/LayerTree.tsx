@@ -1,5 +1,4 @@
 import type { DesignDocument, DesignElement } from '@design-ai/design-schema';
-import { isFreeLayoutContainer } from '@design-ai/editor-core';
 import {
   ChevronDown,
   Circle,
@@ -133,7 +132,7 @@ function LayerTreeItem({
     <li
       data-layer-id={element.id}
       data-selected={selected ? 'true' : 'false'}
-      data-layer-container={isFreeLayoutContainer(element) ? 'true' : 'false'}
+      data-layer-container={element.type === 'frame' ? 'true' : 'false'}
       className="layer-item relative"
     >
       {dropZone === 'before' ? (

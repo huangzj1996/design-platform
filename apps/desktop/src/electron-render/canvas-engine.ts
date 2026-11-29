@@ -4,10 +4,12 @@ import type { CanvasScene, CanvasSelection } from './canvas-scene';
 /** One completed drag the editor may commit. */
 export interface CanvasDrop {
   elementId: string;
-  /** Free-layout container under the pointer, or null for the document root. */
+  /** Container under the pointer, or null for the document root. */
   parentId: string | null;
   /** Landing top-left of the element in absolute scene coordinates. */
   position: ElementPosition;
+  /** Pointer landing in absolute scene coordinates, used by auto layout. */
+  pointer: ElementPosition;
 }
 
 export interface CanvasEngineOptions {
@@ -15,7 +17,7 @@ export interface CanvasEngineOptions {
   onSelect: (id: string | null) => void;
   /**
    * Called when a drag ends over the editor with its landing container and
-   * position. The editor resolves the declaration and commits atomically.
+   * position. The editor resolves the placement and commits atomically.
    * Returning false restores the pre-drag position.
    */
   onDropElement?: (drop: CanvasDrop) => boolean;

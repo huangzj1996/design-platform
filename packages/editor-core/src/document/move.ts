@@ -5,6 +5,7 @@ import {
   type DesignElement,
   type DesignVariables,
   type ElementSize,
+  type LayoutBox,
   type LayoutNode,
 } from '@design-ai/design-schema';
 import { findElementParent, resolvedPadding } from './alignment';
@@ -190,18 +191,134 @@ export function containsElement(element: DesignElement, id: string): boolean {
 }
 
 /**
+ * Whether an element can hold children. Frames accept children in free and
+ * auto layout; every other element type is a leaf.
+ */
+export function isContainerElement(
+  element: DesignElement | undefined,
+): element is Extract<DesignElement, { type: 'frame' }> {
+  return element !== undefined && element.type === 'frame';
+}
+
+/**
  * Whether a container accepts free-positioned children. Only the document root
  * and `none` frames place children by declaration, so auto layout frames and
- * leaf elements cannot become drop targets.
+ * leaf elements cannot become free-layout drop targets.
  */
 export function isFreeLayoutContainer(
   element: DesignElement | undefined,
 ): element is Extract<DesignElement, { type: 'frame' }> {
   return (
-    element !== undefined &&
-    element.type === 'frame' &&
-    (element.layout ?? 'horizontal') === 'none'
+    isContainerElement(element) && (element.layout ?? 'horizontal') === 'none'
   );
+}
+
+/** Direction of an auto-layout frame. */
+export type AutoLayoutDirection = 'horizontal' | 'vertical';
+
+/**
+ * One auto-layout child with its absolute canvas box, used to locate the
+ * insertion boundary under the pointer.
+ */
+export interface AutoLayoutChildBox {
+  id: string;
+  box: LayoutBox;
+}
+
+/** Where a pointer inserts among an auto-layout container's children. */
+export interface AutoLayoutInsertion {
+  /** Slot between `children[slot - 1]` and `children[slot]`. */
+  slot: number;
+  /** Insert before this remaining sibling; absent appends after the last. */
+  beforeId?: string;
+}
+
+/**
+ * Index in `children` the pointer inserts before, using each child's midpoint
+ * along the layout axis. `children.length` means append after the last child.
+ */
+function autoLayoutInsertionIndex(
+  children: readonly AutoLayoutChildBox[],
+  direction: AutoLayoutDirection,
+  pointer: ElementPosition,
+): number {
+  const axis = direction === 'vertical' ? 'y' : 'x';
+  for (let index = 0; index < children.length; index += 1) {
+    const box = children[index]?.box;
+    if (box === undefined) {
+      continue;
+    }
+    const middle =
+      axis === 'x' ? box.x + box.width / 2 : box.y + box.height / 2;
+    if (pointer[axis] < middle) {
+      return index;
+    }
+  }
+  return children.length;
+}
+
+/**
+ * Locates the insertion boundary the pointer expresses over an auto-layout
+ * child list. `excluded` names the dragged subtree, which leaves its slot when
+ * the drop commits, so `beforeId` is resolved over the remaining children.
+ */
+export function autoLayoutInsertion(
+  children: readonly AutoLayoutChildBox[],
+  direction: AutoLayoutDirection,
+  pointer: ElementPosition,
+  excluded: ReadonlySet<string>,
+): AutoLayoutInsertion {
+  const slot = autoLayoutInsertionIndex(children, direction, pointer);
+  const dragged = children.findIndex((child) => excluded.has(child.id));
+  const remaining = children.filter((child) => !excluded.has(child.id));
+  const insertIndex = dragged !== -1 && slot > dragged ? slot - 1 : slot;
+  return { slot, beforeId: remaining[insertIndex]?.id };
+}
+
+/** Absolute canvas boxes of one auto-layout container's children. */
+function autoLayoutChildBoxes(
+  element: Extract<DesignElement, { type: 'frame' }>,
+  located: ReadonlyMap<string, LocatedElement>,
+): AutoLayoutChildBox[] {
+  const children: AutoLayoutChildBox[] = [];
+  for (const child of element.children ?? []) {
+    const box = located.get(child.id);
+    if (box === undefined) {
+      continue;
+    }
+    children.push({
+      id: child.id,
+      box: {
+        x: box.origin.x,
+        y: box.origin.y,
+        width: box.size.width,
+        height: box.size.height,
+      },
+    });
+  }
+  return children;
+}
+
+/**
+ * Sibling an auto-layout drop inserts before, or undefined to append. The
+ * dragged element is excluded so a same-parent reorder counts its removal and
+ * insertion once.
+ */
+function autoLayoutInsertionBeforeId(
+  container: LocatedElement,
+  elementId: string,
+  located: ReadonlyMap<string, LocatedElement>,
+  pointer: ElementPosition,
+): string | undefined {
+  const element = container.element;
+  if (!isContainerElement(element)) {
+    return undefined;
+  }
+  const children = autoLayoutChildBoxes(element, located);
+  const direction: AutoLayoutDirection =
+    element.layout === 'vertical' ? 'vertical' : 'horizontal';
+  return autoLayoutInsertion(children, direction, pointer, new Set([elementId]))
+    .beforeId;
 }
 
 /**
@@ -229,33 +346,40 @@ interface MoveSource {
   /** Every element's pre-move location, reused for origin conversions. */
   located: Map<string, LocatedElement>;
   element: LocatedElement;
+  /** Validated target container; null when the element moves to the root. */
+  container: LocatedElement | null;
 }
 
 /**
  * Locates the element to move and checks that its target parent can receive
- * it. A missing element, a leaf or auto-layout parent, or the element's own
- * subtree rejects the move.
+ * it. A missing element, a leaf parent or the element's own subtree rejects
+ * the move; `targetKind: 'free'` additionally requires a free-layout frame.
  */
 function resolveMoveSource(
   document: DesignDocument,
   elementId: string,
   parentId: string | null,
+  targetKind: 'free' | 'container',
 ): MoveSource | null {
   const located = locateElements(document);
   const element = located.get(elementId);
   if (element === undefined) {
     return null;
   }
-  if (parentId !== null) {
-    const container = located.get(parentId);
-    if (!isFreeLayoutContainer(container?.element)) {
-      return null;
-    }
-    if (containsElement(element.element, parentId)) {
-      return null;
-    }
+  if (parentId === null) {
+    return { located, element, container: null };
   }
-  return { located, element };
+  const container = located.get(parentId);
+  if (container === undefined || !isContainerElement(container.element)) {
+    return null;
+  }
+  if (targetKind === 'free' && !isFreeLayoutContainer(container.element)) {
+    return null;
+  }
+  if (containsElement(element.element, parentId)) {
+    return null;
+  }
+  return { located, element, container };
 }
 
 /** A landing resolved against one container. */
@@ -277,30 +401,111 @@ export function resolveDropTarget(
   parentId: string | null,
   landing: ElementPosition,
 ): DropTarget | null {
-  const located = locateElements(document);
-  const element = located.get(elementId);
-  if (element === undefined) {
+  const placement = resolveCanvasPlacement(
+    document,
+    elementId,
+    parentId,
+    landing,
+    landing,
+  );
+  if (placement === null || placement.kind === 'auto') {
     return null;
   }
-  let container: LocatedElement | null = null;
-  if (parentId !== null) {
-    const candidate = located.get(parentId);
-    if (!isFreeLayoutContainer(candidate?.element)) {
-      return null;
+  return { parentId: placement.parentId, position: placement.position };
+}
+
+/**
+ * One canvas drop resolved against its target container. Free layout keeps the
+ * landing declaration; auto layout inserts before a sibling (or appends) and
+ * lets the target's layout arrange the element.
+ */
+export type CanvasPlacement =
+  | {
+      kind: 'free';
+      parentId: string | null;
+      /** Declaration position inside the target's content box. */
+      position: ElementPosition;
     }
-    if (containsElement(element.element, parentId)) {
-      return null;
-    }
-    container = candidate ?? null;
+  | {
+      kind: 'auto';
+      parentId: string;
+      /** Insert before this sibling; absent appends after the last child. */
+      beforeId?: string;
+    };
+
+/**
+ * Resolves a canvas landing into the target container's placement. Free layout
+ * and the root use the landing point; auto layout uses the pointer to choose
+ * the insertion boundary and never writes coordinates. Invalid or excluded
+ * targets return null.
+ */
+export function resolveCanvasPlacement(
+  document: DesignDocument,
+  elementId: string,
+  parentId: string | null,
+  landing: ElementPosition,
+  pointer: ElementPosition,
+): CanvasPlacement | null {
+  const source = resolveMoveSource(document, elementId, parentId, 'container');
+  if (source === null) {
+    return null;
+  }
+  const { container } = source;
+  if (container === null) {
+    return {
+      kind: 'free',
+      parentId: null,
+      position: { x: round(landing.x), y: round(landing.y) },
+    };
+  }
+  // resolveMoveSource only accepts frames, so a non-free container is auto
+  // layout and arranges the element itself.
+  if (!isFreeLayoutContainer(container.element)) {
+    return {
+      kind: 'auto',
+      parentId: container.element.id,
+      beforeId: autoLayoutInsertionBeforeId(
+        container,
+        elementId,
+        source.located,
+        pointer,
+      ),
+    };
   }
   const origin = contentOrigin(container, document.variables);
   return {
-    parentId,
+    kind: 'free',
+    parentId: container.element.id,
     position: {
       x: round(landing.x - origin.x),
       y: round(landing.y - origin.y),
     },
   };
+}
+
+/**
+ * Applies one resolved canvas placement as a single edit. Free layout writes
+ * the landing declaration; auto layout inserts the element before `beforeId`
+ * (or appends) and lets the container arrange it.
+ */
+export function applyCanvasPlacement(
+  document: DesignDocument,
+  elementId: string,
+  placement: CanvasPlacement,
+): DesignDocument {
+  if (placement.kind === 'free') {
+    return moveElementTo(
+      document,
+      elementId,
+      placement.parentId,
+      placement.position,
+    );
+  }
+  return placeElement(document, elementId, {
+    parentId: placement.parentId,
+    beforeId: placement.beforeId,
+    preserveCanvasPosition: false,
+  });
 }
 
 /**
@@ -455,7 +660,7 @@ export function moveElementTo(
   parentId: string | null,
   position: ElementPosition,
 ): DesignDocument {
-  const source = resolveMoveSource(document, elementId, parentId);
+  const source = resolveMoveSource(document, elementId, parentId, 'free');
   if (source === null) {
     return document;
   }
@@ -492,7 +697,7 @@ export function moveElementTo(
 
 /** Where one element goes in the element tree. */
 export interface ElementPlacement {
-  /** New parent: a free-layout frame id, or null for the document root. */
+  /** New parent: a frame id, or null for the document root. */
   parentId: string | null;
   /** Insert immediately before this sibling, when it survives the detach. */
   beforeId?: string;
@@ -595,10 +800,11 @@ function insertIntoParent(
  * so before/after sibling targets and the final index stay unambiguous.
  *
  * A layer panel drop outside the canvas keeps the element's canvas top-left
- * and converts it into the target's content box; a same-parent reorder leaves
- * declarations and variable references untouched. Invalid parents (leaves,
- * auto-layout frames, the element's own subtree) and missing targets return the
- * document unchanged, and an unchanged placement returns the same value.
+ * and converts it into a free-layout target's content box; auto-layout targets
+ * and same-parent reorders leave declarations and variable references
+ * untouched. Invalid parents (leaves, the element's own subtree) and missing
+ * targets return the document unchanged, and an unchanged placement returns
+ * the same value.
  */
 export function placeElement(
   document: DesignDocument,
@@ -606,11 +812,11 @@ export function placeElement(
   placement: ElementPlacement,
 ): DesignDocument {
   const { parentId } = placement;
-  const source = resolveMoveSource(document, elementId, parentId);
+  const source = resolveMoveSource(document, elementId, parentId, 'container');
   if (source === null) {
     return document;
   }
-  const { located, element } = source;
+  const { container, element } = source;
   // Dropping a row before or after itself cannot move anything.
   if (placement.beforeId === elementId || placement.afterId === elementId) {
     return document;
@@ -636,15 +842,14 @@ export function placeElement(
   const orderUnchanged = sameParent && inserted.index === detached.index;
   let placed = detached.removed;
 
-  if (placement.preserveCanvasPosition) {
-    // Same-parent reorders already keep every declaration, including
-    // variable references, so only a real parent change needs conversion.
-    if (!sameParent) {
+  if (placement.preserveCanvasPosition && !sameParent) {
+    // Same-parent reorders already keep every declaration, including variable
+    // references, so only a real parent change needs conversion. Auto layout
+    // arranges its children itself, so it keeps the declarations untouched.
+    if (parentId === null || isFreeLayoutContainer(container?.element)) {
       // Free layout positions every child by declaration, so re-inserting a
       // child elsewhere never moves the target container; the pre-move layout
       // already knows its content origin.
-      const container =
-        parentId === null ? null : (located.get(parentId) ?? null);
       const origin = contentOrigin(container, document.variables);
       placed = withPosition(
         placed,

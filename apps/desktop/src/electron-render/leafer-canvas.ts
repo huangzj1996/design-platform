@@ -100,6 +100,7 @@ export async function createLeaferEngine(
   let content: LeaferElement | null = null;
   let overlay: LeaferElement | null = null;
   let dropOutline: LeaferElement | null = null;
+  let dropInsertionLine: LeaferElement | null = null;
   let lastScene: CanvasScene | null = null;
   let lastSelection: CanvasSelection | null = null;
   let activeDrag: ActiveDrag | null = null;
@@ -176,6 +177,10 @@ export async function createLeaferEngine(
       dropOutline.destroy();
       dropOutline = null;
     }
+    if (dropInsertionLine !== null) {
+      dropInsertionLine.destroy();
+      dropInsertionLine = null;
+    }
     if (target === null) {
       return;
     }
@@ -191,6 +196,41 @@ export async function createLeaferEngine(
       zIndex: 2,
     });
     leafer.add(dropOutline);
+    const line = target.insertion?.line;
+    if (line !== undefined) {
+      dropInsertionLine = new Rect({
+        x: CANVAS_STAGE_PADDING + line.x,
+        y: CANVAS_STAGE_PADDING + line.y,
+        width: line.width,
+        height: line.height,
+        fill: DROP_OUTLINE_COLOR,
+        hittable: false,
+        zIndex: 3,
+        data: { dropInsertion: true },
+      });
+      leafer.add(dropInsertionLine);
+    }
+  }
+
+  /** Whether two targets express the same container and insertion boundary. */
+  function sameDropTarget(
+    left: CanvasDropTarget | null,
+    right: CanvasDropTarget | null,
+  ): boolean {
+    if (left === null || right === null) {
+      return left === right;
+    }
+    const leftLine = left.insertion?.line;
+    const rightLine = right.insertion?.line;
+    return (
+      left.parentId === right.parentId &&
+      left.insertion?.layout === right.insertion?.layout &&
+      left.insertion?.beforeId === right.insertion?.beforeId &&
+      leftLine?.x === rightLine?.x &&
+      leftLine?.y === rightLine?.y &&
+      leftLine?.width === rightLine?.width &&
+      leftLine?.height === rightLine?.height
+    );
   }
 
   /** Resolves and highlights the innermost container under the pointer. */
@@ -205,7 +245,7 @@ export async function createLeaferEngine(
     };
     const point = pointerScenePoint(event) ?? landing;
     const target = findCanvasDropTarget(lastScene, point, drag.excluded);
-    if (target.parentId !== drag.target?.parentId) {
+    if (!sameDropTarget(target, drag.target)) {
       drag.target = target;
       showDropOutline(target);
     }
@@ -321,20 +361,22 @@ export async function createLeaferEngine(
       x: drag.origin.x + drag.leaf.x,
       y: drag.origin.y + drag.leaf.y,
     };
+    const pointer = pointerScenePoint(event) ?? landing;
     const target =
       !drag.cancelled && event.isCancel !== true && isInsideEditor(event)
         ? lastScene === null
           ? null
-          : findCanvasDropTarget(
-              lastScene,
-              pointerScenePoint(event) ?? landing,
-              drag.excluded,
-            )
+          : findCanvasDropTarget(lastScene, pointer, drag.excluded)
         : null;
     const drop: CanvasDrop | null =
       target === null
         ? null
-        : { elementId: drag.id, parentId: target.parentId, position: landing };
+        : {
+            elementId: drag.id,
+            parentId: target.parentId,
+            position: landing,
+            pointer,
+          };
     const accepted = drop !== null && (options.onDropElement?.(drop) ?? false);
     if (!accepted) {
       drag.leaf.x = drag.start.x;

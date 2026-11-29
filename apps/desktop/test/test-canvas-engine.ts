@@ -91,6 +91,7 @@ class TestCanvasEngine implements CanvasEngine {
         elementId: id,
         parentId: target.parentId,
         position: landing,
+        pointer,
       }) ?? false
     );
   }
