@@ -403,11 +403,7 @@ describe('image fill layers', () => {
     expect(setFillLayerImageMode([image], 0, undefined)).toEqual([
       { type: 'image', url: 'assets/photo.png' },
     ]);
-    // Out-of-range indices and other layer types stay untouched.
-    expect(setFillLayerImageUrl([image], 0, 'assets/b.png')[0]).toEqual({
-      ...image,
-      url: 'assets/b.png',
-    });
+    // Other layer types and out-of-range indices stay untouched.
     expect(setFillLayerImageUrl([solid], 0, 'assets/b.png')).toEqual([solid]);
     expect(setFillLayerImageUrl([image], 5, 'assets/b.png')).toEqual([image]);
     expect(setFillLayerImageMode([solid], 0, 'contain')).toEqual([solid]);

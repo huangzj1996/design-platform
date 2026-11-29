@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -166,6 +166,21 @@ describe('loadImageAssets', () => {
     });
     expect(result.assets[1]?.source).toBeUndefined();
     expect(result.assets[1]?.error?.message).toContain('设计稿');
+  });
+
+  it('allows a child directory whose name starts with two dots', async () => {
+    const nested = path.join(directory, '..photos');
+    await mkdir(nested, { recursive: true });
+    await writeFile(path.join(nested, 'photo.png'), PNG_BYTES);
+
+    const result = await loadImageAssets(
+      { filePath: designFilePath, urls: ['..photos/photo.png'] },
+      directory,
+    );
+
+    expect(result.assets).toEqual([
+      { url: '..photos/photo.png', source: PNG_DATA_URL },
+    ]);
   });
 
   it('fetches remote images and reports failed responses', async () => {

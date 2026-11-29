@@ -3,7 +3,7 @@ import { copyFile, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDiagnostic, type Diagnostic } from '@design-ai/design-schema';
-import { errorMessage } from './error-message';
+import { errorMessage, isFileExists } from './error-message';
 import {
   DesktopDiagnosticCodes,
   type ChooseImageAssetResult,
@@ -13,7 +13,7 @@ import {
 } from '../electron-preload/contract';
 
 /** Directory created beside the design document for copied local images. */
-export const ASSETS_DIRECTORY = 'assets';
+const ASSETS_DIRECTORY = 'assets';
 
 const MAX_COPY_ATTEMPTS = 10_000;
 /** A remote image that does not answer in this window reports a load failure. */
@@ -29,6 +29,11 @@ const MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
   '.bmp': 'image/bmp',
   '.avif': 'image/avif',
 };
+
+/** Extensions of the images the picker offers and the loader can resolve. */
+export const IMAGE_FILE_EXTENSIONS: readonly string[] = Object.keys(
+  MIME_BY_EXTENSION,
+).map((extension) => extension.slice(1));
 
 /** One remote image response; the subset of `fetch` the loader reads. */
 export interface ImageFetchResponse {
@@ -66,16 +71,8 @@ function loadError(url: string, message: string): Diagnostic {
   );
 }
 
-function isFileExists(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { code?: unknown }).code === 'EEXIST'
-  );
-}
-
 /** Directory that owns a design's `assets` folder. */
-export function designDirectory(
+function designDirectory(
   filePath: string | null,
   projectDirectory: string,
 ): string {
@@ -141,27 +138,27 @@ function detectedMimeType(bytes: Buffer): string | undefined {
   if (
     bytes.length >= 8 &&
     bytes[0] === 0x89 &&
-    bytes.subarray(1, 4).toString('ascii') === 'PNG'
+    bytes.toString('ascii', 1, 4) === 'PNG'
   ) {
     return 'image/png';
   }
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8) {
     return 'image/jpeg';
   }
-  if (bytes.length >= 4 && bytes.subarray(0, 4).toString('ascii') === 'GIF8') {
+  if (bytes.length >= 4 && bytes.toString('ascii', 0, 4) === 'GIF8') {
     return 'image/gif';
   }
   if (
     bytes.length >= 12 &&
-    bytes.subarray(0, 4).toString('ascii') === 'RIFF' &&
-    bytes.subarray(8, 12).toString('ascii') === 'WEBP'
+    bytes.toString('ascii', 0, 4) === 'RIFF' &&
+    bytes.toString('ascii', 8, 12) === 'WEBP'
   ) {
     return 'image/webp';
   }
-  if (bytes.length >= 2 && bytes.subarray(0, 2).toString('ascii') === 'BM') {
+  if (bytes.length >= 2 && bytes.toString('ascii', 0, 2) === 'BM') {
     return 'image/bmp';
   }
-  const head = bytes.subarray(0, 512).toString('utf8').trimStart();
+  const head = bytes.toString('utf8', 0, 512).trimStart();
   if (
     head.startsWith('<?xml') ||
     head.startsWith('<!--') ||
@@ -172,10 +169,11 @@ function detectedMimeType(bytes: Buffer): string | undefined {
   return undefined;
 }
 
-function imageMimeType(bytes: Buffer, fileName: string): string {
+/** Image MIME type from the bytes, falling back to the reference's extension. */
+function imageMimeType(bytes: Buffer, source: string): string {
   return (
     detectedMimeType(bytes) ??
-    MIME_BY_EXTENSION[path.extname(fileName).toLowerCase()] ??
+    MIME_BY_EXTENSION[path.extname(source).toLowerCase()] ??
     'application/octet-stream'
   );
 }
@@ -190,7 +188,13 @@ function localPath(url: string, baseDirectory: string): string | Diagnostic {
     ? path.normalize(url)
     : path.resolve(baseDirectory, url);
   const relative = path.relative(baseDirectory, resolved);
-  if (relative.startsWith('..') || path.isAbsolute(relative)) {
+  // A name such as `..photos` is a normal child; only the parent itself and
+  // paths leaving the directory are rejected.
+  if (
+    relative === '..' ||
+    relative.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relative)
+  ) {
     return loadError(url, '本地图片必须位于设计稿所在目录内');
   }
   return resolved;
@@ -206,7 +210,8 @@ async function loadImage(
   if (trimmed === '') {
     return { url, error: loadError(url, '图片地址为空') };
   }
-  if (/^data:/i.test(trimmed)) {
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(trimmed)?.[1]?.toLowerCase();
+  if (scheme === 'data') {
     return /^data:image\//i.test(trimmed)
       ? { url, source: trimmed }
       : { url, error: loadError(url, '仅支持图片类的 data URL') };
@@ -244,15 +249,16 @@ async function loadImage(
       return { url, error: loadError(url, errorMessage(error)) };
     }
   }
-  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) && !/^file:/i.test(trimmed)) {
+  if (scheme !== undefined && scheme !== 'file') {
     return { url, error: loadError(url, '不支持的图片地址协议') };
   }
 
   let candidate: string | Diagnostic;
   try {
-    candidate = /^file:/i.test(trimmed)
-      ? localPath(fileURLToPath(trimmed), baseDirectory)
-      : localPath(trimmed, baseDirectory);
+    candidate =
+      scheme === 'file'
+        ? localPath(fileURLToPath(trimmed), baseDirectory)
+        : localPath(trimmed, baseDirectory);
   } catch (error) {
     return { url, error: loadError(url, errorMessage(error)) };
   }

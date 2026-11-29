@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createDiagnostic } from '@design-ai/design-schema';
 import { createBlankDocument } from '@design-ai/editor-core';
-import { errorMessage } from './error-message';
+import { errorMessage, isFileExists } from './error-message';
 import {
   DesktopDiagnosticCodes,
   type CreateDesignFileResult,
@@ -61,14 +61,6 @@ function failure(message: string): CreateDesignFileResult {
       ),
     ],
   };
-}
-
-function isFileExists(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { code?: unknown }).code === 'EEXIST'
-  );
 }
 
 /**

@@ -861,16 +861,17 @@ describe('image paint adaptation', () => {
   });
 
   it('maps fit modes and layer opacity onto Leafer image paints', () => {
-    expect(findNode(createLeaferScene(imageDocument).roots, 'cover').node.fill)
-      .toEqual([
-        '#112233',
-        {
-          type: 'image',
-          url: 'assets/local.png',
-          mode: 'cover',
-          opacity: 0.5,
-        },
-      ]);
+    expect(
+      findNode(createLeaferScene(imageDocument).roots, 'cover').node.fill,
+    ).toEqual([
+      '#112233',
+      {
+        type: 'image',
+        url: 'assets/local.png',
+        mode: 'cover',
+        opacity: 0.5,
+      },
+    ]);
     expect(
       findNode(createLeaferScene(imageDocument).roots, 'contain').node.fill,
     ).toEqual({

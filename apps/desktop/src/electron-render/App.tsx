@@ -35,7 +35,6 @@ import type {
   SaveDesignFileResult,
 } from '../electron-preload/contract';
 import type { CanvasDrop, CanvasEngineFactory } from './canvas-engine';
-import { collectCanvasImageUrls } from './canvas-scene';
 import { Editor } from './Editor';
 import {
   applyCanvasPlacementInState,
@@ -74,6 +73,7 @@ import {
 } from './property-drafts';
 import { TabBar } from './TabBar';
 import { useAutosave } from './use-autosave';
+import { useImageAssets } from './use-image-assets';
 import {
   HOME_TAB_ID,
   activateProjectTab,
@@ -202,9 +202,6 @@ function confirmThroughBridge(): void {
   window.designAi?.confirmClose();
 }
 
-/** Shared empty asset maps, so an untouched design keeps stable identities. */
-const NO_IMAGE_ASSETS: ReadonlyMap<string, string> = new Map();
-
 function DiagnosticList({ diagnostics }: { diagnostics: Diagnostic[] }) {
   return (
     <ul>
@@ -330,69 +327,13 @@ export function App({
   const sessionReadyRef = useRef(false);
   const lastSavedSessionRef = useRef<string | null>(null);
 
-  /** Loadable sources for the design's image fills, keyed by declaration. */
-  const [imageSources, setImageSources] =
-    useState<ReadonlyMap<string, string>>(NO_IMAGE_ASSETS);
-  /** Reasons of image references that could not be loaded. */
-  const [imageErrors, setImageErrors] =
-    useState<ReadonlyMap<string, string>>(NO_IMAGE_ASSETS);
-  /** Retry counter; a failed reference reloads when it changes. */
-  const [imageLoadVersion, setImageLoadVersion] = useState(0);
-  const imageUrls = useMemo(
-    () => (document === null ? [] : collectCanvasImageUrls(document)),
-    [document],
-  );
-  const imageUrlSignature = imageUrls.join('\n');
-  const imageUrlsRef = useRef(imageUrls);
-  imageUrlsRef.current = imageUrls;
-
-  // Image references change far less often than property previews, so a
-  // signature keeps typing from re-reading or re-fetching every asset.
-  useEffect(() => {
-    const urls = imageUrlsRef.current;
-    if (urls.length === 0) {
-      setImageSources(NO_IMAGE_ASSETS);
-      setImageErrors(NO_IMAGE_ASSETS);
-      return;
-    }
-    let cancelled = false;
-    void loadImageAssets({ filePath: editorState.filePath, urls })
-      .then((result) => {
-        if (cancelled) {
-          return;
-        }
-        const sources = new Map<string, string>();
-        const errors = new Map<string, string>();
-        for (const asset of result.assets) {
-          if (asset.error !== undefined) {
-            errors.set(asset.url, asset.error.message);
-          } else if (asset.source !== undefined) {
-            sources.set(asset.url, asset.source);
-          }
-        }
-        setImageSources(sources);
-        setImageErrors(errors);
-      })
-      .catch((error: unknown) => {
-        if (cancelled) {
-          return;
-        }
-        const errors = new Map<string, string>();
-        for (const url of urls) {
-          errors.set(url, errorMessage(error));
-        }
-        setImageSources(NO_IMAGE_ASSETS);
-        setImageErrors(errors);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    imageUrlSignature,
-    editorState.filePath,
-    imageLoadVersion,
-    loadImageAssets,
-  ]);
+  // Image references resolve through the main process; only a changed set
+  // re-reads assets, so typing and element edits stay cheap.
+  const {
+    sources: imageSources,
+    errors: imageErrors,
+    retry: retryImages,
+  } = useImageAssets(document, editorState.filePath, loadImageAssets);
 
   useEffect(() => {
     let cancelled = false;
@@ -935,11 +876,6 @@ export function App({
     return undefined;
   };
 
-  /** Re-reads image references after a failed load. */
-  const handleRetryImage = () => {
-    setImageLoadVersion((version) => version + 1);
-  };
-
   const handleUpdate = (patch: ElementPatch) => {
     updateActiveEditor((current) => {
       const committed = commitPreviewInState(current);
@@ -1149,7 +1085,7 @@ export function App({
               previewDocument={previewDocumentOf(editorState)}
               imageSources={imageSources}
               imageErrors={imageErrors}
-              onRetryImage={handleRetryImage}
+              onRetryImage={retryImages}
               onChooseImage={handleChooseImage}
               selectionIds={selectionIdsOf(editorState)}
               inspectorExpanded={inspectorExpandedOf(editorState)}

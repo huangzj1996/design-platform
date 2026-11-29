@@ -9,13 +9,14 @@ import {
   type LayoutBox,
   type LayoutNode,
 } from '@design-ai/design-schema';
-import type {
-  FillLayer,
-  GradientFillLayer,
-  GradientPoint,
-  GradientStop,
-  ImageFillLayer,
-  ImageFitMode,
+import {
+  DEFAULT_IMAGE_FIT_MODE,
+  type FillLayer,
+  type GradientFillLayer,
+  type GradientPoint,
+  type GradientStop,
+  type ImageFillLayer,
+  type ImageFitMode,
 } from '../fill-layers';
 import { ICON_VIEWBOX_SIZE, iconPaintKey, type IconPaintMap } from './icons';
 import { meshGradientImageUrl } from './mesh-gradient';
@@ -284,7 +285,7 @@ function imagePaint(
   return {
     type: 'image',
     url: source,
-    mode: IMAGE_PAINT_MODES[layer.mode ?? 'cover'],
+    mode: IMAGE_PAINT_MODES[layer.mode ?? DEFAULT_IMAGE_FIT_MODE],
     ...paintOpacity(layer, variables),
   };
 }

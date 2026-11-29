@@ -40,7 +40,10 @@ import {
   TITLE_CLASS,
   UNIT_CLASS,
 } from './inspector-styles';
-import { FillPropertyControl } from './fill-control';
+import {
+  FillPropertyControl,
+  type ImageAssetControlProps,
+} from './fill-control';
 import { PropertyDraftContext } from './property-drafts';
 
 type FrameElement = Extract<DesignElement, { type: 'frame' }>;
@@ -868,16 +871,7 @@ function StringDraftInput({
   );
 }
 
-interface PropertyImageProps {
-  /** Image references whose load failed, mapped to their reason. */
-  imageErrors?: ReadonlyMap<string, string>;
-  /** Retries loading every failed image reference. */
-  onRetryImage: () => void;
-  /** Lets the user pick a local image and returns its stored reference. */
-  onChooseImage: () => Promise<string | undefined>;
-}
-
-interface PropertyControlProps extends PropertyImageProps {
+interface PropertyControlProps extends ImageAssetControlProps {
   property: PropertyDefinition;
   document: DesignDocument;
   contexts: readonly PropertyRuleContext[];
@@ -1811,7 +1805,7 @@ function PropertyControl(props: PropertyControlProps) {
   }
 }
 
-interface PropertyGroupSectionProps extends PropertyImageProps {
+interface PropertyGroupSectionProps extends ImageAssetControlProps {
   group: PropertyGroupDefinition;
   document: DesignDocument;
   contexts: readonly PropertyRuleContext[];
@@ -1924,7 +1918,7 @@ export interface PropertyElementContext {
   readonly resolvedHeight: number | undefined;
 }
 
-export interface PropertyFieldsProps extends PropertyImageProps {
+export interface PropertyFieldsProps extends ImageAssetControlProps {
   document: DesignDocument;
   elements: readonly PropertyElementContext[];
   groupId: PropertyGroupId;

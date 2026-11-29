@@ -4,6 +4,7 @@ import {
   type DesignVariables,
 } from '@design-ai/design-schema';
 import {
+  DEFAULT_IMAGE_FIT_MODE,
   IMAGE_FIT_MODES,
   addSolidFillLayer,
   hexColorAlphaPercent,
@@ -844,17 +845,21 @@ function GradientFillFields({
   );
 }
 
-export interface FillPropertyControlProps {
-  /** Element-relative path of the fill declaration. */
-  path: string;
-  element: DesignElement;
-  variables: Readonly<DesignVariables>;
+/** Image assets shared by the inspector's image fill controls. */
+export interface ImageAssetControlProps {
   /** Image load failures keyed by the stored reference. */
   imageErrors?: ReadonlyMap<string, string>;
   /** Retries loading failed image references. */
   onRetryImage: () => void;
   /** Picks a local image and returns its stored reference. */
   onChooseImage: () => Promise<string | undefined>;
+}
+
+export interface FillPropertyControlProps extends ImageAssetControlProps {
+  /** Element-relative path of the fill declaration. */
+  path: string;
+  element: DesignElement;
+  variables: Readonly<DesignVariables>;
   /** Publishes an uncommitted fill preview. */
   onPreview: (patch: ElementPatch) => void;
   /** Commits the accumulated preview as one history step. */
@@ -971,22 +976,19 @@ export function FillPropertyControl({
     storageIndex: number,
     type: 'color' | 'gradient' | 'image',
   ) => {
-    const next = setFillLayerType(structuralLayers(), storageIndex, type);
-    if (type === 'image') {
-      setDraft(next);
-      return;
-    }
-    applyStructuralFill(next);
+    applyStructuralFill(
+      setFillLayerType(structuralLayers(), storageIndex, type),
+    );
   };
 
   /** A fit mode completes immediately once the layer has a resource. */
   const updateImageMode = (
     storageIndex: number,
-    url: string,
+    resolvedUrl: string,
     mode: ImageFitMode,
   ) => {
     const next = setFillLayerImageMode(currentLayers(), storageIndex, mode);
-    if (url === '') {
+    if (resolvedUrl === '') {
       setDraft(next);
       return;
     }
@@ -999,8 +1001,9 @@ export function FillPropertyControl({
     if (chosen === undefined || elementRef.current !== element) {
       return;
     }
-    previewFill(setFillLayerImageUrl(currentLayers(), storageIndex, chosen));
-    commitFill();
+    applyStructuralFill(
+      setFillLayerImageUrl(currentLayers(), storageIndex, chosen),
+    );
   };
 
   return (
@@ -1274,7 +1277,7 @@ export function FillPropertyControl({
                   <select
                     aria-label={`第 ${number} 层图片适配`}
                     data-testid={`fill-image-mode-${number}`}
-                    value={layer.mode ?? 'cover'}
+                    value={layer.mode ?? DEFAULT_IMAGE_FIT_MODE}
                     onChange={(event) =>
                       updateImageMode(
                         storageIndex,

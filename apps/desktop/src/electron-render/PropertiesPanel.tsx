@@ -35,6 +35,7 @@ import {
 import type { ReactNode } from 'react';
 import { useId, useMemo, useState } from 'react';
 import { ELEMENT_TYPE_LABELS, selectionLabel } from './element-labels';
+import type { ImageAssetControlProps } from './fill-control';
 import {
   CONTROL_CLASS,
   INPUT_CLASS,
@@ -45,7 +46,7 @@ import {
 import { InspectorScrollArea } from './InspectorScrollArea';
 import { PropertyFields } from './property-fields';
 
-interface InspectorFieldsProps {
+interface InspectorFieldsProps extends ImageAssetControlProps {
   document: DesignDocument;
   /** Selected elements in selection order. */
   elements: readonly DesignElement[];
@@ -59,12 +60,6 @@ interface InspectorFieldsProps {
   onAlign: (alignment: ElementAlignment) => void;
   onAddChild: (type: ElementType) => void;
   onDelete: () => void;
-  /** Image references whose load failed, mapped to their reason. */
-  imageErrors?: ReadonlyMap<string, string>;
-  /** Retries loading every failed image reference. */
-  onRetryImage: () => void;
-  /** Lets the user pick a local image and returns its stored reference. */
-  onChooseImage: () => Promise<string | undefined>;
 }
 
 interface PropertiesPanelProps extends InspectorFieldsProps {

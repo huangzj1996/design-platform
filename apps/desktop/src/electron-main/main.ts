@@ -16,7 +16,11 @@ import {
 import { readDesignFile } from './read-design-file';
 import { DesignFileSaver } from './save-design-file';
 import { SessionStore } from './session-store';
-import { copyImageAsset, loadImageAssets } from './image-assets';
+import {
+  IMAGE_FILE_EXTENSIONS,
+  copyImageAsset,
+  loadImageAssets,
+} from './image-assets';
 import { renameDesignFile, trashDesignFile } from './manage-design-file';
 import {
   CHOOSE_IMAGE_ASSET_CHANNEL,
@@ -218,21 +222,7 @@ const registerDesignFileHandlers = (projectDirectory: string) => {
       const options: OpenDialogOptions = {
         title: '选择图片',
         properties: ['openFile'],
-        filters: [
-          {
-            name: '图片',
-            extensions: [
-              'png',
-              'jpg',
-              'jpeg',
-              'gif',
-              'webp',
-              'svg',
-              'bmp',
-              'avif',
-            ],
-          },
-        ],
+        filters: [{ name: '图片', extensions: [...IMAGE_FILE_EXTENSIONS] }],
       };
       const browserWindow = BrowserWindow.fromWebContents(event.sender);
       const selection = browserWindow
@@ -261,7 +251,7 @@ const registerDesignFileHandlers = (projectDirectory: string) => {
         return { assets: [] };
       }
       return loadImageAssets(
-        { filePath: candidate.filePath ?? null, urls: candidate.urls },
+        { filePath: candidate.filePath, urls: candidate.urls },
         projectDirectory,
       );
     },
