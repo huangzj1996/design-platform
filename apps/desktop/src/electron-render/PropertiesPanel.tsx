@@ -35,7 +35,7 @@ import {
 import type { ReactNode } from 'react';
 import { useId, useMemo, useState } from 'react';
 import { ELEMENT_TYPE_LABELS, selectionLabel } from './element-labels';
-import type { ImageAssetControlProps } from './fill-control';
+import type { FillAssetControlProps } from './fill-control';
 import {
   CONTROL_CLASS,
   INPUT_CLASS,
@@ -46,7 +46,7 @@ import {
 import { InspectorScrollArea } from './InspectorScrollArea';
 import { PropertyFields } from './property-fields';
 
-interface InspectorFieldsProps extends ImageAssetControlProps {
+interface InspectorFieldsProps extends FillAssetControlProps {
   document: DesignDocument;
   /** Selected elements in selection order. */
   elements: readonly DesignElement[];
@@ -335,7 +335,9 @@ function InspectorFields({
   onAddChild,
   onDelete,
   imageErrors,
+  shaderErrors,
   onRetryImage,
+  onRetryShader,
   onChooseImage,
 }: InspectorFieldsProps) {
   const layout = useMemo(() => layoutDesignDocument(document), [document]);
@@ -366,7 +368,9 @@ function InspectorFields({
     onCommit: onCommitProperty,
     onCancel: onCancelProperty,
     imageErrors,
+    shaderErrors,
     onRetryImage,
+    onRetryShader,
     onChooseImage,
   };
 

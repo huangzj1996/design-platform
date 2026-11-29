@@ -42,7 +42,7 @@ import {
 } from './inspector-styles';
 import {
   FillPropertyControl,
-  type ImageAssetControlProps,
+  type FillAssetControlProps,
 } from './fill-control';
 import { PropertyDraftContext } from './property-drafts';
 
@@ -871,7 +871,7 @@ function StringDraftInput({
   );
 }
 
-interface PropertyControlProps extends ImageAssetControlProps {
+interface PropertyControlProps extends FillAssetControlProps {
   property: PropertyDefinition;
   document: DesignDocument;
   contexts: readonly PropertyRuleContext[];
@@ -1747,7 +1747,9 @@ function FillPropertyGroupControl({
   onCommit,
   onCancel,
   imageErrors,
+  shaderErrors,
   onRetryImage,
+  onRetryShader,
   onChooseImage,
 }: PropertyControlProps) {
   const first = contexts[0];
@@ -1760,7 +1762,9 @@ function FillPropertyGroupControl({
       element={first.element}
       variables={first.variables}
       imageErrors={imageErrors}
+      shaderErrors={shaderErrors}
       onRetryImage={onRetryImage}
+      onRetryShader={onRetryShader}
       onChooseImage={onChooseImage}
       onPreview={(patch) =>
         onPreview(
@@ -1805,7 +1809,7 @@ function PropertyControl(props: PropertyControlProps) {
   }
 }
 
-interface PropertyGroupSectionProps extends ImageAssetControlProps {
+interface PropertyGroupSectionProps extends FillAssetControlProps {
   group: PropertyGroupDefinition;
   document: DesignDocument;
   contexts: readonly PropertyRuleContext[];
@@ -1829,7 +1833,9 @@ function PropertyGroupSection({
   onCommit,
   onCancel,
   imageErrors,
+  shaderErrors,
   onRetryImage,
+  onRetryShader,
   onChooseImage,
 }: PropertyGroupSectionProps) {
   const [collapsed, setCollapsed] = useState(false);
@@ -1882,7 +1888,9 @@ function PropertyGroupSection({
               onCommit={onCommit}
               onCancel={onCancel}
               imageErrors={imageErrors}
+              shaderErrors={shaderErrors}
               onRetryImage={onRetryImage}
+              onRetryShader={onRetryShader}
               onChooseImage={onChooseImage}
             />
           ))}
@@ -1918,7 +1926,7 @@ export interface PropertyElementContext {
   readonly resolvedHeight: number | undefined;
 }
 
-export interface PropertyFieldsProps extends ImageAssetControlProps {
+export interface PropertyFieldsProps extends FillAssetControlProps {
   document: DesignDocument;
   elements: readonly PropertyElementContext[];
   groupId: PropertyGroupId;
@@ -1936,7 +1944,9 @@ export function PropertyFields({
   onCommit,
   onCancel,
   imageErrors,
+  shaderErrors,
   onRetryImage,
+  onRetryShader,
   onChooseImage,
 }: PropertyFieldsProps) {
   const group = PROPERTY_GROUPS.find((candidate) => candidate.id === groupId);
@@ -1972,7 +1982,9 @@ export function PropertyFields({
       onCommit={onCommit}
       onCancel={onCancel}
       imageErrors={imageErrors}
+      shaderErrors={shaderErrors}
       onRetryImage={onRetryImage}
+      onRetryShader={onRetryShader}
       onChooseImage={onChooseImage}
     />
   );

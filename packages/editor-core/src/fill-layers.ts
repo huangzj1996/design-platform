@@ -1,4 +1,8 @@
-import type { DesignElement } from '@design-ai/design-schema';
+import {
+  resolveVariableValue,
+  type DesignElement,
+  type DesignVariables,
+} from '@design-ai/design-schema';
 
 /** One ordered fill layer as stored by the design document. */
 export type FillLayer = NonNullable<DesignElement['fill']>[number];
@@ -11,6 +15,42 @@ export type GradientFillLayer = Extract<FillLayer, { type: 'gradient' }>;
 
 /** One image fill layer. */
 export type ImageFillLayer = Extract<FillLayer, { type: 'image' }>;
+
+/** One shader fill layer. */
+export type ShaderFillLayer = Extract<FillLayer, { type: 'shader' }>;
+
+/** Uniforms declared by a shader fill layer, keyed by parameter name. */
+export type ShaderUniforms = NonNullable<ShaderFillLayer['uniforms']>;
+
+/** One declared shader uniform value. */
+export type ShaderUniformValue = ShaderUniforms[string];
+
+/** Value kinds the inspector can edit for one shader uniform. */
+export type ShaderUniformType =
+  'number' | 'boolean' | 'vector2' | 'vector3' | 'vector4';
+
+/** A uniform value after resolving any variable references. */
+export type ResolvedShaderUniformValue = number | boolean | number[];
+
+/** Resolved shader uniforms ready for the renderer and the canvas key. */
+export type ResolvedShaderUniforms = Record<string, ResolvedShaderUniformValue>;
+
+/** One shader layer the canvas needs rendered at its element size. */
+export interface ShaderFillSourceRequest {
+  readonly url: string;
+  readonly uniforms: ResolvedShaderUniforms;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Uniform value kinds in the order the inspector offers them. */
+export const SHADER_UNIFORM_TYPES: readonly ShaderUniformType[] = [
+  'number',
+  'boolean',
+  'vector2',
+  'vector3',
+  'vector4',
+];
 
 /** How an image is fitted into its element box. */
 export type ImageFitMode = NonNullable<ImageFillLayer['mode']>;
@@ -362,6 +402,310 @@ export function setFillLayerImageMode(
 }
 
 /**
+ * Creates a shader layer from a GLSL source reference. An empty reference is
+ * allowed while the inspector holds the layer as an uncommitted draft.
+ */
+export function createShaderFillLayer(
+  url = '',
+  options: {
+    readonly opacity?: FillLayer['opacity'];
+    readonly uniforms?: ShaderFillLayer['uniforms'];
+  } = {},
+): ShaderFillLayer {
+  return {
+    type: 'shader',
+    url,
+    ...(options.opacity === undefined ? {} : { opacity: options.opacity }),
+    ...(options.uniforms === undefined
+      ? {}
+      : { uniforms: copyShaderUniforms(options.uniforms) }),
+  };
+}
+
+function copyShaderUniforms(uniforms: ShaderUniforms): ShaderUniforms {
+  return Object.fromEntries(
+    Object.entries(uniforms).map(([name, value]) => [
+      name,
+      Array.isArray(value) ? [...value] : value,
+    ]),
+  ) as ShaderUniforms;
+}
+
+/** The value kind of one declared uniform, or undefined for invalid shapes. */
+export function shaderUniformTypeOfValue(
+  value: unknown,
+): ShaderUniformType | undefined {
+  if (typeof value === 'number') {
+    return 'number';
+  }
+  if (typeof value === 'boolean') {
+    return 'boolean';
+  }
+  if (Array.isArray(value)) {
+    switch (value.length) {
+      case 2:
+        return 'vector2';
+      case 3:
+        return 'vector3';
+      case 4:
+        return 'vector4';
+    }
+  }
+  return undefined;
+}
+
+/** Default value used when a uniform switches to another kind. */
+export function defaultShaderUniformValue(
+  type: ShaderUniformType,
+): ShaderUniformValue {
+  switch (type) {
+    case 'number':
+      return 0;
+    case 'boolean':
+      return false;
+    case 'vector2':
+      return [0, 0];
+    case 'vector3':
+      return [0, 0, 0];
+    case 'vector4':
+      return [0, 0, 0, 0];
+  }
+}
+
+/** Replaces one shader layer through `update`; other types stay intact. */
+function replaceShaderFillLayer(
+  layers: readonly FillLayer[],
+  index: number,
+  update: (layer: ShaderFillLayer) => ShaderFillLayer,
+): FillLayer[] {
+  return replaceFillLayer(layers, index, (layer) =>
+    layer.type === 'shader' ? update(layer) : layer,
+  );
+}
+
+/** Rebuilds a shader layer's uniforms, dropping the field when empty. */
+function withShaderUniforms(
+  layer: ShaderFillLayer,
+  entries: readonly (readonly [string, ShaderUniformValue])[],
+): ShaderFillLayer {
+  if (entries.length === 0) {
+    const next = { ...layer };
+    delete next.uniforms;
+    return next;
+  }
+  return {
+    ...layer,
+    uniforms: Object.fromEntries(entries) as ShaderUniforms,
+  };
+}
+
+/** First free `uniform`, `uniform-2` … name in one declaration. */
+function nextShaderUniformName(uniforms: ShaderUniforms | undefined): string {
+  const names = new Set(Object.keys(uniforms ?? {}));
+  if (!names.has('uniform')) {
+    return 'uniform';
+  }
+  for (let suffix = 2; ; suffix += 1) {
+    const candidate = `uniform-${suffix}`;
+    if (!names.has(candidate)) {
+      return candidate;
+    }
+  }
+}
+
+/**
+ * Replaces one shader layer's source reference while keeping its uniforms and
+ * layer opacity.
+ */
+export function setFillLayerShaderUrl(
+  layers: readonly FillLayer[],
+  index: number,
+  url: string,
+): FillLayer[] {
+  return replaceShaderFillLayer(layers, index, (layer) => ({
+    ...layer,
+    url,
+  }));
+}
+
+/**
+ * Adds one numeric uniform to a shader layer. Without an explicit name, the
+ * first free generated name is used; empty or duplicate names are rejected.
+ */
+export function addShaderUniform(
+  layers: readonly FillLayer[],
+  index: number,
+  name?: string,
+): FillLayer[] {
+  return replaceShaderFillLayer(layers, index, (layer) => {
+    const uniforms = layer.uniforms ?? {};
+    const candidate =
+      name === undefined ? nextShaderUniformName(uniforms) : name.trim();
+    if (candidate === '' || Object.hasOwn(uniforms, candidate)) {
+      return layer;
+    }
+    return withShaderUniforms(layer, [
+      ...Object.entries(uniforms),
+      [candidate, 0],
+    ]);
+  });
+}
+
+/**
+ * Renames one uniform, keeping its value and position. Empty names and names
+ * already declared on the layer are rejected.
+ */
+export function renameShaderUniform(
+  layers: readonly FillLayer[],
+  index: number,
+  from: string,
+  to: string,
+): FillLayer[] {
+  const name = to.trim();
+  return replaceShaderFillLayer(layers, index, (layer) => {
+    const uniforms = layer.uniforms;
+    if (
+      uniforms === undefined ||
+      from === name ||
+      name === '' ||
+      !Object.hasOwn(uniforms, from) ||
+      Object.hasOwn(uniforms, name)
+    ) {
+      return layer;
+    }
+    return withShaderUniforms(
+      layer,
+      Object.entries(uniforms).map(([current, value]) => [
+        current === from ? name : current,
+        value,
+      ]),
+    );
+  });
+}
+
+/** Removes one uniform; the optional declaration disappears when empty. */
+export function removeShaderUniform(
+  layers: readonly FillLayer[],
+  index: number,
+  name: string,
+): FillLayer[] {
+  return replaceShaderFillLayer(layers, index, (layer) => {
+    const uniforms = layer.uniforms;
+    if (uniforms === undefined || !Object.hasOwn(uniforms, name)) {
+      return layer;
+    }
+    return withShaderUniforms(
+      layer,
+      Object.entries(uniforms).filter(([current]) => current !== name),
+    );
+  });
+}
+
+/**
+ * Switches one uniform's value kind. The new kind starts from its default
+ * value so the stored declaration stays valid.
+ */
+export function setShaderUniformType(
+  layers: readonly FillLayer[],
+  index: number,
+  name: string,
+  type: ShaderUniformType,
+): FillLayer[] {
+  return replaceShaderFillLayer(layers, index, (layer) => {
+    const uniforms = layer.uniforms;
+    if (uniforms === undefined || !Object.hasOwn(uniforms, name)) {
+      return layer;
+    }
+    if (shaderUniformTypeOfValue(uniforms[name]) === type) {
+      return layer;
+    }
+    return withShaderUniforms(
+      layer,
+      Object.entries(uniforms).map(([current, value]) => [
+        current,
+        current === name ? defaultShaderUniformValue(type) : value,
+      ]),
+    );
+  });
+}
+
+/** Replaces one uniform's value while keeping its name and position. */
+export function setShaderUniformValue(
+  layers: readonly FillLayer[],
+  index: number,
+  name: string,
+  value: ShaderUniformValue,
+): FillLayer[] {
+  return replaceShaderFillLayer(layers, index, (layer) => {
+    const uniforms = layer.uniforms;
+    if (uniforms === undefined || !Object.hasOwn(uniforms, name)) {
+      return layer;
+    }
+    return withShaderUniforms(
+      layer,
+      Object.entries(uniforms).map(([current, currentValue]) => [
+        current,
+        current === name ? value : currentValue,
+      ]),
+    );
+  });
+}
+
+function resolveShaderUniformValue(
+  value: ShaderUniformValue,
+  variables: Readonly<DesignVariables>,
+): ResolvedShaderUniformValue | undefined {
+  if (Array.isArray(value)) {
+    const numbers: number[] = [];
+    for (const part of value) {
+      const resolved = resolveVariableValue(part, variables);
+      if (typeof resolved !== 'number' || !Number.isFinite(resolved)) {
+        return undefined;
+      }
+      numbers.push(resolved);
+    }
+    return numbers;
+  }
+  const resolved = resolveVariableValue(value, variables);
+  if (typeof resolved === 'boolean') {
+    return resolved;
+  }
+  return typeof resolved === 'number' && Number.isFinite(resolved)
+    ? resolved
+    : undefined;
+}
+
+/**
+ * Resolves every declared uniform of a shader layer. Missing or invalid
+ * references make the whole layer unrenderable and return `undefined`.
+ */
+export function resolveShaderUniforms(
+  uniforms: ShaderFillLayer['uniforms'],
+  variables: Readonly<DesignVariables>,
+): ResolvedShaderUniforms | undefined {
+  const resolved: ResolvedShaderUniforms = {};
+  for (const [name, value] of Object.entries(uniforms ?? {})) {
+    const next = resolveShaderUniformValue(value, variables);
+    if (next === undefined) {
+      return undefined;
+    }
+    resolved[name] = next;
+  }
+  return resolved;
+}
+
+/**
+ * Stable identity of one rendered shader fill. Uniform order is irrelevant,
+ * while the element size participates because shaders may depend on it.
+ */
+export function shaderFillKey(request: ShaderFillSourceRequest): string {
+  const uniforms = Object.keys(request.uniforms)
+    .sort()
+    .map((name) => [name, request.uniforms[name]]);
+  return JSON.stringify([request.url, uniforms, request.width, request.height]);
+}
+
+/**
  * Replaces one solid layer's color while keeping its layer opacity. Layers of
  * other types are left untouched.
  */
@@ -396,15 +740,15 @@ export function setFillLayerOpacity(
 }
 
 /**
- * Switches one layer to a solid color, gradient or image. The new type starts
- * from valid defaults and keeps the layer opacity; other layers stay intact.
- * An image switch without a resource keeps an empty reference, which the
- * inspector treats as an uncommitted draft.
+ * Switches one layer to a solid color, gradient, image or shader. The new type
+ * starts from valid defaults and keeps the layer opacity; other layers stay
+ * intact. An image or shader switch without a resource keeps an empty
+ * reference, which the inspector treats as an uncommitted draft.
  */
 export function setFillLayerType(
   layers: readonly FillLayer[],
   index: number,
-  type: 'color' | 'gradient' | 'image',
+  type: 'color' | 'gradient' | 'image' | 'shader',
   options: {
     readonly url?: string;
     readonly mode?: ImageFitMode;
@@ -426,6 +770,11 @@ export function setFillLayerType(
             createImageFillLayer(options.url ?? '', { mode: options.mode }),
             layer.opacity,
           );
+    }
+    if (type === 'shader') {
+      return layer.type === 'shader'
+        ? layer
+        : withOpacity(createShaderFillLayer(options.url ?? ''), layer.opacity);
     }
     return layer.type === 'gradient'
       ? layer

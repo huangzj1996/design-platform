@@ -2,11 +2,13 @@ import {
   validateDesignDocument,
   type DesignDocument,
 } from '@design-ai/design-schema';
+import { shaderFillKey } from '@design-ai/editor-core';
 import { describe, expect, it } from 'vitest';
 import {
   buildCanvasScene,
   collectCanvasIconKeys,
   collectCanvasImageUrls,
+  collectCanvasShaderFills,
   collectSceneSubtreeIds,
   findCanvasDropTarget,
   findCanvasSelection,
@@ -698,5 +700,118 @@ describe('canvas image assets', () => {
       url: 'data:image/png;base64,AAAA',
       mode: 'cover',
     });
+  });
+});
+
+const shaderDocument = documentFrom({
+  version: 2,
+  variables: {
+    source: { type: 'string', value: 'shaders/glow.frag' },
+    half: { type: 'number', value: 0.5 },
+  },
+  children: [
+    {
+      id: 'card',
+      type: 'frame',
+      width: 120,
+      height: 80,
+      fill: [
+        { type: 'color', color: '#ffffff' },
+        {
+          type: 'shader',
+          url: '$source',
+          opacity: 0.5,
+          uniforms: { strength: '$half', enabled: true },
+        },
+      ],
+      stroke: {
+        fill: [{ type: 'shader', url: 'shaders/stroke.frag' }],
+        width: 2,
+      },
+      children: [
+        {
+          id: 'inner',
+          type: 'rectangle',
+          width: 20,
+          height: 20,
+          fill: [{ type: 'shader', url: 'shaders/glow.frag' }],
+        },
+        {
+          id: 'empty',
+          type: 'rectangle',
+          width: 20,
+          height: 20,
+          fill: [
+            { type: 'color', color: '#eeeeee' },
+            { type: 'shader', url: '' },
+          ],
+        },
+      ],
+    },
+  ],
+});
+
+describe('canvas shader fills', () => {
+  it('collects unique resolved shader requests with element sizes', () => {
+    expect(collectCanvasShaderFills(shaderDocument)).toEqual([
+      {
+        url: 'shaders/glow.frag',
+        uniforms: { strength: 0.5, enabled: true },
+        width: 120,
+        height: 80,
+      },
+      {
+        url: 'shaders/stroke.frag',
+        uniforms: {},
+        width: 120,
+        height: 80,
+      },
+      {
+        url: 'shaders/glow.frag',
+        uniforms: {},
+        width: 20,
+        height: 20,
+      },
+    ]);
+  });
+
+  it('passes rendered shader sources to the scene paints', () => {
+    const scene = buildCanvasScene(
+      shaderDocument,
+      undefined,
+      undefined,
+      (request) =>
+        request.url === 'shaders/glow.frag'
+          ? `data:image/png;base64,${shaderFillKey(request)}`
+          : undefined,
+    );
+
+    expect(findSceneNode(scene, 'card').node.fill).toEqual([
+      '#ffffff',
+      {
+        type: 'image',
+        url: `data:image/png;base64,${shaderFillKey({
+          url: 'shaders/glow.frag',
+          uniforms: { strength: 0.5, enabled: true },
+          width: 120,
+          height: 80,
+        })}`,
+        mode: 'stretch',
+        opacity: 0.5,
+      },
+    ]);
+    expect(findSceneNode(scene, 'inner').node.fill).toEqual({
+      type: 'image',
+      url: `data:image/png;base64,${shaderFillKey({
+        url: 'shaders/glow.frag',
+        uniforms: {},
+        width: 20,
+        height: 20,
+      })}`,
+      mode: 'stretch',
+    });
+    // Unresolved shader strokes and empty references are skipped.
+    expect(findSceneNode(scene, 'card').node.stroke).toBeUndefined();
+    expect(findSceneNode(scene, 'empty').node.fill).toBe('#eeeeee');
   });
 });

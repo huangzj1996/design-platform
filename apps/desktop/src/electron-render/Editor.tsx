@@ -91,8 +91,14 @@ export interface EditorProps {
   imageSources?: ReadonlyMap<string, string>;
   /** Image references whose load failed, mapped to their reason. */
   imageErrors?: ReadonlyMap<string, string>;
+  /** Rendered shader fills keyed by `shaderFillKey`. */
+  shaderSources?: ReadonlyMap<string, string>;
+  /** Shader references whose load or render failed, mapped to their reason. */
+  shaderErrors?: ReadonlyMap<string, string>;
   /** Retries loading every failed image reference. */
   onRetryImage: () => void;
+  /** Retries loading and rendering every failed shader reference. */
+  onRetryShader: () => void;
   /** Lets the user pick a local image and returns its stored reference. */
   onChooseImage: () => Promise<string | undefined>;
   /** Selected element ids in selection order. */
@@ -146,7 +152,10 @@ export function Editor({
   previewDocument,
   imageSources,
   imageErrors,
+  shaderSources,
+  shaderErrors,
   onRetryImage,
+  onRetryShader,
   onChooseImage,
   selectionIds,
   inspectorExpanded,
@@ -348,6 +357,7 @@ export function Editor({
           selectionId={selectionId}
           imageSources={imageSources}
           imageErrors={imageErrors}
+          shaderSources={shaderSources}
           viewport={viewport}
           selectable={tool === 'pointer'}
           onSelect={onSelect}
@@ -610,7 +620,9 @@ export function Editor({
                 onAddChild={onAddChild}
                 onDelete={onDelete}
                 imageErrors={imageErrors}
+                shaderErrors={shaderErrors}
                 onRetryImage={onRetryImage}
+                onRetryShader={onRetryShader}
                 onChooseImage={onChooseImage}
               />
             ) : null}

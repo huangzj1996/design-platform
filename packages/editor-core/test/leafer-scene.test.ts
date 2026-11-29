@@ -1,6 +1,7 @@
 import { Path } from '@leafer-ui/draw';
 import { validateDesignDocument } from '@design-ai/design-schema';
 import { describe, expect, it } from 'vitest';
+import type { ShaderFillSourceRequest } from '../src/fill-layers';
 import {
   createLeaferScene,
   selectedElementId,
@@ -919,5 +920,110 @@ describe('image paint adaptation', () => {
     ]);
     expect(findNode(scene.roots, 'contain').node.fill).toBeUndefined();
     expect(findNode(scene.roots, 'empty').node.fill).toBe('#ffffff');
+  });
+});
+
+describe('shader paint adaptation', () => {
+  const shaderDocument = documentFrom({
+    version: 2,
+    variables: {
+      source: { type: 'string', value: 'shaders/glow.frag' },
+      half: { type: 'number', value: 0.5 },
+    },
+    children: [
+      {
+        id: 'shaded',
+        type: 'rectangle',
+        width: 100,
+        height: 50,
+        fill: [
+          { type: 'color', color: '#112233' },
+          {
+            type: 'shader',
+            url: '$source',
+            opacity: 0.5,
+            uniforms: {
+              strength: '$half',
+              enabled: true,
+              offset: [0, 1],
+            },
+          },
+        ],
+        stroke: {
+          width: 2,
+          fill: [{ type: 'shader', url: 'shaders/stroke.frag' }],
+        },
+      },
+      {
+        id: 'empty',
+        type: 'rectangle',
+        width: 100,
+        height: 50,
+        fill: [
+          { type: 'color', color: '#ffffff' },
+          { type: 'shader', url: '' },
+        ],
+      },
+      {
+        id: 'unresolved',
+        type: 'rectangle',
+        width: 100,
+        height: 50,
+        fill: [{ type: 'shader', url: 'shaders/missing.frag' }],
+      },
+    ],
+  });
+
+  it('renders shader layers through resolved sources as stretch images', () => {
+    const requests: ShaderFillSourceRequest[] = [];
+    const scene = createLeaferScene(shaderDocument, {
+      resolveShaderFill: (request) => {
+        requests.push(request);
+        return request.url === 'shaders/glow.frag'
+          ? 'data:image/png;base64,SHADER'
+          : undefined;
+      },
+    });
+
+    expect(requests).toEqual([
+      {
+        url: 'shaders/glow.frag',
+        uniforms: { strength: 0.5, enabled: true, offset: [0, 1] },
+        width: 100,
+        height: 50,
+      },
+      {
+        url: 'shaders/stroke.frag',
+        uniforms: {},
+        width: 100,
+        height: 50,
+      },
+      {
+        url: 'shaders/missing.frag',
+        uniforms: {},
+        width: 100,
+        height: 50,
+      },
+    ]);
+    expect(findNode(scene.roots, 'shaded').node.fill).toEqual([
+      '#112233',
+      {
+        type: 'image',
+        url: 'data:image/png;base64,SHADER',
+        mode: 'stretch',
+        opacity: 0.5,
+      },
+    ]);
+    // Unresolved shader strokes are hidden instead of painting a broken source.
+    expect(findNode(scene.roots, 'shaded').node.stroke).toBeUndefined();
+  });
+
+  it('skips empty and unresolved shader layers while other layers render', () => {
+    const scene = createLeaferScene(shaderDocument, {
+      resolveShaderFill: () => undefined,
+    });
+
+    expect(findNode(scene.roots, 'empty').node.fill).toBe('#ffffff');
+    expect(findNode(scene.roots, 'unresolved').node.fill).toBeUndefined();
   });
 });

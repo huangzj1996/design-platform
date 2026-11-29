@@ -3,6 +3,7 @@ import { copyFile, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDiagnostic, type Diagnostic } from '@design-ai/design-schema';
+import { designDirectory, resolveLocalAssetPath } from './asset-path';
 import { errorMessage, isFileExists } from './error-message';
 import {
   DesktopDiagnosticCodes,
@@ -69,16 +70,6 @@ function loadError(url: string, message: string): Diagnostic {
     '$',
     `无法加载图片“${url}”：${message}`,
   );
-}
-
-/** Directory that owns a design's `assets` folder. */
-function designDirectory(
-  filePath: string | null,
-  projectDirectory: string,
-): string {
-  return filePath === null
-    ? path.resolve(projectDirectory)
-    : path.dirname(filePath);
 }
 
 /**
@@ -182,24 +173,6 @@ function dataUrl(bytes: Buffer, mimeType: string): string {
   return `data:${mimeType};base64,${bytes.toString('base64')}`;
 }
 
-/** Resolves a relative reference inside the design directory. */
-function localPath(url: string, baseDirectory: string): string | Diagnostic {
-  const resolved = path.isAbsolute(url)
-    ? path.normalize(url)
-    : path.resolve(baseDirectory, url);
-  const relative = path.relative(baseDirectory, resolved);
-  // A name such as `..photos` is a normal child; only the parent itself and
-  // paths leaving the directory are rejected.
-  if (
-    relative === '..' ||
-    relative.startsWith(`..${path.sep}`) ||
-    path.isAbsolute(relative)
-  ) {
-    return loadError(url, '本地图片必须位于设计稿所在目录内');
-  }
-  return resolved;
-}
-
 /** Converts one stored image reference into a loadable source. */
 async function loadImage(
   url: string,
@@ -253,17 +226,18 @@ async function loadImage(
     return { url, error: loadError(url, '不支持的图片地址协议') };
   }
 
-  let candidate: string | Diagnostic;
+  let candidate: string;
   try {
-    candidate =
-      scheme === 'file'
-        ? localPath(fileURLToPath(trimmed), baseDirectory)
-        : localPath(trimmed, baseDirectory);
+    const local = resolveLocalAssetPath(
+      scheme === 'file' ? fileURLToPath(trimmed) : trimmed,
+      baseDirectory,
+    );
+    if ('error' in local) {
+      return { url, error: loadError(url, local.error) };
+    }
+    candidate = local.path;
   } catch (error) {
     return { url, error: loadError(url, errorMessage(error)) };
-  }
-  if (typeof candidate !== 'string') {
-    return { url, error: candidate };
   }
 
   const read = dependencies.readFile ?? readFile;

@@ -22,6 +22,7 @@ import {
   loadImageAssets,
 } from './image-assets';
 import { renameDesignFile, trashDesignFile } from './manage-design-file';
+import { loadShaderAssets } from './shader-assets';
 import {
   CHOOSE_IMAGE_ASSET_CHANNEL,
   CLOSE_REQUEST_CHANNEL,
@@ -31,6 +32,7 @@ import {
   DesktopDiagnosticCodes,
   LOAD_IMAGE_ASSETS_CHANNEL,
   LOAD_SESSION_CHANNEL,
+  LOAD_SHADER_ASSETS_CHANNEL,
   OPEN_DESIGN_FILE_CHANNEL,
   OPEN_DESIGN_FILE_PATH_CHANNEL,
   RENAME_DESIGN_FILE_CHANNEL,
@@ -41,6 +43,8 @@ import {
   type DeleteDesignFileResult,
   type LoadImageAssetsInput,
   type LoadImageAssetsResult,
+  type LoadShaderAssetsInput,
+  type LoadShaderAssetsResult,
   type OpenDesignFileResult,
   type SaveDesignFileInput,
   type SaveDesignFileResult,
@@ -251,6 +255,27 @@ const registerDesignFileHandlers = (projectDirectory: string) => {
         return { assets: [] };
       }
       return loadImageAssets(
+        { filePath: candidate.filePath, urls: candidate.urls },
+        projectDirectory,
+      );
+    },
+  );
+
+  ipcMain.handle(
+    LOAD_SHADER_ASSETS_CHANNEL,
+    async (_event, input: unknown): Promise<LoadShaderAssetsResult> => {
+      const candidate = input as Partial<LoadShaderAssetsInput> | null;
+      if (
+        candidate === null ||
+        typeof candidate !== 'object' ||
+        (candidate.filePath !== null &&
+          typeof candidate.filePath !== 'string') ||
+        !Array.isArray(candidate.urls) ||
+        !candidate.urls.every((url) => typeof url === 'string')
+      ) {
+        return { assets: [] };
+      }
+      return loadShaderAssets(
         { filePath: candidate.filePath, urls: candidate.urls },
         projectDirectory,
       );

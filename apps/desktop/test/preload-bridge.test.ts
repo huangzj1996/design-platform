@@ -9,6 +9,7 @@ import {
   HOME_SESSION_TAB,
   LOAD_IMAGE_ASSETS_CHANNEL,
   LOAD_SESSION_CHANNEL,
+  LOAD_SHADER_ASSETS_CHANNEL,
   OPEN_DESIGN_FILE_CHANNEL,
   OPEN_DESIGN_FILE_PATH_CHANNEL,
   RENAME_DESIGN_FILE_CHANNEL,
@@ -128,6 +129,15 @@ describe('preload bridge', () => {
     await exposedApi.loadImageAssets(input);
     expect(electron.invoke).toHaveBeenCalledWith(
       LOAD_IMAGE_ASSETS_CHANNEL,
+      input,
+    );
+  });
+
+  it('resolves shader assets through their dedicated channel', async () => {
+    const input = { filePath: '/tmp/设计稿.json', urls: ['shaders/glow.frag'] };
+    await exposedApi.loadShaderAssets(input);
+    expect(electron.invoke).toHaveBeenCalledWith(
+      LOAD_SHADER_ASSETS_CHANNEL,
       input,
     );
   });

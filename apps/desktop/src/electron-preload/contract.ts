@@ -8,6 +8,7 @@ export const RENAME_DESIGN_FILE_CHANNEL = 'design-ai:rename-design-file';
 export const DELETE_DESIGN_FILE_CHANNEL = 'design-ai:delete-design-file';
 export const CHOOSE_IMAGE_ASSET_CHANNEL = 'design-ai:choose-image-asset';
 export const LOAD_IMAGE_ASSETS_CHANNEL = 'design-ai:load-image-assets';
+export const LOAD_SHADER_ASSETS_CHANNEL = 'design-ai:load-shader-assets';
 export const LOAD_SESSION_CHANNEL = 'design-ai:load-session';
 export const SAVE_SESSION_CHANNEL = 'design-ai:save-session';
 export const CLOSE_REQUEST_CHANNEL = 'design-ai:close-request';
@@ -22,6 +23,7 @@ export const DesktopDiagnosticCodes = {
   openFailed: 'open_failed',
   imageCopyError: 'image_copy_error',
   imageLoadError: 'image_load_error',
+  shaderLoadError: 'shader_load_error',
 } as const;
 
 export type DesktopDiagnosticCode =
@@ -106,6 +108,26 @@ export interface LoadImageAssetsResult {
   assets: LoadedImageAsset[];
 }
 
+export interface LoadShaderAssetsInput {
+  /** Save target of the active design; `null` uses the project directory. */
+  filePath: string | null;
+  /** Shader references stored in the design, without duplicates. */
+  urls: readonly string[];
+}
+
+export interface LoadedShaderAsset {
+  /** Reference as stored in the design document. */
+  url: string;
+  /** GLSL source for the canvas renderer; absent when loading failed. */
+  source?: string;
+  /** Reason shown next to the shader fill when loading failed. */
+  error?: Diagnostic;
+}
+
+export interface LoadShaderAssetsResult {
+  assets: LoadedShaderAsset[];
+}
+
 /** One design the app can reopen, with the time it was last opened. */
 export interface SessionProject {
   /** Native design file or the Pencil source of an imported draft. */
@@ -141,6 +163,10 @@ export interface DesignAiApi {
   ): Promise<ChooseImageAssetResult>;
   /** Resolves stored image references into sources the canvas can load. */
   loadImageAssets(input: LoadImageAssetsInput): Promise<LoadImageAssetsResult>;
+  /** Reads stored shader references as GLSL source text. */
+  loadShaderAssets(
+    input: LoadShaderAssetsInput,
+  ): Promise<LoadShaderAssetsResult>;
   /** Reads the persisted working position. */
   loadSession(): Promise<AppSession>;
   /** Replaces the persisted working position. */
