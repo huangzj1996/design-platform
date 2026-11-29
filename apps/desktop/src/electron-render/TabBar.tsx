@@ -38,7 +38,7 @@ function TabButton({
     <div
       role="presentation"
       className={cn(
-        'flex max-w-[252px] shrink-0 items-center rounded-full transition-colors',
+        'group flex max-w-[252px] shrink-0 items-center rounded-full transition-colors',
         active
           ? 'bg-[#EDEEF0] text-[#1A1A1A]'
           : 'text-[#9A9AA2] hover:bg-[#F4F4F5]',
@@ -71,7 +71,7 @@ function TabButton({
           type="button"
           variant="ghost"
           size="icon-xs"
-          className="mr-1 rounded-full"
+          className="pointer-events-none mr-1 rounded-full opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100 hover:bg-[#E1E2E5] focus-visible:pointer-events-auto focus-visible:opacity-100"
           aria-label={`关闭 ${label}`}
           title={`关闭 ${label}`}
           data-testid="tab-close"
