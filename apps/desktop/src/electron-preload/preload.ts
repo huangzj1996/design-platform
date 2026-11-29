@@ -7,6 +7,7 @@ import {
   DELETE_DESIGN_FILE_CHANNEL,
   LOAD_IMAGE_ASSETS_CHANNEL,
   LOAD_SESSION_CHANNEL,
+  LOAD_SHADER_ASSETS_CHANNEL,
   OPEN_DESIGN_FILE_CHANNEL,
   OPEN_DESIGN_FILE_PATH_CHANNEL,
   RENAME_DESIGN_FILE_CHANNEL,
@@ -30,6 +31,8 @@ const api: DesignAiApi = {
     ipcRenderer.invoke(CHOOSE_IMAGE_ASSET_CHANNEL, input),
   loadImageAssets: (input) =>
     ipcRenderer.invoke(LOAD_IMAGE_ASSETS_CHANNEL, input),
+  loadShaderAssets: (input) =>
+    ipcRenderer.invoke(LOAD_SHADER_ASSETS_CHANNEL, input),
   loadSession: () => ipcRenderer.invoke(LOAD_SESSION_CHANNEL),
   saveSession: (session) => ipcRenderer.invoke(SAVE_SESSION_CHANNEL, session),
   onCloseRequest: (listener) => {

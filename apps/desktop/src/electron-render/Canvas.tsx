@@ -1,4 +1,8 @@
 import type { DesignDocument } from '@design-ai/design-schema';
+import {
+  shaderFillKey,
+  type ShaderFillSourceRequest,
+} from '@design-ai/editor-core';
 import type { IconPaintMap } from '@design-ai/editor-core/leafer';
 import {
   useEffect,
@@ -68,6 +72,8 @@ export interface CanvasProps {
   imageSources?: ReadonlyMap<string, string>;
   /** Image references whose load failed, mapped to their reason. */
   imageErrors?: ReadonlyMap<string, string>;
+  /** Rendered shader fills keyed by `shaderFillKey`. */
+  shaderSources?: ReadonlyMap<string, string>;
   /** Canvas scale and offset; UI state only, never saved with the document. */
   viewport?: CanvasViewport;
   /** False while the hand tool owns pointer gestures, so taps do not select. */
@@ -96,6 +102,7 @@ export function Canvas({
   selectionId = null,
   imageSources,
   imageErrors,
+  shaderSources,
   viewport = DEFAULT_CANVAS_VIEWPORT,
   selectable = true,
   onSelect,
@@ -143,12 +150,24 @@ export function Canvas({
       return imageSources?.get(url) ?? url;
     };
   }, [imageSources, imageErrors]);
+  const resolveShaderFill = useMemo(() => {
+    if (shaderSources === undefined) {
+      return undefined;
+    }
+    return (request: ShaderFillSourceRequest) =>
+      shaderSources.get(shaderFillKey(request));
+  }, [shaderSources]);
   const scene = useMemo(
     () =>
       document === null
         ? null
-        : buildCanvasScene(document, iconPaints, resolveImageUrl),
-    [document, iconPaints, resolveImageUrl],
+        : buildCanvasScene(
+            document,
+            iconPaints,
+            resolveImageUrl,
+            resolveShaderFill,
+          ),
+    [document, iconPaints, resolveImageUrl, resolveShaderFill],
   );
   const hasElements = scene !== null && scene.roots.length > 0;
   const selection = useMemo(

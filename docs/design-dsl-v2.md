@@ -101,6 +101,8 @@ Rectangle 和 Ellipse 使用公共属性及宽高字段。Icon 还必须提供�
 | `image`         | 必填字符串 `url`。`mode` 可取 `cover`、`contain`、`stretch`，默认 `cover`        |
 | `shader`        | 必填字符串 `url`。可选 `uniforms` 映射，值接受有限数值、布尔值或二至四项数值元组 |
 
+`shader` 的 `url` 指向 GLSL 片元着色器源码，可以是完整片元着色器，也可以只提供 Shadertoy 风格的 `mainImage` 入口。`uniforms` 的参数名必须非空且互不重复；渲染器按参数名匹配着色器中声明的 uniform，并按声明类型写入数值、布尔或向量值。
+
 | `gradientType` | 必填几何字段                                                                       |
 | -------------- | ---------------------------------------------------------------------------------- |
 | `linear`       | `start`、`end`、`stops`                                                            |

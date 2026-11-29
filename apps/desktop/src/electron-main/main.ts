@@ -22,6 +22,7 @@ import {
   loadImageAssets,
 } from './image-assets';
 import { renameDesignFile, trashDesignFile } from './manage-design-file';
+import { loadShaderAssets } from './shader-assets';
 import {
   CHOOSE_IMAGE_ASSET_CHANNEL,
   CLOSE_REQUEST_CHANNEL,
@@ -31,6 +32,7 @@ import {
   DesktopDiagnosticCodes,
   LOAD_IMAGE_ASSETS_CHANNEL,
   LOAD_SESSION_CHANNEL,
+  LOAD_SHADER_ASSETS_CHANNEL,
   OPEN_DESIGN_FILE_CHANNEL,
   OPEN_DESIGN_FILE_PATH_CHANNEL,
   RENAME_DESIGN_FILE_CHANNEL,
@@ -39,8 +41,8 @@ import {
   type ChooseImageAssetResult,
   type CreateDesignFileResult,
   type DeleteDesignFileResult,
-  type LoadImageAssetsInput,
   type LoadImageAssetsResult,
+  type LoadShaderAssetsResult,
   type OpenDesignFileResult,
   type SaveDesignFileInput,
   type SaveDesignFileResult,
@@ -53,6 +55,26 @@ if (started) {
 
 const confirmedCloseWindows = new WeakSet<BrowserWindow>();
 const TRASH_CONFIRMATION_RESPONSE = 1;
+
+interface AssetLoadRequest {
+  readonly filePath: string | null;
+  readonly urls: readonly string[];
+}
+
+/** Validates the `{ filePath, urls }` request shared by the asset loaders. */
+function assetLoadRequest(input: unknown): AssetLoadRequest | null {
+  if (input === null || typeof input !== 'object') {
+    return null;
+  }
+  const { filePath, urls } = input as Partial<AssetLoadRequest>;
+  if (typeof filePath !== 'string' && filePath !== null) {
+    return null;
+  }
+  if (!Array.isArray(urls) || !urls.every((url) => typeof url === 'string')) {
+    return null;
+  }
+  return { filePath, urls };
+}
 
 const createWindow = () => {
   // Create the browser window.
@@ -239,21 +261,20 @@ const registerDesignFileHandlers = (projectDirectory: string) => {
   ipcMain.handle(
     LOAD_IMAGE_ASSETS_CHANNEL,
     async (_event, input: unknown): Promise<LoadImageAssetsResult> => {
-      const candidate = input as Partial<LoadImageAssetsInput> | null;
-      if (
-        candidate === null ||
-        typeof candidate !== 'object' ||
-        (candidate.filePath !== null &&
-          typeof candidate.filePath !== 'string') ||
-        !Array.isArray(candidate.urls) ||
-        !candidate.urls.every((url) => typeof url === 'string')
-      ) {
-        return { assets: [] };
-      }
-      return loadImageAssets(
-        { filePath: candidate.filePath, urls: candidate.urls },
-        projectDirectory,
-      );
+      const request = assetLoadRequest(input);
+      return request === null
+        ? { assets: [] }
+        : loadImageAssets(request, projectDirectory);
+    },
+  );
+
+  ipcMain.handle(
+    LOAD_SHADER_ASSETS_CHANNEL,
+    async (_event, input: unknown): Promise<LoadShaderAssetsResult> => {
+      const request = assetLoadRequest(input);
+      return request === null
+        ? { assets: [] }
+        : loadShaderAssets(request, projectDirectory);
     },
   );
 

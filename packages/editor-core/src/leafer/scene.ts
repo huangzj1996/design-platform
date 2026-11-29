@@ -11,12 +11,15 @@ import {
 } from '@design-ai/design-schema';
 import {
   DEFAULT_IMAGE_FIT_MODE,
+  resolveShaderUniforms,
   type FillLayer,
   type GradientFillLayer,
   type GradientPoint,
   type GradientStop,
   type ImageFillLayer,
   type ImageFitMode,
+  type ShaderFillLayer,
+  type ShaderFillSourceRequest,
 } from '../fill-layers';
 import { ICON_VIEWBOX_SIZE, iconPaintKey, type IconPaintMap } from './icons';
 import { meshGradientImageUrl } from './mesh-gradient';
@@ -72,6 +75,11 @@ export interface LeaferSceneOptions {
    * omitted, declarations are passed to the canvas verbatim.
    */
   resolveImageUrl?: (url: string) => string | undefined;
+  /**
+   * Renders one shader fill into a loadable image source. Returning
+   * `undefined` hides that shader layer while other layers keep rendering.
+   */
+  resolveShaderFill?: (request: ShaderFillSourceRequest) => string | undefined;
 }
 
 const DEFAULT_FOREGROUND_COLOR = '#1f2328';
@@ -290,11 +298,47 @@ function imagePaint(
   };
 }
 
+/**
+ * Image paint for one shader layer. The caller renders the GLSL source and
+ * resolved uniforms into a bitmap; failed or missing renders hide the layer.
+ */
+function shaderPaint(
+  layer: ShaderFillLayer,
+  variables: Readonly<DesignVariables>,
+  box: LayoutBox,
+  resolveShaderFill: LeaferSceneOptions['resolveShaderFill'],
+): SceneImagePaint | undefined {
+  const url = resolvedString(layer.url, variables);
+  if (url === undefined || url === '' || resolveShaderFill === undefined) {
+    return undefined;
+  }
+  const uniforms = resolveShaderUniforms(layer.uniforms, variables);
+  if (uniforms === undefined) {
+    return undefined;
+  }
+  const source = resolveShaderFill({
+    url,
+    uniforms,
+    width: box.width,
+    height: box.height,
+  });
+  if (source === undefined) {
+    return undefined;
+  }
+  return {
+    type: 'image',
+    url: source,
+    mode: 'stretch',
+    ...paintOpacity(layer, variables),
+  };
+}
+
 /** Maps v2 fill layers onto Leafer paints, preserving their order. */
 function fillPaint(
   layers: readonly FillLayer[] | undefined,
   variables: Readonly<DesignVariables>,
-  resolveImageUrl: LeaferSceneOptions['resolveImageUrl'],
+  box: LayoutBox,
+  options: LeaferSceneOptions,
 ): Paint | Paint[] | undefined {
   const paints: Paint[] = [];
   for (const layer of layers ?? []) {
@@ -317,7 +361,19 @@ function fillPaint(
       continue;
     }
     if (layer.type === 'image') {
-      const paint = imagePaint(layer, variables, resolveImageUrl);
+      const paint = imagePaint(layer, variables, options.resolveImageUrl);
+      if (paint !== undefined) {
+        paints.push(paint);
+      }
+      continue;
+    }
+    if (layer.type === 'shader') {
+      const paint = shaderPaint(
+        layer,
+        variables,
+        box,
+        options.resolveShaderFill,
+      );
       if (paint !== undefined) {
         paints.push(paint);
       }
@@ -384,7 +440,8 @@ interface StrokeInput {
 function elementStroke(
   element: DesignElement,
   variables: Readonly<DesignVariables>,
-  resolveImageUrl: LeaferSceneOptions['resolveImageUrl'],
+  box: LayoutBox,
+  options: LeaferSceneOptions,
 ): StrokeInput {
   const stroke = element.stroke;
   if (stroke === undefined) {
@@ -392,7 +449,7 @@ function elementStroke(
   }
   const style = stroke.style ?? 'solid';
   return {
-    stroke: fillPaint(stroke.fill, variables, resolveImageUrl),
+    stroke: fillPaint(stroke.fill, variables, box, options),
     strokeWidth: resolvedNumber(stroke.width, variables) ?? 1,
     strokeAlign: STROKE_ALIGNMENTS[stroke.alignment ?? 'center'],
     dashPattern: dashPatternFor(style),
@@ -442,12 +499,12 @@ function nodeInput(
   element: DesignElement,
   box: LayoutBox,
   variables: Readonly<DesignVariables>,
-  resolveImageUrl: LeaferSceneOptions['resolveImageUrl'],
+  options: LeaferSceneOptions,
 ) {
   return {
     ...baseNodeInput(element, box, variables),
-    fill: fillPaint(element.fill, variables, resolveImageUrl),
-    ...elementStroke(element, variables, resolveImageUrl),
+    fill: fillPaint(element.fill, variables, box, options),
+    ...elementStroke(element, variables, box, options),
     cornerRadius: elementCornerRadius(element, variables),
   };
 }
@@ -575,25 +632,13 @@ function createElementNode(
 ): { node: UI; text?: string; icon?: LeaferSceneIcon } {
   switch (element.type) {
     case 'frame':
-      return {
-        node: new Box(
-          nodeInput(element, box, variables, options.resolveImageUrl),
-        ),
-      };
+      return { node: new Box(nodeInput(element, box, variables, options)) };
     case 'rectangle':
-      return {
-        node: new Rect(
-          nodeInput(element, box, variables, options.resolveImageUrl),
-        ),
-      };
+      return { node: new Rect(nodeInput(element, box, variables, options)) };
     case 'ellipse':
-      return {
-        node: new Ellipse(
-          nodeInput(element, box, variables, options.resolveImageUrl),
-        ),
-      };
+      return { node: new Ellipse(nodeInput(element, box, variables, options)) };
     case 'text': {
-      const input = nodeInput(element, box, variables, options.resolveImageUrl);
+      const input = nodeInput(element, box, variables, options);
       const textFields = textInput(element, box, variables);
       return {
         node: new Text({

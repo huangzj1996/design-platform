@@ -28,6 +28,8 @@ import type {
   DeleteDesignFileResult,
   LoadImageAssetsInput,
   LoadImageAssetsResult,
+  LoadShaderAssetsInput,
+  LoadShaderAssetsResult,
   OpenDesignFileResult,
   RenameDesignFileInput,
   RenameDesignFileResult,
@@ -72,8 +74,13 @@ import {
   type PropertyDraftRegistry,
 } from './property-drafts';
 import { TabBar } from './TabBar';
+import {
+  renderShaderFill as renderShaderFillToDataUrl,
+  type ShaderFillRenderer,
+} from './shader-render';
 import { useAutosave } from './use-autosave';
 import { useImageAssets } from './use-image-assets';
+import { useShaderFills } from './use-shader-fills';
 import {
   HOME_TAB_ID,
   activateProjectTab,
@@ -123,6 +130,12 @@ export interface AppProps {
   loadImageAssets?: (
     input: LoadImageAssetsInput,
   ) => Promise<LoadImageAssetsResult>;
+  /** Reads stored shader references as GLSL source text. */
+  loadShaderAssets?: (
+    input: LoadShaderAssetsInput,
+  ) => Promise<LoadShaderAssetsResult>;
+  /** Rasterizes one shader fill; injectable for tests. */
+  renderShaderFill?: ShaderFillRenderer;
   loadSession?: () => Promise<AppSession>;
   saveSession?: (session: AppSession) => Promise<void>;
   subscribeCloseRequest?: (listener: () => void) => () => void;
@@ -181,6 +194,12 @@ async function loadImagesThroughBridge(
   input: LoadImageAssetsInput,
 ): Promise<LoadImageAssetsResult> {
   return requireDesignAi('加载图片').loadImageAssets(input);
+}
+
+async function loadShadersThroughBridge(
+  input: LoadShaderAssetsInput,
+): Promise<LoadShaderAssetsResult> {
+  return requireDesignAi('加载着色器').loadShaderAssets(input);
 }
 
 async function loadSessionThroughBridge(): Promise<AppSession> {
@@ -254,6 +273,8 @@ export function App({
   deleteDesignFile = deleteThroughBridge,
   chooseImageAsset = chooseImageThroughBridge,
   loadImageAssets = loadImagesThroughBridge,
+  loadShaderAssets = loadShadersThroughBridge,
+  renderShaderFill = renderShaderFillToDataUrl,
   loadSession = loadSessionThroughBridge,
   saveSession = saveSessionThroughBridge,
   subscribeCloseRequest = subscribeThroughBridge,
@@ -334,6 +355,19 @@ export function App({
     errors: imageErrors,
     retry: retryImages,
   } = useImageAssets(document, editorState.filePath, loadImageAssets);
+  const previewDocument = previewDocumentOf(editorState);
+  // Shader renders follow the preview document so uniform edits reach the
+  // canvas before the field commits.
+  const {
+    sources: shaderSources,
+    errors: shaderErrors,
+    retry: retryShaders,
+  } = useShaderFills(
+    previewDocument ?? document,
+    editorState.filePath,
+    loadShaderAssets,
+    renderShaderFill,
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -1082,10 +1116,13 @@ export function App({
 
             <Editor
               document={document}
-              previewDocument={previewDocumentOf(editorState)}
+              previewDocument={previewDocument}
               imageSources={imageSources}
               imageErrors={imageErrors}
+              shaderSources={shaderSources}
+              shaderErrors={shaderErrors}
               onRetryImage={retryImages}
+              onRetryShader={retryShaders}
               onChooseImage={handleChooseImage}
               selectionIds={selectionIdsOf(editorState)}
               inspectorExpanded={inspectorExpandedOf(editorState)}

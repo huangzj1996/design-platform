@@ -6,16 +6,22 @@ import {
 import {
   DEFAULT_IMAGE_FIT_MODE,
   IMAGE_FIT_MODES,
+  SHADER_UNIFORM_TYPES,
+  addShaderUniform,
   addSolidFillLayer,
   hexColorAlphaPercent,
   hexColorRgb,
   moveFillLayer,
   normalizeHexColor,
   removeFillLayer,
+  removeShaderUniform,
+  renameShaderUniform,
+  resolveShaderUniforms,
   setFillLayerColor,
   setFillLayerImageMode,
   setFillLayerImageUrl,
   setFillLayerOpacity,
+  setFillLayerShaderUrl,
   setFillLayerType,
   setGradientFillType,
   setGradientPoint,
@@ -23,6 +29,9 @@ import {
   setGradientRotation,
   setGradientStop,
   setMeshPoint,
+  setShaderUniformType,
+  setShaderUniformValue,
+  shaderUniformTypeOfValue,
   withHexColorAlpha,
   withHexColorRgb,
   type ElementPatch,
@@ -30,6 +39,9 @@ import {
   type GradientFillLayer,
   type GradientType,
   type ImageFitMode,
+  type ShaderFillLayer,
+  type ShaderUniformType,
+  type ShaderUniformValue,
 } from '@design-ai/editor-core';
 import { ArrowDown, ArrowUp, ImagePlus, Minus, Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -63,7 +75,7 @@ const SELECT_CLASS =
   'min-w-0 flex-1 cursor-pointer rounded border border-[#E4E4E4] bg-white px-1.5 py-0.5 text-[11px] text-[#333333] outline-none';
 const SMALL_BUTTON_CLASS =
   'flex shrink-0 cursor-pointer items-center gap-1 rounded border border-[#E4E4E4] bg-white px-1.5 py-0.5 text-[11px] whitespace-nowrap text-[#555555] hover:bg-[#ECEDEF]';
-const IMAGE_ERROR_CLASS = 'text-[10px] text-destructive';
+const FILL_ERROR_CLASS = 'text-[10px] text-destructive';
 
 const IMAGE_FIT_LABELS: Readonly<Record<ImageFitMode, string>> = {
   cover: '裁剪填充',
@@ -91,6 +103,26 @@ const GRADIENT_TYPE_OPTIONS: readonly GradientType[] = [
   'angular',
   'mesh',
 ];
+
+const SHADER_UNIFORM_TYPE_LABELS: Readonly<Record<ShaderUniformType, string>> =
+  {
+    number: '数值',
+    boolean: '布尔',
+    vector2: '二维向量',
+    vector3: '三维向量',
+    vector4: '四维向量',
+  };
+
+const SHADER_UNIFORM_VECTOR_SIZE: Readonly<Record<ShaderUniformType, number>> =
+  {
+    number: 1,
+    boolean: 1,
+    vector2: 2,
+    vector3: 3,
+    vector4: 4,
+  };
+
+const VECTOR_COMPONENT_LABELS = ['X', 'Y', 'Z', 'W'] as const;
 
 /** Resolved color of one solid fill layer, or undefined for other layer types. */
 function resolvedColor(
@@ -140,9 +172,23 @@ function resolvedLayerOpacity(
   return typeof resolved === 'number' ? resolved : undefined;
 }
 
-/** Whether a layer is an image draft that has no resource to commit yet. */
-function isIncompleteImageLayer(layer: FillLayer): boolean {
-  return layer.type === 'image' && layer.url.trim() === '';
+/** Whether an image or shader layer has no resource to commit yet. */
+function isIncompleteResourceLayer(layer: FillLayer): boolean {
+  return (
+    (layer.type === 'image' || layer.type === 'shader') &&
+    layer.url.trim() === ''
+  );
+}
+
+/** Parses one finite shader uniform number keystroke. */
+function parseUniformNumber(text: string): DraftParseResult<number> {
+  if (text.trim() === '') {
+    return { status: 'invalid' };
+  }
+  const parsed = Number(text);
+  return Number.isFinite(parsed)
+    ? { status: 'valid', value: parsed }
+    : { status: 'invalid' };
 }
 
 /** Parses one HEX keystroke; incomplete colors cannot be previewed. */
@@ -365,10 +411,10 @@ function FillHexField({
   );
 }
 
-interface ImageUrlFieldProps {
+interface ResourceUrlFieldProps {
   label: string;
   testId: string;
-  /** Stored reference; empty while the image layer is still a draft. */
+  /** Stored reference; empty while the layer is still a draft. */
   url: string;
   /** Committed element identity; a new object discards the local draft. */
   resetKey: unknown;
@@ -376,16 +422,18 @@ interface ImageUrlFieldProps {
   onCommit: () => void;
   /** Clears the local draft and the session preview. */
   onCancel: () => void;
-  /** Drops the session preview but keeps the uncommitted image draft. */
+  /** Drops the session preview but keeps the uncommitted resource draft. */
   onEmpty: () => void;
+  /** Placeholder shown while the resource reference is empty. */
+  placeholder?: string;
 }
 
 /**
- * Image reference editor. A non-empty reference previews as it is typed and
- * commits on Enter or blur; an empty field keeps the image layer as a draft
- * without writing it to the design.
+ * Local asset reference editor shared by image and shader layers. A non-empty
+ * reference previews as it is typed and commits on Enter or blur; an empty
+ * field keeps the layer as a draft without writing it to the design.
  */
-function ImageUrlField({
+function ResourceUrlField({
   label,
   testId,
   url,
@@ -394,7 +442,8 @@ function ImageUrlField({
   onCommit,
   onCancel,
   onEmpty,
-}: ImageUrlFieldProps) {
+  placeholder = '填写图片 URL 或选择本地图片',
+}: ResourceUrlFieldProps) {
   const [draft, setDraftState] = useState<string | null>(null);
   const draftRef = useRef<string | null>(null);
   const cancelledRef = useRef(false);
@@ -450,7 +499,7 @@ function ImageUrlField({
         aria-label={label}
         data-testid={testId}
         value={draft ?? url}
-        placeholder="填写图片 URL 或选择本地图片"
+        placeholder={placeholder}
         spellCheck={false}
         onChange={(event) => preview(event.target.value)}
         onKeyDown={(event) => {
@@ -477,6 +526,42 @@ function ImageUrlField({
         className={INPUT_CLASS}
       />
     </label>
+  );
+}
+
+interface FillResourceErrorProps {
+  /** Resource kind the failure belongs to, used by the test ids. */
+  kind: 'image' | 'shader';
+  /** Display number of the layer, counted from the visual top. */
+  number: number;
+  message: string;
+  onRetry: () => void;
+}
+
+/** Failure reason and retry entry for one image or shader layer. */
+function FillResourceError({
+  kind,
+  number,
+  message,
+  onRetry,
+}: FillResourceErrorProps) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span
+        data-testid={`fill-${kind}-error-${number}`}
+        className={FILL_ERROR_CLASS}
+      >
+        {message}
+      </span>
+      <button
+        type="button"
+        data-testid={`fill-${kind}-retry-${number}`}
+        onClick={onRetry}
+        className={`${SMALL_BUTTON_CLASS} self-start`}
+      >
+        重试加载
+      </button>
+    </div>
   );
 }
 
@@ -845,17 +930,407 @@ function GradientFillFields({
   );
 }
 
-/** Image assets shared by the inspector's image fill controls. */
-export interface ImageAssetControlProps {
+interface ShaderUniformNumberFieldProps {
+  label: string;
+  testId: string;
+  value: number;
+  resetKey: unknown;
+  /** Short visible name for one vector component. */
+  prefix?: string;
+  onPreview: (value: number) => void;
+  onCommit: () => void;
+  onCancel: () => void;
+}
+
+/** Finite numeric input for one shader uniform component. */
+function ShaderUniformNumberField({
+  label,
+  testId,
+  value,
+  resetKey,
+  prefix,
+  onPreview,
+  onCommit,
+  onCancel,
+}: ShaderUniformNumberFieldProps) {
+  const { draft, invalid, handleChange, handleKeyDown, handleBlur } =
+    useDraftInput({
+      resetKey,
+      parse: parseUniformNumber,
+      onPreview,
+      onCommit,
+      onCancel,
+    });
+
+  return (
+    <label
+      className={`${PERCENT_LABEL_CLASS} ${invalid ? 'border-destructive' : ''}`}
+    >
+      {prefix === undefined ? null : (
+        <span
+          aria-hidden="true"
+          className="shrink-0 text-[10px] text-[#8A8C93]"
+        >
+          {prefix}
+        </span>
+      )}
+      <input
+        type="number"
+        aria-label={label}
+        aria-invalid={invalid || undefined}
+        data-testid={testId}
+        step="any"
+        value={draft ?? displayNumber(value)}
+        onChange={handleChange}
+        onKeyDown={handleKeyDown}
+        onBlur={handleBlur}
+        className={PERCENT_INPUT_CLASS}
+      />
+    </label>
+  );
+}
+
+/** Why a typed uniform name cannot be applied, if it cannot. */
+function shaderUniformNameError(
+  text: string,
+  current: string,
+  names: readonly string[],
+): string | undefined {
+  const trimmed = text.trim();
+  if (trimmed === '') {
+    return '参数名不能为空';
+  }
+  if (trimmed !== current && names.includes(trimmed)) {
+    return '参数名不能重复';
+  }
+  return undefined;
+}
+
+interface ShaderUniformNameFieldProps {
+  name: string;
+  names: readonly string[];
+  label: string;
+  testId: string;
+  resetKey: unknown;
+  onRename: (from: string, to: string) => void;
+}
+
+/**
+ * Renames one uniform on Enter or blur. Empty and duplicate names stay in the
+ * input with an explanation and never reach the design.
+ */
+function ShaderUniformNameField({
+  name,
+  names,
+  label,
+  testId,
+  resetKey,
+  onRename,
+}: ShaderUniformNameFieldProps) {
+  const [draft, setDraftState] = useState<string | null>(null);
+  const draftRef = useRef<string | null>(null);
+
+  const setDraft = (next: string | null) => {
+    draftRef.current = next;
+    setDraftState(next);
+  };
+
+  useEffect(() => {
+    draftRef.current = null;
+    setDraftState(null);
+  }, [resetKey]);
+
+  const error =
+    draft === null ? undefined : shaderUniformNameError(draft, name, names);
+
+  /** Applies the typed name when it is valid; returns whether it applied. */
+  const commit = (): boolean => {
+    const current = draftRef.current;
+    if (
+      current === null ||
+      shaderUniformNameError(current, name, names) !== undefined
+    ) {
+      return false;
+    }
+    const next = current.trim();
+    setDraft(null);
+    if (next !== name) {
+      onRename(name, next);
+    }
+    return true;
+  };
+
+  return (
+    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <label
+        className={`${CONTROL_CLASS} min-w-0 ${
+          error === undefined ? '' : 'border-destructive'
+        }`}
+      >
+        <input
+          type="text"
+          aria-label={label}
+          aria-invalid={error === undefined ? undefined : true}
+          data-testid={testId}
+          value={draft ?? name}
+          spellCheck={false}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              if (commit()) {
+                event.currentTarget.blur();
+              }
+              return;
+            }
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              event.stopPropagation();
+              setDraft(null);
+              event.currentTarget.blur();
+            }
+          }}
+          onBlur={() => {
+            if (draftRef.current === null) {
+              return;
+            }
+            if (!commit()) {
+              setDraft(null);
+            }
+          }}
+          className={INPUT_CLASS}
+        />
+      </label>
+      {error === undefined ? null : (
+        <span
+          data-testid={`${testId}-error`}
+          className="text-[10px] text-destructive"
+        >
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}
+
+interface ShaderFillFieldsProps {
+  layer: ShaderFillLayer;
+  /** Display number of the layer, counted from the visual top. */
+  number: number;
+  /** Stored bottom-to-top index used by the layer helpers. */
+  storageIndex: number;
+  variables: Readonly<DesignVariables>;
+  /** Committed element identity; a new object discards local drafts. */
+  resetKey: unknown;
+  /** Latest previewed or committed layers, safe inside event handlers. */
+  currentLayers: () => FillLayer[];
+  /** Publishes an uncommitted value edit. */
+  onPreviewFill: (next: FillLayer[]) => void;
+  /** Applies a structural uniform edit as one history step. */
+  onApplyFill: (next: FillLayer[]) => void;
+  onCommit: () => void;
+  onCancel: () => void;
+}
+
+/** Uniform names, types and values for one shader fill layer. */
+function ShaderFillFields({
+  layer,
+  number,
+  storageIndex,
+  variables,
+  resetKey,
+  currentLayers,
+  onPreviewFill,
+  onApplyFill,
+  onCommit,
+  onCancel,
+}: ShaderFillFieldsProps) {
+  const entries = Object.entries(layer.uniforms ?? {});
+  const names = entries.map(([name]) => name);
+  const resolvedUniforms =
+    resolveShaderUniforms(layer.uniforms, variables) ?? {};
+
+  const updateValue = (name: string, value: ShaderUniformValue) => {
+    onPreviewFill(
+      setShaderUniformValue(currentLayers(), storageIndex, name, value),
+    );
+  };
+
+  return (
+    <div className="flex flex-col gap-1">
+      <div className={ROW_HEADER_CLASS}>
+        <span className={LAYER_KIND_CLASS}>参数</span>
+        <button
+          type="button"
+          aria-label={`添加第 ${number} 层参数`}
+          title="添加参数"
+          data-testid={`shader-uniform-add-${number}`}
+          onClick={() =>
+            onApplyFill(addShaderUniform(currentLayers(), storageIndex))
+          }
+          className={ADD_BUTTON_CLASS}
+        >
+          <Plus size={12} />
+        </button>
+      </div>
+
+      {entries.map(([name, value], uniformIndex) => {
+        const row = uniformIndex + 1;
+        const type = shaderUniformTypeOfValue(value);
+        const resolved = resolvedUniforms[name];
+        const valueLabel = `第 ${number} 层参数 ${row} 值`;
+        const valueTestId = `shader-uniform-value-${number}-${row}`;
+        const vectorSize =
+          type === undefined ? 0 : SHADER_UNIFORM_VECTOR_SIZE[type];
+        const numbers = Array.isArray(resolved) ? resolved : [];
+        return (
+          <div
+            key={uniformIndex}
+            data-testid={`shader-uniform-${number}-${row}`}
+            className="flex flex-col gap-1 rounded border border-[#ECEDEF] p-1.5"
+          >
+            <div className={ROW_CONTROLS_CLASS}>
+              <ShaderUniformNameField
+                name={name}
+                names={names}
+                label={`第 ${number} 层参数 ${row} 名称`}
+                testId={`shader-uniform-name-${number}-${row}`}
+                resetKey={resetKey}
+                onRename={(from, to) =>
+                  onApplyFill(
+                    renameShaderUniform(
+                      currentLayers(),
+                      storageIndex,
+                      from,
+                      to,
+                    ),
+                  )
+                }
+              />
+              <select
+                aria-label={`第 ${number} 层参数 ${row} 类型`}
+                data-testid={`shader-uniform-type-${number}-${row}`}
+                value={type ?? 'number'}
+                onChange={(event) =>
+                  onApplyFill(
+                    setShaderUniformType(
+                      currentLayers(),
+                      storageIndex,
+                      name,
+                      event.target.value as ShaderUniformType,
+                    ),
+                  )
+                }
+                className={SELECT_CLASS}
+              >
+                {SHADER_UNIFORM_TYPES.map((uniformType) => (
+                  <option key={uniformType} value={uniformType}>
+                    {SHADER_UNIFORM_TYPE_LABELS[uniformType]}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                aria-label={`删除第 ${number} 层参数 ${row}`}
+                title="删除参数"
+                data-testid={`shader-uniform-remove-${number}-${row}`}
+                onClick={() =>
+                  onApplyFill(
+                    removeShaderUniform(currentLayers(), storageIndex, name),
+                  )
+                }
+                className={ICON_BUTTON_CLASS}
+              >
+                <Minus size={12} />
+              </button>
+            </div>
+
+            {type === 'boolean' ? (
+              <div className={ROW_CONTROLS_CLASS}>
+                <input
+                  type="checkbox"
+                  aria-label={valueLabel}
+                  data-testid={valueTestId}
+                  checked={resolved === true}
+                  onChange={(event) =>
+                    onApplyFill(
+                      setShaderUniformValue(
+                        currentLayers(),
+                        storageIndex,
+                        name,
+                        event.target.checked,
+                      ),
+                    )
+                  }
+                  className="size-3.5 accent-[#0066FF]"
+                />
+              </div>
+            ) : null}
+
+            {type === 'number' ? (
+              <div className={ROW_CONTROLS_CLASS}>
+                <ShaderUniformNumberField
+                  label={valueLabel}
+                  testId={valueTestId}
+                  value={typeof resolved === 'number' ? resolved : 0}
+                  resetKey={resetKey}
+                  onPreview={(next) => updateValue(name, next)}
+                  onCommit={onCommit}
+                  onCancel={onCancel}
+                />
+              </div>
+            ) : null}
+
+            {type !== undefined && vectorSize > 1 ? (
+              <div className={ROW_CONTROLS_CLASS}>
+                {VECTOR_COMPONENT_LABELS.slice(0, vectorSize).map(
+                  (component, componentIndex) => (
+                    <ShaderUniformNumberField
+                      key={component}
+                      label={`${valueLabel} ${component}`}
+                      testId={`${valueTestId}-${component.toLowerCase()}`}
+                      prefix={component}
+                      value={numbers[componentIndex] ?? 0}
+                      resetKey={resetKey}
+                      onPreview={(next) => {
+                        const vector = Array.from(
+                          { length: vectorSize },
+                          (_, index) =>
+                            index === componentIndex
+                              ? next
+                              : (numbers[index] ?? 0),
+                        );
+                        updateValue(name, vector as ShaderUniformValue);
+                      }}
+                      onCommit={onCommit}
+                      onCancel={onCancel}
+                    />
+                  ),
+                )}
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Image and shader assets shared by the inspector's fill controls. */
+export interface FillAssetControlProps {
   /** Image load failures keyed by the stored reference. */
   imageErrors?: ReadonlyMap<string, string>;
+  /** Shader load or render failures keyed by the stored reference. */
+  shaderErrors?: ReadonlyMap<string, string>;
   /** Retries loading failed image references. */
   onRetryImage: () => void;
+  /** Retries loading and rendering failed shader references. */
+  onRetryShader: () => void;
   /** Picks a local image and returns its stored reference. */
   onChooseImage: () => Promise<string | undefined>;
 }
 
-export interface FillPropertyControlProps extends ImageAssetControlProps {
+export interface FillPropertyControlProps extends FillAssetControlProps {
   /** Element-relative path of the fill declaration. */
   path: string;
   element: DesignElement;
@@ -869,18 +1344,20 @@ export interface FillPropertyControlProps extends ImageAssetControlProps {
 }
 
 /**
- * Multi-layer fill editor for solid colors, gradients and images. The panel
- * lists the visually top-most layer first while the document keeps the
- * bottom-to-top order, new layers go on top, and removing every layer clears
- * the declaration. An image layer without a resource stays an uncommitted
- * draft until a local asset is copied or a URL is entered.
+ * Multi-layer fill editor for solid colors, gradients, images and shaders.
+ * The panel lists the visually top-most layer first while the document keeps
+ * the bottom-to-top order, new layers go on top, and removing every layer
+ * clears the declaration. An image or shader layer without a resource stays
+ * an uncommitted draft until an asset or URL is provided.
  */
 export function FillPropertyControl({
   path,
   element,
   variables,
   imageErrors,
+  shaderErrors,
   onRetryImage,
+  onRetryShader,
   onChooseImage,
   onPreview,
   onCommit,
@@ -912,21 +1389,22 @@ export function FillPropertyControl({
     draftRef.current ?? element.fill ?? [];
 
   /**
-   * Layers a structural edit builds on. An image draft without a resource is
-   * not in the document, so the edit starts from the committed layers instead.
+   * Layers a structural edit builds on. An image or shader draft without a
+   * resource is not in the document, so the edit starts from the committed
+   * layers instead.
    */
   const structuralLayers = (): FillLayer[] => {
     const current = currentLayers();
-    return current.some(isIncompleteImageLayer)
+    return current.some(isIncompleteResourceLayer)
       ? [...(element.fill ?? [])]
       : current;
   };
 
   const previewFill = (next: FillLayer[]) => {
     setDraft(next);
-    // An image layer without a resource stays a local draft: publishing it
-    // would let a later save write an unusable fill into the design.
-    if (next.some(isIncompleteImageLayer)) {
+    // An image or shader layer without a resource stays a local draft:
+    // publishing it would let a later save write an unusable fill.
+    if (next.some(isIncompleteResourceLayer)) {
       onCancel();
       return;
     }
@@ -934,9 +1412,9 @@ export function FillPropertyControl({
   };
 
   const commitFill = () => {
-    // An image without a resource cannot be published; keep its draft open
-    // instead of committing a fill the design cannot render.
-    if (currentLayers().some(isIncompleteImageLayer)) {
+    // A resource layer without a resource cannot be published; keep its draft
+    // open instead of committing a fill the design cannot render.
+    if (currentLayers().some(isIncompleteResourceLayer)) {
       return;
     }
     onCommit();
@@ -969,13 +1447,11 @@ export function FillPropertyControl({
   };
 
   /**
-   * Switching to an image keeps an uncommitted layer until a resource exists,
-   * so an empty image fill never reaches the document or its history.
+   * Switching to an image or shader keeps an uncommitted layer until a
+   * resource exists, so an empty resource fill never reaches the document or
+   * its history.
    */
-  const changeLayerType = (
-    storageIndex: number,
-    type: 'color' | 'gradient' | 'image',
-  ) => {
+  const changeLayerType = (storageIndex: number, type: FillLayer['type']) => {
     applyStructuralFill(
       setFillLayerType(structuralLayers(), storageIndex, type),
     );
@@ -1063,6 +1539,14 @@ export function FillPropertyControl({
           imageUrl === undefined || imageUrl === ''
             ? undefined
             : imageErrors?.get(imageUrl);
+        const shaderUrl =
+          layer.type === 'shader'
+            ? (resolvedStringValue(layer.url, variables) ?? '')
+            : undefined;
+        const shaderError =
+          shaderUrl === undefined || shaderUrl === ''
+            ? undefined
+            : shaderErrors?.get(shaderUrl);
         const canMoveUp = storageIndex < layers.length - 1;
         const canMoveDown = storageIndex > 0;
         return (
@@ -1133,7 +1617,8 @@ export function FillPropertyControl({
 
             {layer.type === 'color' ||
             layer.type === 'gradient' ||
-            layer.type === 'image' ? (
+            layer.type === 'image' ||
+            layer.type === 'shader' ? (
               <div className={ROW_CONTROLS_CLASS}>
                 <select
                   aria-label={`第 ${number} 层填充类型`}
@@ -1142,7 +1627,7 @@ export function FillPropertyControl({
                   onChange={(event) =>
                     changeLayerType(
                       storageIndex,
-                      event.target.value as 'color' | 'gradient' | 'image',
+                      event.target.value as FillLayer['type'],
                     )
                   }
                   className={SELECT_CLASS}
@@ -1150,6 +1635,7 @@ export function FillPropertyControl({
                   <option value="color">纯色</option>
                   <option value="gradient">渐变</option>
                   <option value="image">图片</option>
+                  <option value="shader">着色器</option>
                 </select>
                 {layer.type === 'gradient' ? (
                   <select
@@ -1243,7 +1729,7 @@ export function FillPropertyControl({
             {layer.type === 'image' ? (
               <>
                 <div className={ROW_CONTROLS_CLASS}>
-                  <ImageUrlField
+                  <ResourceUrlField
                     label={`第 ${number} 层图片地址`}
                     testId={`fill-image-url-${number}`}
                     url={imageUrl ?? ''}
@@ -1295,22 +1781,59 @@ export function FillPropertyControl({
                   </select>
                 </div>
                 {imageError === undefined ? null : (
-                  <div className="flex flex-col gap-1">
-                    <span
-                      data-testid={`fill-image-error-${number}`}
-                      className={IMAGE_ERROR_CLASS}
-                    >
-                      {imageError}
-                    </span>
-                    <button
-                      type="button"
-                      data-testid={`fill-image-retry-${number}`}
-                      onClick={onRetryImage}
-                      className={`${SMALL_BUTTON_CLASS} self-start`}
-                    >
-                      重试加载
-                    </button>
-                  </div>
+                  <FillResourceError
+                    kind="image"
+                    number={number}
+                    message={imageError}
+                    onRetry={onRetryImage}
+                  />
+                )}
+                <div className={ROW_CONTROLS_CLASS}>{opacityField}</div>
+              </>
+            ) : null}
+
+            {layer.type === 'shader' ? (
+              <>
+                <div className={ROW_CONTROLS_CLASS}>
+                  <ResourceUrlField
+                    label={`第 ${number} 层着色器地址`}
+                    testId={`fill-shader-url-${number}`}
+                    url={shaderUrl ?? ''}
+                    resetKey={element}
+                    placeholder="填写着色器 GLSL 地址"
+                    onPreview={(url) =>
+                      previewFill(
+                        setFillLayerShaderUrl(
+                          currentLayers(),
+                          storageIndex,
+                          url,
+                        ),
+                      )
+                    }
+                    onCommit={commitFill}
+                    onCancel={cancelFill}
+                    onEmpty={onCancel}
+                  />
+                </div>
+                <ShaderFillFields
+                  layer={layer}
+                  number={number}
+                  storageIndex={storageIndex}
+                  variables={variables}
+                  resetKey={element}
+                  currentLayers={currentLayers}
+                  onPreviewFill={previewFill}
+                  onApplyFill={applyStructuralFill}
+                  onCommit={commitFill}
+                  onCancel={cancelFill}
+                />
+                {shaderError === undefined ? null : (
+                  <FillResourceError
+                    kind="shader"
+                    number={number}
+                    message={shaderError}
+                    onRetry={onRetryShader}
+                  />
                 )}
                 <div className={ROW_CONTROLS_CLASS}>{opacityField}</div>
               </>

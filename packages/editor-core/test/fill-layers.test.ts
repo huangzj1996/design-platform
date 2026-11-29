@@ -1,4 +1,7 @@
-import { validateDesignDocument } from '@design-ai/design-schema';
+import {
+  validateDesignDocument,
+  type DesignVariables,
+} from '@design-ai/design-schema';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_GRADIENT_RADIUS,
@@ -6,9 +9,20 @@ import {
   DEFAULT_IMAGE_FIT_MODE,
   DEFAULT_MESH_GRADIENT_POINTS,
   DEFAULT_SOLID_FILL_COLOR,
+  addShaderUniform,
   addSolidFillLayer,
   createGradientFillLayer,
   createImageFillLayer,
+  createShaderFillLayer,
+  defaultShaderUniformValue,
+  removeShaderUniform,
+  renameShaderUniform,
+  resolveShaderUniforms,
+  setFillLayerShaderUrl,
+  setShaderUniformType,
+  setShaderUniformValue,
+  shaderFillKey,
+  shaderUniformTypeOfValue,
   hexColorAlphaPercent,
   hexColorRgb,
   moveFillLayer,
@@ -426,5 +440,224 @@ describe('image fill layers', () => {
     expect(setFillLayerType([image], 0, 'color')).toEqual([
       { type: 'color', color: DEFAULT_SOLID_FILL_COLOR },
     ]);
+  });
+});
+
+describe('shader fill layers', () => {
+  const solid: FillLayer = {
+    type: 'color',
+    color: '#112233',
+    opacity: 0.4,
+  };
+  const shader: FillLayer = {
+    type: 'shader',
+    url: 'shaders/glow.frag',
+    opacity: 0.6,
+    uniforms: {
+      strength: 0.5,
+      enabled: true,
+      offset: [0, 1],
+      tint: [1, 0, 1, 1],
+    },
+  };
+
+  it('creates a shader layer with an optional draft reference', () => {
+    expect(createShaderFillLayer()).toEqual({ type: 'shader', url: '' });
+    expect(
+      createShaderFillLayer('shaders/glow.frag', { opacity: 0.5 }),
+    ).toEqual({
+      type: 'shader',
+      url: 'shaders/glow.frag',
+      opacity: 0.5,
+    });
+
+    const result = validateDesignDocument({
+      version: 2,
+      children: [
+        {
+          id: 'shape',
+          type: 'rectangle',
+          width: 80,
+          height: 40,
+          fill: [createShaderFillLayer('shaders/glow.frag')],
+        },
+      ],
+    });
+    expect(result.ok).toBe(true);
+  });
+
+  it('updates one shader layer reference and uniform value', () => {
+    expect(
+      setFillLayerShaderUrl([solid, shader], 1, 'shaders/grain.frag'),
+    ).toEqual([solid, { ...shader, url: 'shaders/grain.frag' }]);
+    expect(setShaderUniformValue([solid, shader], 1, 'strength', 2)).toEqual([
+      solid,
+      {
+        ...shader,
+        uniforms: { ...shader.uniforms, strength: 2 },
+      },
+    ]);
+    // Other layer types, missing names and out-of-range indices stay as-is.
+    expect(setFillLayerShaderUrl([solid], 0, 'shaders/grain.frag')).toEqual([
+      solid,
+    ]);
+    expect(setShaderUniformValue([shader], 0, 'missing', 2)).toEqual([shader]);
+    expect(setShaderUniformValue([shader], 5, 'strength', 2)).toEqual([shader]);
+  });
+
+  it('adds, renames and removes uniforms while keeping their order', () => {
+    const added = addShaderUniform([shader], 0);
+    expect(added[0]).toMatchObject({
+      type: 'shader',
+      uniforms: {
+        strength: 0.5,
+        enabled: true,
+        offset: [0, 1],
+        tint: [1, 0, 1, 1],
+        uniform: 0,
+      },
+    });
+    expect(Object.keys(added[0]?.uniforms ?? {})).toEqual([
+      'strength',
+      'enabled',
+      'offset',
+      'tint',
+      'uniform',
+    ]);
+
+    // A generated name never collides with an existing declaration.
+    const second = addShaderUniform(added, 0);
+    expect(Object.keys(second[0]?.uniforms ?? {})).toContain('uniform-2');
+
+    const renamed = renameShaderUniform(second, 0, 'uniform', 'size');
+    expect(Object.keys(renamed[0]?.uniforms ?? {})).toEqual([
+      'strength',
+      'enabled',
+      'offset',
+      'tint',
+      'size',
+      'uniform-2',
+    ]);
+    expect(renamed[0]?.uniforms?.size).toBe(0);
+
+    // Empty or duplicate names are rejected without changing the layer.
+    expect(renameShaderUniform(renamed, 0, 'size', '  ')).toEqual(renamed);
+    expect(renameShaderUniform(renamed, 0, 'size', 'strength')).toEqual(
+      renamed,
+    );
+    expect(renameShaderUniform(renamed, 0, 'missing', 'other')).toEqual(
+      renamed,
+    );
+
+    const removed = removeShaderUniform(renamed, 0, 'uniform-2');
+    expect(removed[0]?.uniforms).not.toHaveProperty('uniform-2');
+    expect(Object.keys(removed[0]?.uniforms ?? {})).toEqual([
+      'strength',
+      'enabled',
+      'offset',
+      'tint',
+      'size',
+    ]);
+    expect(removeShaderUniform(removed, 0, 'missing')).toEqual(removed);
+
+    // Removing the last parameter drops the optional declaration.
+    const only = removeShaderUniform(
+      [{ type: 'shader', url: 'glow.frag', uniforms: { size: 0 } }],
+      0,
+      'size',
+    );
+    expect(only).toEqual([{ type: 'shader', url: 'glow.frag' }]);
+  });
+
+  it('switches a uniform type to the new type default value', () => {
+    expect(shaderUniformTypeOfValue(0.5)).toBe('number');
+    expect(shaderUniformTypeOfValue(false)).toBe('boolean');
+    expect(shaderUniformTypeOfValue([0, 1])).toBe('vector2');
+    expect(shaderUniformTypeOfValue([0, 1, 2])).toBe('vector3');
+    expect(shaderUniformTypeOfValue([0, 1, 2, 3])).toBe('vector4');
+    expect(shaderUniformTypeOfValue([0])).toBeUndefined();
+    expect(defaultShaderUniformValue('number')).toBe(0);
+    expect(defaultShaderUniformValue('boolean')).toBe(false);
+    expect(defaultShaderUniformValue('vector2')).toEqual([0, 0]);
+    expect(defaultShaderUniformValue('vector3')).toEqual([0, 0, 0]);
+    expect(defaultShaderUniformValue('vector4')).toEqual([0, 0, 0, 0]);
+
+    const switched = setShaderUniformType([shader], 0, 'strength', 'vector2');
+    expect(switched[0]).toMatchObject({
+      uniforms: {
+        strength: [0, 0],
+        enabled: true,
+        offset: [0, 1],
+        tint: [1, 0, 1, 1],
+      },
+    });
+    expect(setShaderUniformType([shader], 0, 'strength', 'number')).toEqual([
+      shader,
+    ]);
+    expect(setShaderUniformType([shader], 0, 'missing', 'vector3')).toEqual([
+      shader,
+    ]);
+  });
+
+  it('switches a layer to a shader keeping opacity and other layers', () => {
+    const switched = setFillLayerType([solid, solid], 1, 'shader', {
+      url: 'shaders/glow.frag',
+    });
+    expect(switched[0]).toBe(solid);
+    expect(switched[1]).toEqual({
+      type: 'shader',
+      url: 'shaders/glow.frag',
+      opacity: 0.4,
+    });
+
+    // Switching a shader back to a solid drops its shader-only fields.
+    expect(setFillLayerType([shader], 0, 'color')).toEqual([
+      { type: 'color', color: DEFAULT_SOLID_FILL_COLOR, opacity: 0.6 },
+    ]);
+    expect(setFillLayerType([shader], 0, 'shader')).toEqual([shader]);
+  });
+
+  it('resolves bound uniform values and keys fills stably', () => {
+    const variables: DesignVariables = {
+      half: { type: 'number', value: 0.5 },
+      flag: { type: 'boolean', value: true },
+    };
+    const uniforms = {
+      amount: '$half',
+      enabled: '$flag',
+      offset: ['$half', 1],
+      tint: [1, 0, 1, 1],
+    };
+    expect(resolveShaderUniforms(uniforms, variables)).toEqual({
+      amount: 0.5,
+      enabled: true,
+      offset: [0.5, 1],
+      tint: [1, 0, 1, 1],
+    });
+    expect(resolveShaderUniforms(undefined, variables)).toEqual({});
+    expect(
+      resolveShaderUniforms({ amount: '$missing' }, variables),
+    ).toBeUndefined();
+    expect(resolveShaderUniforms({ amount: '$flag' }, variables)).toEqual({
+      amount: true,
+    });
+    expect(
+      resolveShaderUniforms({ offset: ['$flag', 1] }, variables),
+    ).toBeUndefined();
+
+    const left = {
+      url: 'shaders/glow.frag',
+      uniforms: { b: 1, a: true },
+      width: 80,
+      height: 40,
+    };
+    const right = {
+      url: 'shaders/glow.frag',
+      uniforms: { a: true, b: 1 },
+      width: 80,
+      height: 40,
+    };
+    expect(shaderFillKey(left)).toBe(shaderFillKey(right));
+    expect(shaderFillKey({ ...left, width: 81 })).not.toBe(shaderFillKey(left));
   });
 });

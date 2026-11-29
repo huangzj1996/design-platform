@@ -133,7 +133,16 @@ function createElementSchema(variables?: Readonly<DesignVariables>) {
     z.tuple([number, number, number]),
     z.tuple([number, number, number, number]),
   ]);
-  const uniforms = jsonRecord(z.string(), uniform);
+  const uniformName = z.string().superRefine((name, context) => {
+    if (name.trim() === '') {
+      context.addIssue({
+        code: 'custom',
+        params: { diagnosticCode: DiagnosticCodes.invalidValue },
+        message: '着色器参数名必须非空',
+      });
+    }
+  });
+  const uniforms = jsonRecord(uniformName, uniform);
   const gradientLayer = { type: z.literal('gradient'), opacity: fillOpacity };
   const fillLayer = z.discriminatedUnion('type', [
     z.strictObject({

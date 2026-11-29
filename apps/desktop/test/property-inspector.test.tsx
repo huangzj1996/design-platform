@@ -21,11 +21,13 @@ import {
   expect,
   it,
 } from 'vitest';
+import type { ResolvedShaderUniforms } from '@design-ai/editor-core';
 import { App, type AppProps } from '../src/electron-render/App';
 import {
   copyImageAsset,
   loadImageAssets,
 } from '../src/electron-main/image-assets';
+import { loadShaderAssets } from '../src/electron-main/shader-assets';
 import { readDesignFile } from '../src/electron-main/read-design-file';
 import { DesignFileSaver } from '../src/electron-main/save-design-file';
 import type {
@@ -318,12 +320,16 @@ interface RenderOptions {
   saveDelayMs?: number;
   chooseImageAsset?: AppProps['chooseImageAsset'];
   loadImageAssets?: AppProps['loadImageAssets'];
+  loadShaderAssets?: AppProps['loadShaderAssets'];
+  renderShaderFill?: AppProps['renderShaderFill'];
 }
 
 async function renderApp({
   saveDelayMs,
   chooseImageAsset,
   loadImageAssets,
+  loadShaderAssets,
+  renderShaderFill,
 }: RenderOptions = {}): Promise<void> {
   root = createRoot(container);
   await act(async () => {
@@ -342,6 +348,8 @@ async function renderApp({
         createCanvasEngine={canvas.factory}
         chooseImageAsset={chooseImageAsset}
         loadImageAssets={loadImageAssets}
+        loadShaderAssets={loadShaderAssets}
+        renderShaderFill={renderShaderFill}
       />,
     );
   });
@@ -2596,6 +2604,400 @@ describe('image fills', () => {
     expect(propertyControl('fill-image-url-2')).toBeNull();
     expect(propertyInput('第 1 层 HEX').value).toBe('#f3f4f6');
     expect(propertyInput('第 2 层 HEX').value).toBe('#112233');
+    expect(sceneFill('shape')).toEqual([
+      { type: 'solid', color: '#112233', opacity: 0.4 },
+      '#f3f4f6',
+    ]);
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [
+        { type: 'color', color: '#112233', opacity: 0.4 },
+        { type: 'color', color: '#f3f4f6' },
+      ],
+    });
+  });
+});
+
+const SHADER_SOURCE = `precision mediump float;
+uniform float strength;
+void main() {
+  gl_FragColor = vec4(strength, 0.0, 0.0, 1.0);
+}`;
+
+async function writeShader(
+  name = 'shaders/glow.frag',
+  source = SHADER_SOURCE,
+): Promise<string> {
+  const filePath = path.join(directory, name);
+  await mkdir(path.dirname(filePath), { recursive: true });
+  await writeFile(filePath, source, 'utf8');
+  return filePath;
+}
+
+/** Encodes the render request so tests can see every parameter change. */
+const renderShaderForTest: NonNullable<AppProps['renderShaderFill']> = ({
+  source,
+  uniforms,
+  width,
+  height,
+}) =>
+  `data:image/png;base64,${Buffer.from(
+    JSON.stringify({ source, uniforms, width, height }),
+  ).toString('base64')}`;
+
+function shaderFill(
+  uniforms: ResolvedShaderUniforms,
+  opacity?: number,
+): Record<string, unknown> {
+  return {
+    type: 'image',
+    url: renderShaderForTest({
+      source: SHADER_SOURCE,
+      uniforms,
+      width: 100,
+      height: 50,
+    }),
+    mode: 'stretch',
+    ...(opacity === undefined ? {} : { opacity }),
+  };
+}
+
+const shaderOptions = (): RenderOptions => ({
+  loadShaderAssets: (input) => loadShaderAssets(input, directory),
+  renderShaderFill: renderShaderForTest,
+});
+
+describe('shader fills', () => {
+  it('keeps a shader without a resource as a draft and commits the URL once', async () => {
+    await writeShader();
+    const filePath = await startWithDocument(
+      'shader-draft.json',
+      solidShapeDocument,
+      shaderOptions(),
+    );
+    await selectLayer('shape');
+
+    await selectOption('第 1 层填充类型', 'shader');
+    expect(propertyInput('第 1 层着色器地址').value).toBe('');
+    expect(propertyControl('fill-shader-url-1')).not.toBeNull();
+    // The uncommitted draft leaves the canvas, history and file untouched.
+    expect(sceneFill('shape')).toEqual({
+      type: 'solid',
+      color: '#112233',
+      opacity: 0.4,
+    });
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    await setInput('第 1 层着色器地址', 'shaders/glow.frag');
+    await pressKey('第 1 层着色器地址', 'Enter');
+    await settle(10);
+    expect(propertyInput('第 1 层着色器地址').value).toBe('shaders/glow.frag');
+    expect(sceneFill('shape')).toEqual(shaderFill({}, 0.4));
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    // One undo restores the original solid layer, including its opacity.
+    await clickButton('撤销');
+    expect(propertySelect('第 1 层填充类型').value).toBe('color');
+    expect(sceneFill('shape')).toEqual({
+      type: 'solid',
+      color: '#112233',
+      opacity: 0.4,
+    });
+
+    await clickButton('重做');
+    expect(sceneFill('shape')).toEqual(shaderFill({}, 0.4));
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [
+        {
+          type: 'shader',
+          url: 'shaders/glow.frag',
+          opacity: 0.4,
+        },
+      ],
+    });
+
+    // Reopening resolves the relative reference against the design file.
+    await pageReload(filePath, 'shape');
+    await settle(10);
+    expect(propertySelect('第 1 层填充类型').value).toBe('shader');
+    expect(sceneFill('shape')).toEqual(shaderFill({}, 0.4));
+  });
+
+  it('adds, renames, retypes and deletes uniforms with one undo each', async () => {
+    await writeShader();
+    const filePath = await startWithDocument(
+      'shader-uniforms.json',
+      {
+        version: 2,
+        children: [
+          {
+            id: 'shape',
+            type: 'rectangle',
+            width: 100,
+            height: 50,
+            fill: [{ type: 'shader', url: 'shaders/glow.frag', opacity: 0.4 }],
+          },
+        ],
+      },
+      shaderOptions(),
+    );
+    await selectLayer('shape');
+    await settle(10);
+    expect(sceneFill('shape')).toEqual(shaderFill({}, 0.4));
+
+    await click(propertyControl('shader-uniform-add-1')!);
+    await settle(10);
+    expect(propertyInput('第 1 层参数 1 名称').value).toBe('uniform');
+    expect(propertySelect('第 1 层参数 1 类型').value).toBe('number');
+    expect(propertyInput('第 1 层参数 1 值').value).toBe('0');
+    expect(sceneFill('shape')).toEqual(shaderFill({ uniform: 0 }, 0.4));
+
+    await clickButton('撤销');
+    expect(propertyControl('shader-uniform-1-1')).toBeNull();
+    expect(sceneFill('shape')).toEqual(shaderFill({}, 0.4));
+    await clickButton('重做');
+
+    // A valid rename is one undoable edit and keeps the value.
+    await setInput('第 1 层参数 1 名称', 'strength');
+    await pressKey('第 1 层参数 1 名称', 'Enter');
+    await settle(10);
+    expect(propertyInput('第 1 层参数 1 名称').value).toBe('strength');
+    expect(sceneFill('shape')).toEqual(shaderFill({ strength: 0 }, 0.4));
+    await clickButton('撤销');
+    expect(propertyInput('第 1 层参数 1 名称').value).toBe('uniform');
+    await clickButton('重做');
+
+    // A second uniform gets a generated non-conflicting name.
+    await click(propertyControl('shader-uniform-add-1')!);
+    await settle(10);
+    expect(propertyInput('第 1 层参数 2 名称').value).toBe('uniform');
+
+    // Duplicate and empty names stay in the input and never reach the design.
+    await setInput('第 1 层参数 1 名称', 'uniform');
+    expect(
+      propertyInput('第 1 层参数 1 名称').getAttribute('aria-invalid'),
+    ).toBe('true');
+    expect(propertyControl('shader-uniform-name-1-1-error')?.textContent).toBe(
+      '参数名不能重复',
+    );
+    expect(sceneFill('shape')).toEqual(
+      shaderFill({ strength: 0, uniform: 0 }, 0.4),
+    );
+    await pressKey('第 1 层参数 1 名称', 'Escape');
+    expect(propertyInput('第 1 层参数 1 名称').value).toBe('strength');
+
+    await setInput('第 1 层参数 1 名称', '   ');
+    expect(propertyControl('shader-uniform-name-1-1-error')?.textContent).toBe(
+      '参数名不能为空',
+    );
+    await pressKey('第 1 层参数 1 名称', 'Escape');
+
+    // Numeric values preview and commit as one edit; Escape restores them.
+    await setInput('第 1 层参数 1 值', '0.75');
+    expect(sceneFill('shape')).toEqual(
+      shaderFill({ strength: 0.75, uniform: 0 }, 0.4),
+    );
+    await pressKey('第 1 层参数 1 值', 'Escape');
+    expect(propertyInput('第 1 层参数 1 值').value).toBe('0');
+    expect(sceneFill('shape')).toEqual(
+      shaderFill({ strength: 0, uniform: 0 }, 0.4),
+    );
+    await setInput('第 1 层参数 1 值', '0.75');
+    await pressKey('第 1 层参数 1 值', 'Enter');
+    await settle(10);
+    expect(sceneFill('shape')).toEqual(
+      shaderFill({ strength: 0.75, uniform: 0 }, 0.4),
+    );
+
+    // Switching a kind starts from the new kind's default and can be undone.
+    await selectOption('第 1 层参数 1 类型', 'vector2');
+    await settle(10);
+    expect(propertyInput('第 1 层参数 1 值 X').value).toBe('0');
+    expect(propertyInput('第 1 层参数 1 值 Y').value).toBe('0');
+    expect(sceneFill('shape')).toEqual(
+      shaderFill({ strength: [0, 0], uniform: 0 }, 0.4),
+    );
+    await clickButton('撤销');
+    expect(propertyInput('第 1 层参数 1 值').value).toBe('0.75');
+    await clickButton('重做');
+
+    await selectOption('第 1 层参数 1 类型', 'boolean');
+    await settle(10);
+    const checkbox = propertyInput('第 1 层参数 1 值');
+    expect(checkbox.checked).toBe(false);
+    await act(async () => {
+      checkbox.click();
+    });
+    await settle(10);
+    expect(sceneFill('shape')).toEqual(
+      shaderFill({ strength: true, uniform: 0 }, 0.4),
+    );
+    await clickButton('撤销');
+    expect(propertyInput('第 1 层参数 1 值').checked).toBe(false);
+
+    // Deleting one uniform is one undoable edit.
+    await click(propertyControl('shader-uniform-remove-1-2')!);
+    await settle(10);
+    expect(sceneFill('shape')).toEqual(shaderFill({ strength: false }, 0.4));
+    await clickButton('撤销');
+    expect(sceneFill('shape')).toEqual(
+      shaderFill({ strength: false, uniform: 0 }, 0.4),
+    );
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [
+        {
+          type: 'shader',
+          url: 'shaders/glow.frag',
+          opacity: 0.4,
+          uniforms: { strength: false, uniform: 0 },
+        },
+      ],
+    });
+
+    await pageReload(filePath, 'shape');
+    await settle(10);
+    expect(propertyInput('第 1 层参数 1 名称').value).toBe('strength');
+    expect(propertySelect('第 1 层参数 1 类型').value).toBe('boolean');
+    expect(sceneFill('shape')).toEqual(
+      shaderFill({ strength: false, uniform: 0 }, 0.4),
+    );
+  });
+
+  it('reports a shader load failure, saves other layers and recovers on retry', async () => {
+    const filePath = await startWithDocument(
+      'shader-retry.json',
+      {
+        version: 2,
+        children: [
+          {
+            id: 'shape',
+            type: 'rectangle',
+            width: 100,
+            height: 50,
+            fill: [
+              { type: 'color', color: '#112233' },
+              {
+                type: 'shader',
+                url: 'shaders/missing.frag',
+                opacity: 0.5,
+                uniforms: { strength: 0.25 },
+              },
+            ],
+          },
+        ],
+      },
+      shaderOptions(),
+    );
+    await selectLayer('shape');
+    await settle(10);
+
+    expect(propertyControl('fill-shader-error-1')?.textContent).toContain(
+      '无法加载着色器',
+    );
+    // The failed shader layer is skipped while the solid layer still renders.
+    expect(sceneFill('shape')).toBe('#112233');
+
+    await setInput('第 2 层 HEX', '#445566');
+    await pressKey('第 2 层 HEX', 'Enter');
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      fill: [
+        { type: 'color', color: '#445566' },
+        {
+          type: 'shader',
+          url: 'shaders/missing.frag',
+          opacity: 0.5,
+          uniforms: { strength: 0.25 },
+        },
+      ],
+    });
+
+    await writeShader('shaders/missing.frag');
+    await click(propertyControl('fill-shader-retry-1')!);
+    await settle(10);
+    expect(propertyControl('fill-shader-error-1')).toBeNull();
+    expect(sceneFill('shape')).toEqual([
+      '#445566',
+      shaderFill({ strength: 0.25 }, 0.5),
+    ]);
+  });
+
+  it('reports a shader render failure and recovers on retry', async () => {
+    await writeShader();
+    let failRender = true;
+    await startWithDocument(
+      'shader-render-retry.json',
+      {
+        version: 2,
+        children: [
+          {
+            id: 'shape',
+            type: 'rectangle',
+            width: 100,
+            height: 50,
+            fill: [
+              { type: 'color', color: '#112233' },
+              { type: 'shader', url: 'shaders/glow.frag', opacity: 0.5 },
+            ],
+          },
+        ],
+      },
+      {
+        loadShaderAssets: (input) => loadShaderAssets(input, directory),
+        renderShaderFill: (input) => {
+          if (failRender) {
+            throw new Error('着色器编译失败：test');
+          }
+          return renderShaderForTest(input);
+        },
+      },
+    );
+    await selectLayer('shape');
+    await settle(10);
+
+    expect(propertyControl('fill-shader-error-1')?.textContent).toContain(
+      '无法渲染着色器',
+    );
+    expect(sceneFill('shape')).toBe('#112233');
+
+    failRender = false;
+    await click(propertyControl('fill-shader-retry-1')!);
+    await settle(10);
+    expect(propertyControl('fill-shader-error-1')).toBeNull();
+    expect(sceneFill('shape')).toEqual(['#112233', shaderFill({}, 0.5)]);
+  });
+
+  it('discards an empty shader draft when another structural edit starts', async () => {
+    const filePath = await startWithDocument(
+      'shader-empty-draft.json',
+      solidShapeDocument,
+      shaderOptions(),
+    );
+    await selectLayer('shape');
+
+    await selectOption('第 1 层填充类型', 'shader');
+    await setInput('第 1 层不透明度', '50');
+    await pressKey('第 1 层不透明度', 'Enter');
+    expect(propertyControl('fill-shader-url-1')).not.toBeNull();
+    expect(sceneFill('shape')).toEqual({
+      type: 'solid',
+      color: '#112233',
+      opacity: 0.4,
+    });
+
+    await click(propertyControl('fill-add')!);
+    await settle(10);
+    expect(propertyControl('fill-shader-url-1')).toBeNull();
+    expect(propertyInput('第 1 层 HEX').value).toBe('#f3f4f6');
     expect(sceneFill('shape')).toEqual([
       { type: 'solid', color: '#112233', opacity: 0.4 },
       '#f3f4f6',
