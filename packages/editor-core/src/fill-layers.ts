@@ -558,6 +558,21 @@ function withShaderUniforms(
   };
 }
 
+/** Rebuilds one shader layer with one declared uniform's value replaced. */
+function withShaderUniformValue(
+  layer: ShaderFillLayer,
+  name: string,
+  value: ShaderUniformValue,
+): ShaderFillLayer {
+  return withShaderUniforms(
+    layer,
+    Object.entries(layer.uniforms ?? {}).map(([currentName, currentValue]) => [
+      currentName,
+      currentName === name ? value : currentValue,
+    ]),
+  );
+}
+
 /** First free `uniform`, `uniform-2` … name in one declaration. */
 function nextShaderUniformName(uniforms: ShaderUniforms | undefined): string {
   const names = new Set(Object.keys(uniforms ?? {}));
@@ -708,30 +723,15 @@ export function setShaderUniformComponent(
       ) {
         return layer;
       }
+      // The bounds check keeps the declared tuple length.
       const next = [...current];
       next[component] = value;
-      return withShaderUniforms(
-        layer,
-        Object.entries(uniforms).map(
-          ([currentName, currentValue]): [string, ShaderUniformValue] => [
-            currentName,
-            currentName === name ? (next as ShaderUniformValue) : currentValue,
-          ],
-        ),
-      );
+      return withShaderUniformValue(layer, name, next as ShaderUniformValue);
     }
     if (component !== 0 || typeof value !== typeof current) {
       return layer;
     }
-    return withShaderUniforms(
-      layer,
-      Object.entries(uniforms).map(
-        ([currentName, currentValue]): [string, ShaderUniformValue] => [
-          currentName,
-          currentName === name ? value : currentValue,
-        ],
-      ),
-    );
+    return withShaderUniformValue(layer, name, value);
   });
 }
 
@@ -747,13 +747,7 @@ export function setShaderUniformValue(
     if (uniforms === undefined || !Object.hasOwn(uniforms, name)) {
       return layer;
     }
-    return withShaderUniforms(
-      layer,
-      Object.entries(uniforms).map(([current, currentValue]) => [
-        current,
-        current === name ? value : currentValue,
-      ]),
-    );
+    return withShaderUniformValue(layer, name, value);
   });
 }
 

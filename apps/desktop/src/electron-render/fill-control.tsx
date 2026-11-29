@@ -186,6 +186,16 @@ function isIncompleteResourceLayer(layer: FillLayer): boolean {
   );
 }
 
+/** First load failure among the selection's resolved resource references. */
+function firstResourceError(
+  urls: readonly string[],
+  errors: ReadonlyMap<string, string> | undefined,
+): string | undefined {
+  return urls
+    .map((url) => (url === '' ? undefined : errors?.get(url)))
+    .find((message) => message !== undefined);
+}
+
 /** Structural equality for display values shared by a multi-selection. */
 function sameValue(left: unknown, right: unknown): boolean {
   if (Object.is(left, right)) {
@@ -253,7 +263,7 @@ function firstValue<T>(values: readonly T[]): T {
   if (values.length === 0) {
     throw new Error('多选填充控件需要至少一个选中元素');
   }
-  return values[0] as T;
+  return values[0];
 }
 
 /** Parses one finite shader uniform number keystroke. */
@@ -907,8 +917,8 @@ function GradientFillFields({
         );
       }
       case 'mesh':
-        return layer.points.map((_, rowIndex) =>
-          layer.points[rowIndex]?.map((__, columnIndex) => {
+        return layer.points.map((row, rowIndex) =>
+          row.map((_, columnIndex) => {
             const vertices = layers.map((currentLayer) =>
               meshPointFor(currentLayer, rowIndex, columnIndex),
             );
@@ -1018,45 +1028,34 @@ function GradientFillFields({
     }
   };
 
+  const stopsByLayer = layers.map(gradientStopsFor);
   const stopFields =
     layer.gradientType === 'mesh'
       ? null
       : layer.stops.map((_, stopIndex) => {
-          const offsets = layers.map(
-            (currentLayer) =>
-              resolvedNumber(
-                gradientStopsFor(currentLayer)[stopIndex]?.offset,
-                variables,
-              ) ?? 0,
+          const offsets = stopsByLayer.map(
+            (stops) => resolvedNumber(stops[stopIndex]?.offset, variables) ?? 0,
           );
-          const colors = layers.map((currentLayer) =>
-            resolvedFillColor(
-              gradientStopsFor(currentLayer)[stopIndex]?.color,
-              variables,
-            ),
+          const colors = stopsByLayer.map((stops) =>
+            resolvedFillColor(stops[stopIndex]?.color, variables),
           );
-          const stopMissing = layers.some(
-            (currentLayer) =>
-              gradientStopsFor(currentLayer)[stopIndex] === undefined,
+          const stopMissing = stopsByLayer.some(
+            (stops) => stops[stopIndex] === undefined,
           );
           const offset = firstValue(offsets);
           const color = firstValue(colors);
           // Bound the offset by every element's neighbours so one typed value
           // stays valid, and cannot reorder the stops, on the whole selection.
-          const lowers = layers.map((currentLayer) =>
+          const lowers = stopsByLayer.map((stops) =>
             stopIndex === 0
               ? 0
-              : (resolvedNumber(
-                  gradientStopsFor(currentLayer)[stopIndex - 1]?.offset,
-                  variables,
-                ) ?? 0),
+              : (resolvedNumber(stops[stopIndex - 1]?.offset, variables) ?? 0),
           );
-          const uppers = layers.map((currentLayer) => {
-            const stops = gradientStopsFor(currentLayer);
-            return stopIndex >= stops.length - 1
+          const uppers = stopsByLayer.map((stops) =>
+            stopIndex >= stops.length - 1
               ? 1
-              : (resolvedNumber(stops[stopIndex + 1]?.offset, variables) ?? 1);
-          });
+              : (resolvedNumber(stops[stopIndex + 1]?.offset, variables) ?? 1),
+          );
           const lower = Math.max(...lowers);
           const upper = Math.min(...uppers);
           const updateColor = (colorFor: (current: string) => string) =>
@@ -1351,14 +1350,13 @@ function ShaderFillFields({
 }: ShaderFillFieldsProps) {
   const entries = Object.entries(layer.uniforms ?? {});
   const names = entries.map(([name]) => name);
-
-  const resolvedValueAt = (
-    currentLayer: ShaderFillLayer,
-    name: string,
-  ): unknown => {
-    const resolved = resolveShaderUniforms(currentLayer.uniforms, variables);
-    return resolved === undefined ? undefined : resolved[name];
-  };
+  // Resolve every selected element's uniforms once for all displayed fields.
+  const resolvedUniforms = layers.map(
+    (currentLayer) =>
+      resolveShaderUniforms(currentLayer.uniforms, variables) ?? {},
+  );
+  const valuesOf = (name: string) =>
+    resolvedUniforms.map((uniforms) => uniforms[name]);
 
   const updateValue = (name: string, value: ShaderUniformValue) => {
     onPreviewEdit((current) =>
@@ -1391,9 +1389,7 @@ function ShaderFillFields({
           shaderUniformTypeOfValue(currentLayer.uniforms?.[name]),
         );
         const typeMixed = mixedValues(uniformTypes);
-        const resolvedValues = layers.map((currentLayer) =>
-          resolvedValueAt(currentLayer, name),
-        );
+        const resolvedValues = valuesOf(name);
         const resolved = firstValue(resolvedValues);
         const valueMixed = typeMixed || mixedValues(resolvedValues);
         const valueLabel = `第 ${number} 层参数 ${row} 值`;
@@ -1402,12 +1398,11 @@ function ShaderFillFields({
           type === undefined ? 0 : SHADER_UNIFORM_VECTOR_SIZE[type];
         const numbers = Array.isArray(resolved) ? resolved : [];
         const componentValues = (componentIndex: number) =>
-          layers.map((currentLayer) => {
-            const componentValue = resolvedValueAt(currentLayer, name);
-            return Array.isArray(componentValue)
-              ? componentValue[componentIndex]
-              : undefined;
-          });
+          resolvedValues.map((resolvedValue) =>
+            Array.isArray(resolvedValue)
+              ? resolvedValue[componentIndex]
+              : undefined,
+          );
         return (
           <div
             key={uniformIndex}
@@ -1520,11 +1515,7 @@ function ShaderFillFields({
                         label={`${valueLabel} ${component}`}
                         testId={`${valueTestId}-${component.toLowerCase()}`}
                         prefix={component}
-                        value={
-                          typeof components[0] === 'number'
-                            ? components[0]
-                            : (numbers[componentIndex] ?? 0)
-                        }
+                        value={numbers[componentIndex] ?? 0}
                         mixed={typeMixed || mixedValues(components)}
                         resetKey={resetKey}
                         onPreview={(next) =>
@@ -1650,7 +1641,6 @@ export function FillPropertyControl({
   const structureMatches = sameFillStructure(
     elements.map((element) => element.fill),
   );
-  const structureKinds = fillStructure(elements[0]?.fill);
   const firstElementId = firstElement?.id ?? '';
 
   /**
@@ -1675,13 +1665,13 @@ export function FillPropertyControl({
       return;
     }
     onPreview(
-      elements.map((element, index) => ({
-        elementId: element.id,
-        patch: {
-          [path]:
-            (next[index] ?? []).length === 0 ? undefined : (next[index] ?? []),
-        },
-      })),
+      elements.map((element, index) => {
+        const stack = next[index] ?? [];
+        return {
+          elementId: element.id,
+          patch: { [path]: stack.length === 0 ? undefined : stack },
+        };
+      }),
     );
   };
 
@@ -1756,16 +1746,10 @@ export function FillPropertyControl({
     if (source === undefined) {
       return;
     }
-    const sourceLayers = source.fill;
     onPreview(
       elements.map((element) => ({
         elementId: element.id,
-        patch: {
-          [path]:
-            sourceLayers === undefined
-              ? undefined
-              : cloneFillLayers(sourceLayers),
-        },
+        patch: { [path]: cloneFillLayers(source.fill) },
       })),
     );
     onCommit();
@@ -1773,6 +1757,7 @@ export function FillPropertyControl({
   };
 
   if (!structureMatches) {
+    const structureKinds = fillStructure(elements[0]?.fill);
     const selectedSourceId = unifySourceId ?? firstElementId;
     return (
       <div
@@ -1886,6 +1871,21 @@ export function FillPropertyControl({
         );
         const color = firstValue(colors);
         const colorMixed = mixedValues(colors);
+        /** Previews an edit of each element's own color at this layer. */
+        const previewColor = (colorFor: (current: string) => string) =>
+          applyPreview((current) => {
+            const currentLayer = current[storageIndex];
+            if (currentLayer?.type !== 'color') {
+              return current;
+            }
+            const currentColor =
+              resolvedColor(currentLayer, variables) ?? '#000000';
+            return setFillLayerColor(
+              current,
+              storageIndex,
+              colorFor(currentColor),
+            );
+          });
         const alphaPercents = colors.map(hexColorAlphaPercent);
         const alphaMixed = mixedValues(alphaPercents);
         const opacities = sharedLayers.map((current) =>
@@ -1933,9 +1933,7 @@ export function FillPropertyControl({
           (current) => current.mode ?? DEFAULT_IMAGE_FIT_MODE,
         );
         const imageModeMixed = mixedValues(imageModes);
-        const imageError = imageUrls
-          .map((url) => (url === '' ? undefined : imageErrors?.get(url)))
-          .find((message) => message !== undefined);
+        const imageError = firstResourceError(imageUrls, imageErrors);
         const shaderLayers = sharedLayers.filter(
           (current): current is ShaderFillLayer => current.type === 'shader',
         );
@@ -1944,9 +1942,7 @@ export function FillPropertyControl({
         );
         const shaderUrl = shaderUrls[0] ?? '';
         const shaderUrlMixed = mixedValues(shaderUrls);
-        const shaderError = shaderUrls
-          .map((url) => (url === '' ? undefined : shaderErrors?.get(url)))
-          .find((message) => message !== undefined);
+        const shaderError = firstResourceError(shaderUrls, shaderErrors);
         const gradientLayers = sharedLayers.filter(
           (current): current is GradientFillLayer =>
             current.type === 'gradient',
@@ -2067,19 +2063,7 @@ export function FillPropertyControl({
                     testId={`fill-color-${number}`}
                     color={color}
                     onPreview={(rgb) =>
-                      applyPreview((current) => {
-                        const currentLayer = current[storageIndex];
-                        if (currentLayer?.type !== 'color') {
-                          return current;
-                        }
-                        const currentColor =
-                          resolvedColor(currentLayer, variables) ?? '#000000';
-                        return setFillLayerColor(
-                          current,
-                          storageIndex,
-                          withHexColorRgb(currentColor, rgb),
-                        );
-                      })
+                      previewColor((current) => withHexColorRgb(current, rgb))
                     }
                     onCommit={commitFill}
                   />
@@ -2107,20 +2091,10 @@ export function FillPropertyControl({
                     resetKey={resetKey}
                     fallbackPercent={100}
                     onPreview={(percent) =>
-                      applyPreview((current) => {
-                        const currentLayer = current[storageIndex];
-                        if (currentLayer?.type !== 'color') {
-                          return current;
-                        }
-                        const currentColor =
-                          resolvedColor(currentLayer, variables) ?? '#000000';
-                        return setFillLayerColor(
-                          current,
-                          storageIndex,
-                          withHexColorAlpha(currentColor, percent ?? 100) ??
-                            currentColor,
-                        );
-                      })
+                      previewColor(
+                        (current) =>
+                          withHexColorAlpha(current, percent ?? 100) ?? current,
+                      )
                     }
                     onCommit={commitFill}
                     onCancel={cancelFill}
