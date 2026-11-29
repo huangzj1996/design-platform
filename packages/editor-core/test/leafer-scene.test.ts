@@ -549,3 +549,261 @@ describe('icon paints', () => {
     }
   });
 });
+
+describe('gradient paint adaptation', () => {
+  const gradientDocument = documentFrom({
+    version: 2,
+    variables: {
+      'brand-color': { type: 'color', value: '#3366ff' },
+      'middle-stop': { type: 'number', value: 0.4 },
+    },
+    children: [
+      {
+        id: 'linear',
+        type: 'rectangle',
+        width: 100,
+        height: 40,
+        fill: [
+          {
+            type: 'gradient',
+            gradientType: 'linear',
+            start: { x: 0, y: 0.25 },
+            end: { x: 1, y: 0.75 },
+            stops: [
+              { offset: 0, color: '#ffffff' },
+              { offset: '$middle-stop', color: '$brand-color' },
+              { offset: 1, color: '#112233' },
+            ],
+            opacity: 0.5,
+          },
+        ],
+      },
+      {
+        id: 'radial',
+        type: 'rectangle',
+        width: 100,
+        height: 50,
+        fill: [
+          {
+            type: 'gradient',
+            gradientType: 'radial',
+            center: { x: 0.25, y: 0.5 },
+            radius: 0.4,
+            stops: [
+              { offset: 0, color: '#ffffff' },
+              { offset: 1, color: '#000000' },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'angular',
+        type: 'rectangle',
+        width: 100,
+        height: 50,
+        fill: [
+          {
+            type: 'gradient',
+            gradientType: 'angular',
+            center: { x: 0.5, y: 0.5 },
+            rotation: 45,
+            stops: [
+              { offset: 0, color: '#ff0000' },
+              { offset: 1, color: '#0000ff' },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'mesh',
+        type: 'rectangle',
+        width: 100,
+        height: 50,
+        fill: [
+          {
+            type: 'gradient',
+            gradientType: 'mesh',
+            points: [
+              [
+                { x: 0, y: 0, color: '#ff0000' },
+                { x: 1, y: 0, color: '#00ff00' },
+              ],
+              [
+                { x: 0, y: 1, color: '#0000ff' },
+                { x: 1, y: 1, color: '#ffffff' },
+              ],
+            ],
+            opacity: 0.4,
+          },
+        ],
+      },
+    ],
+  });
+
+  it('maps linear geometry and resolves bound stops for rendering only', () => {
+    const linear = findNode(
+      createLeaferScene(gradientDocument).roots,
+      'linear',
+    );
+
+    expect(linear.node.fill).toEqual({
+      type: 'linear',
+      from: { type: 'percent', x: 0, y: 0.25 },
+      to: { type: 'percent', x: 1, y: 0.75 },
+      stops: [
+        { offset: 0, color: '#ffffff' },
+        { offset: 0.4, color: '#3366ff' },
+        { offset: 1, color: '#112233' },
+      ],
+      opacity: 0.5,
+    });
+    // The source keeps the references that the canvas resolved.
+    expect(linear.element).toMatchObject({
+      fill: [
+        {
+          type: 'gradient',
+          stops: [
+            { offset: 0, color: '#ffffff' },
+            { offset: '$middle-stop', color: '$brand-color' },
+            { offset: 1, color: '#112233' },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('maps radial center and radius onto a Leafer radial paint', () => {
+    const radial = findNode(
+      createLeaferScene(gradientDocument).roots,
+      'radial',
+    );
+
+    expect(radial.node.fill).toEqual({
+      type: 'radial',
+      from: { type: 'percent', x: 0.25, y: 0.5 },
+      to: { type: 'percent', x: 0.65, y: 0.5 },
+      stops: [
+        { offset: 0, color: '#ffffff' },
+        { offset: 1, color: '#000000' },
+      ],
+    });
+  });
+
+  it('maps angular center and rotation onto a Leafer conic paint', () => {
+    const angular = findNode(
+      createLeaferScene(gradientDocument).roots,
+      'angular',
+    );
+
+    expect(angular.node.fill).toEqual({
+      type: 'angular',
+      from: { type: 'percent', x: 0.5, y: 0.5 },
+      rotation: 45,
+      stops: [
+        { offset: 0, color: '#ff0000' },
+        { offset: 1, color: '#0000ff' },
+      ],
+    });
+  });
+
+  it('converts a mesh gradient into a stretchable image paint', () => {
+    const mesh = findNode(createLeaferScene(gradientDocument).roots, 'mesh');
+    const paint = mesh.node.fill as {
+      type: string;
+      url: string;
+      mode: string;
+      opacity?: number;
+    };
+
+    expect(paint).toMatchObject({
+      type: 'image',
+      mode: 'stretch',
+      opacity: 0.4,
+    });
+    expect(paint.url.startsWith('data:image/svg+xml,')).toBe(true);
+    const svg = decodeURIComponent(
+      paint.url.slice('data:image/svg+xml,'.length),
+    );
+    expect(svg).toContain('viewBox="0 0 100 100"');
+    // The 2x2 mesh is one cell subdivided into 16x16 interpolated polygons.
+    expect(svg.match(/<polygon /g)).toHaveLength(256);
+    expect(svg).toContain('points="0.00,0.00 6.25,0.00 6.25,6.25 0.00,6.25"');
+    expect(svg).toMatch(/fill="#[\da-f]{6}"/);
+  });
+
+  it('keeps mesh vertex positions and alpha in the rasterized paint', () => {
+    const moved = documentFrom({
+      version: 2,
+      children: [
+        {
+          id: 'mesh',
+          type: 'rectangle',
+          width: 100,
+          height: 50,
+          fill: [
+            {
+              type: 'gradient',
+              gradientType: 'mesh',
+              points: [
+                [
+                  { x: 0, y: 0, color: '#ff000080' },
+                  { x: 0.5, y: 0, color: '#00ff00' },
+                ],
+                [
+                  { x: 0, y: 1, color: '#0000ff' },
+                  { x: 1, y: 1, color: '#ffffff' },
+                ],
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const paint = findNode(createLeaferScene(moved).roots, 'mesh').node
+      .fill as { url: string };
+    const svg = decodeURIComponent(
+      paint.url.slice('data:image/svg+xml,'.length),
+    );
+
+    // The moved top-right vertex narrows the first cell's top edge.
+    expect(svg).toContain('points="0.00,0.00 3.13,0.00 3.32,6.25 0.00,6.25"');
+    expect(svg).toMatch(/fill-opacity="0\.[\d]+"/);
+  });
+
+  it('stacks gradients with solid layers in stored order', () => {
+    const layered = documentFrom({
+      version: 2,
+      children: [
+        {
+          id: 'layered',
+          type: 'rectangle',
+          width: 40,
+          height: 20,
+          fill: [
+            { type: 'color', color: '#112233' },
+            {
+              type: 'gradient',
+              gradientType: 'linear',
+              start: { x: 0, y: 0 },
+              end: { x: 1, y: 1 },
+              stops: [
+                { offset: 0, color: '#ff0000' },
+                { offset: 1, color: '#0000ff' },
+              ],
+              opacity: 0.5,
+            },
+            { type: 'color', color: '#ffffff80' },
+          ],
+        },
+      ],
+    });
+
+    const node = findNode(createLeaferScene(layered).roots, 'layered');
+    const paints = node.node.fill as Array<Record<string, unknown>>;
+
+    expect(paints).toHaveLength(3);
+    expect(paints[0]).toBe('#112233');
+    expect(paints[1]).toMatchObject({ type: 'linear', opacity: 0.5 });
+    expect(paints[2]).toBe('#ffffff80');
+  });
+});

@@ -9,8 +9,14 @@ import {
   type LayoutBox,
   type LayoutNode,
 } from '@design-ai/design-schema';
-import type { FillLayer } from '../fill-layers';
+import type {
+  FillLayer,
+  GradientFillLayer,
+  GradientPoint,
+  GradientStop,
+} from '../fill-layers';
 import { ICON_VIEWBOX_SIZE, iconPaintKey, type IconPaintMap } from './icons';
+import { meshGradientImageUrl } from './mesh-gradient';
 
 /** Resolved drawing data of one icon element. */
 export interface LeaferSceneIcon {
@@ -72,7 +78,42 @@ const ICON_PLACEHOLDER_FRAME = 'M 3 3 H 21 V 21 H 3 Z';
 const ICON_PLACEHOLDER_MARK =
   'M 9 9 A 3 3 0 1 1 15 9 C 15 12 12 11.5 12 14 M 12 17 L 12 17.1';
 
-type Paint = string | { type: 'solid'; color: string; opacity: number };
+/** Normalized point in Leafer's percent coordinate space. */
+interface SceneGradientPoint {
+  type: 'percent';
+  x: number;
+  y: number;
+}
+
+/** One resolved color stop ready for Leafer's gradient paint. */
+interface SceneGradientStop {
+  offset: number;
+  color: string;
+}
+
+/** Native Leafer gradient paint built from a configured gradient layer. */
+interface SceneGradientPaint {
+  type: 'linear' | 'radial' | 'angular';
+  from: SceneGradientPoint;
+  to?: SceneGradientPoint;
+  rotation?: number;
+  stops: SceneGradientStop[];
+  opacity?: number;
+}
+
+/** Image paint used to rasterize a mesh gradient into the real canvas. */
+interface SceneImagePaint {
+  type: 'image';
+  url: string;
+  mode: 'stretch';
+  opacity?: number;
+}
+
+type Paint =
+  | string
+  | { type: 'solid'; color: string; opacity: number }
+  | SceneGradientPaint
+  | SceneImagePaint;
 
 function resolvedString(
   value: unknown,
@@ -97,22 +138,138 @@ function resolvedBoolean(
   return resolveVariableValue(value, variables) === true;
 }
 
-/** Maps v2 color fill layers onto Leafer paints, preserving their order. */
+/** Layer opacity as a paint field; the fully opaque default is omitted. */
+function paintOpacity(
+  layer: FillLayer,
+  variables: Readonly<DesignVariables>,
+): { opacity?: number } {
+  const opacity = resolvedNumber(layer.opacity, variables) ?? 1;
+  return opacity < 1 ? { opacity } : {};
+}
+
+function gradientPoint(
+  point: GradientPoint,
+  variables: Readonly<DesignVariables>,
+): SceneGradientPoint | undefined {
+  const x = resolvedNumber(point.x, variables);
+  const y = resolvedNumber(point.y, variables);
+  return x === undefined || y === undefined
+    ? undefined
+    : { type: 'percent', x, y };
+}
+
+function gradientStops(
+  stops: readonly GradientStop[],
+  variables: Readonly<DesignVariables>,
+): SceneGradientStop[] | undefined {
+  const resolved: SceneGradientStop[] = [];
+  for (const stop of stops) {
+    const offset = resolvedNumber(stop.offset, variables);
+    const color = resolvedString(stop.color, variables);
+    if (offset === undefined || color === undefined) {
+      return undefined;
+    }
+    resolved.push({ offset, color });
+  }
+  return resolved;
+}
+
+/** Native Leafer paint for the three geometric gradient types. */
+function geometricGradientPaint(
+  layer: Exclude<GradientFillLayer, { gradientType: 'mesh' }>,
+  variables: Readonly<DesignVariables>,
+): SceneGradientPaint | undefined {
+  const stops = gradientStops(layer.stops, variables);
+  if (stops === undefined) {
+    return undefined;
+  }
+  switch (layer.gradientType) {
+    case 'linear': {
+      const from = gradientPoint(layer.start, variables);
+      const to = gradientPoint(layer.end, variables);
+      return from === undefined || to === undefined
+        ? undefined
+        : {
+            type: 'linear',
+            from,
+            to,
+            stops,
+            ...paintOpacity(layer, variables),
+          };
+    }
+    case 'radial': {
+      const center = gradientPoint(layer.center, variables);
+      const radius = resolvedNumber(layer.radius, variables);
+      if (center === undefined || radius === undefined || radius < 0) {
+        return undefined;
+      }
+      return {
+        type: 'radial',
+        from: center,
+        to: { type: 'percent', x: center.x + radius, y: center.y },
+        stops,
+        ...paintOpacity(layer, variables),
+      };
+    }
+    case 'angular': {
+      const center = gradientPoint(layer.center, variables);
+      const rotation = resolvedNumber(layer.rotation, variables);
+      return center === undefined || rotation === undefined
+        ? undefined
+        : {
+            type: 'angular',
+            from: center,
+            rotation,
+            stops,
+            ...paintOpacity(layer, variables),
+          };
+    }
+  }
+}
+
+/** One paint for a gradient layer; mesh gradients become stretched images. */
+function gradientPaint(
+  layer: GradientFillLayer,
+  variables: Readonly<DesignVariables>,
+): SceneGradientPaint | SceneImagePaint | undefined {
+  if (layer.gradientType !== 'mesh') {
+    return geometricGradientPaint(layer, variables);
+  }
+  const url = meshGradientImageUrl(layer, variables);
+  return url === undefined
+    ? undefined
+    : {
+        type: 'image',
+        url,
+        mode: 'stretch',
+        ...paintOpacity(layer, variables),
+      };
+}
+
+/** Maps v2 fill layers onto Leafer paints, preserving their order. */
 function fillPaint(
   layers: readonly FillLayer[] | undefined,
   variables: Readonly<DesignVariables>,
 ): Paint | Paint[] | undefined {
   const paints: Paint[] = [];
   for (const layer of layers ?? []) {
-    if (layer.type !== 'color') {
+    if (layer.type === 'color') {
+      const color = resolvedString(layer.color, variables);
+      if (color === undefined) {
+        continue;
+      }
+      const { opacity } = paintOpacity(layer, variables);
+      paints.push(
+        opacity === undefined ? color : { type: 'solid', color, opacity },
+      );
       continue;
     }
-    const color = resolvedString(layer.color, variables);
-    if (color === undefined) {
-      continue;
+    if (layer.type === 'gradient') {
+      const paint = gradientPaint(layer, variables);
+      if (paint !== undefined) {
+        paints.push(paint);
+      }
     }
-    const opacity = resolvedNumber(layer.opacity, variables) ?? 1;
-    paints.push(opacity < 1 ? { type: 'solid', color, opacity } : color);
   }
   if (paints.length === 0) {
     return undefined;
