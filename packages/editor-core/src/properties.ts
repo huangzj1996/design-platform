@@ -254,6 +254,33 @@ export function resolvePropertyPath(
 }
 
 /**
+ * Properties that apply to every supplied element type, in configuration
+ * order. A multi-selection shows only this common subset.
+ */
+export function commonPropertiesForElements(
+  types: readonly ElementType[],
+): PropertyDefinition[] {
+  if (types.length === 0) {
+    return [];
+  }
+  return PROPERTY_CONFIG.filter((property) =>
+    types.every((type) => property.nodeType.includes(type)),
+  );
+}
+
+/**
+ * Builds a patch for one element-relative property path. Dotted paths nest
+ * into objects, so applying the patch touches only the named leaf and keeps
+ * the sibling subfields of a composite value.
+ */
+export function createPropertyPatch(
+  path: string,
+  value: unknown,
+): ElementPatch {
+  return propertyPatch(path, value);
+}
+
+/**
  * Reads a dotted property path relative to one element. Missing intermediate
  * objects and missing leaves both read as `undefined`.
  */

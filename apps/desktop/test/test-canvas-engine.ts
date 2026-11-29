@@ -32,8 +32,8 @@ class TestCanvasEngine implements CanvasEngine {
   }
 
   /** Simulates a pointer tap on the given design element. */
-  tap(id: string | null): void {
-    this.options.onSelect(id);
+  tap(id: string | null, additive = false): void {
+    this.options.onSelect(id, additive);
   }
 
   /**

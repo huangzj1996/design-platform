@@ -25,6 +25,39 @@ const baseDocument = documentFrom({
   ],
 });
 
+const multiDocument = documentFrom({
+  version: 2,
+  children: [
+    {
+      id: 'one',
+      type: 'rectangle',
+      x: 10,
+      y: 20,
+      rotation: 15,
+      width: 80,
+      height: 40,
+      opacity: 0.8,
+    },
+    {
+      id: 'two',
+      type: 'ellipse',
+      x: 40,
+      y: 60,
+      width: 30,
+      height: 30,
+    },
+    {
+      id: 'label',
+      type: 'text',
+      textStyle: {
+        content: '文案',
+        fontSize: 14,
+        fontWeight: 400,
+      },
+    },
+  ],
+});
+
 function selectedSession() {
   const session = createEditorSession(baseDocument);
   session.dispatch({ type: 'select', elementIds: ['item'] });
@@ -153,6 +186,31 @@ describe('property edit previews', () => {
     });
   });
 
+  it('merges nested preview fields without dropping sibling subfields', () => {
+    const session = createEditorSession(multiDocument);
+    session.dispatch({
+      type: 'preview-element',
+      elementId: 'label',
+      patch: { textStyle: { fontSize: 20 } },
+    });
+
+    const result = session.dispatch({
+      type: 'preview-element',
+      elementId: 'label',
+      patch: { textStyle: { fontWeight: 700 } },
+    });
+
+    expect(
+      findElement(result.snapshot.previewDocument!, 'label'),
+    ).toMatchObject({
+      textStyle: {
+        content: '文案',
+        fontSize: 20,
+        fontWeight: 700,
+      },
+    });
+  });
+
   it('rejects an invalid preview and keeps the current snapshot', () => {
     const session = selectedSession();
     const before = session.getSnapshot();
@@ -166,6 +224,188 @@ describe('property edit previews', () => {
     expect(result.ok).toBe(false);
     expect(result.snapshot).toBe(before);
     expect(result.diagnostics.length).toBeGreaterThan(0);
+  });
+});
+
+function multiSession() {
+  const session = createEditorSession(multiDocument);
+  session.dispatch({ type: 'select', elementIds: ['one', 'two'] });
+  return session;
+}
+
+function elementById(
+  session: ReturnType<typeof createEditorSession>,
+  id: string,
+) {
+  return session.selectors.elementById(session.getSnapshot(), id);
+}
+
+describe('batch property previews', () => {
+  it('previews several elements and commits them as one undo step', () => {
+    const session = multiSession();
+    const listener = vi.fn();
+    session.subscribe(listener);
+
+    const previewed = session.dispatch({
+      type: 'preview-elements',
+      patches: [
+        { elementId: 'one', patch: { x: 100 } },
+        { elementId: 'two', patch: { x: 200 } },
+      ],
+    });
+
+    expect(previewed.ok).toBe(true);
+    expect(previewed.snapshot.document).toBe(multiDocument);
+    expect(
+      findElement(previewed.snapshot.previewDocument!, 'one'),
+    ).toMatchObject({ x: 100, y: 20 });
+    expect(
+      findElement(previewed.snapshot.previewDocument!, 'two'),
+    ).toMatchObject({ x: 200, y: 60 });
+    expect(session.canUndo()).toBe(false);
+
+    const committed = session.dispatch({ type: 'commit-preview' });
+    expect(committed.snapshot.previewDocument).toBeNull();
+    expect(elementById(session, 'one')).toMatchObject({ x: 100, y: 20 });
+    expect(elementById(session, 'two')).toMatchObject({ x: 200, y: 60 });
+    expect(session.canUndo()).toBe(true);
+
+    const undone = session.dispatch({ type: 'undo' });
+    expect(undone.snapshot.document).toBe(multiDocument);
+    expect(undone.snapshot.selectedElementIds).toEqual(['one', 'two']);
+    expect(session.canUndo()).toBe(false);
+
+    const redone = session.dispatch({ type: 'redo' });
+    expect(session.selectors.elementById(redone.snapshot, 'one')).toMatchObject(
+      { x: 100 },
+    );
+    expect(session.selectors.elementById(redone.snapshot, 'two')).toMatchObject(
+      { x: 200 },
+    );
+  });
+
+  it('applies different element field paths and preserves composite subfields', () => {
+    const session = multiSession();
+
+    const previewed = session.dispatch({
+      type: 'preview-elements',
+      patches: [
+        { elementId: 'one', patch: { x: 100 } },
+        { elementId: 'label', patch: { textStyle: { fontSize: 20 } } },
+      ],
+    });
+
+    expect(previewed.ok).toBe(true);
+    expect(
+      findElement(previewed.snapshot.previewDocument!, 'one'),
+    ).toMatchObject({ x: 100, y: 20, rotation: 15, opacity: 0.8 });
+    expect(
+      findElement(previewed.snapshot.previewDocument!, 'label'),
+    ).toMatchObject({
+      textStyle: { content: '文案', fontSize: 20, fontWeight: 400 },
+    });
+
+    session.dispatch({ type: 'commit-preview' });
+    expect(elementById(session, 'one')).toMatchObject({
+      x: 100,
+      y: 20,
+      rotation: 15,
+      opacity: 0.8,
+    });
+    expect(elementById(session, 'label')).toMatchObject({
+      textStyle: { content: '文案', fontSize: 20, fontWeight: 400 },
+    });
+  });
+
+  it('merges repeated batch previews for the same elements', () => {
+    const session = multiSession();
+    session.dispatch({
+      type: 'preview-elements',
+      patches: [
+        { elementId: 'one', patch: { x: 100 } },
+        { elementId: 'two', patch: { x: 200 } },
+      ],
+    });
+
+    const merged = session.dispatch({
+      type: 'preview-elements',
+      patches: [
+        { elementId: 'one', patch: { y: 90 } },
+        { elementId: 'label', patch: { textStyle: { fontSize: 22 } } },
+      ],
+    });
+
+    expect(findElement(merged.snapshot.previewDocument!, 'one')).toMatchObject({
+      x: 100,
+      y: 90,
+    });
+    expect(findElement(merged.snapshot.previewDocument!, 'two')).toMatchObject({
+      x: 200,
+      y: 60,
+    });
+    expect(
+      findElement(merged.snapshot.previewDocument!, 'label'),
+    ).toMatchObject({ textStyle: { content: '文案', fontSize: 22 } });
+  });
+
+  it('rejects the whole batch when one preview is invalid', () => {
+    const session = multiSession();
+    const before = session.getSnapshot();
+
+    const result = session.dispatch({
+      type: 'preview-elements',
+      patches: [
+        { elementId: 'one', patch: { x: 100 } },
+        { elementId: 'two', patch: { opacity: 2 } },
+      ],
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.snapshot).toBe(before);
+    expect(result.diagnostics.length).toBeGreaterThan(0);
+    expect(session.canUndo()).toBe(false);
+  });
+
+  it('rejects a batch that names a missing element', () => {
+    const session = multiSession();
+    const before = session.getSnapshot();
+
+    const result = session.dispatch({
+      type: 'preview-elements',
+      patches: [
+        { elementId: 'one', patch: { x: 100 } },
+        { elementId: 'missing', patch: { x: 100 } },
+      ],
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.snapshot).toBe(before);
+  });
+
+  it('clears an optional property on every element and restores each value', () => {
+    const session = multiSession();
+    session.dispatch({
+      type: 'preview-elements',
+      patches: [
+        { elementId: 'one', patch: { x: undefined } },
+        { elementId: 'two', patch: { x: undefined } },
+      ],
+    });
+
+    const committed = session.dispatch({ type: 'commit-preview' });
+    expect(committed.ok).toBe(true);
+    expect(elementById(session, 'one')).not.toHaveProperty('x');
+    expect(elementById(session, 'two')).not.toHaveProperty('x');
+    expect(elementById(session, 'one')).toMatchObject({ y: 20 });
+    expect(elementById(session, 'two')).toMatchObject({ y: 60 });
+
+    const undone = session.dispatch({ type: 'undo' });
+    expect(session.selectors.elementById(undone.snapshot, 'one')).toMatchObject(
+      { x: 10 },
+    );
+    expect(session.selectors.elementById(undone.snapshot, 'two')).toMatchObject(
+      { x: 40 },
+    );
   });
 });
 

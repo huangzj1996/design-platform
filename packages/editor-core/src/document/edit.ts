@@ -223,6 +223,25 @@ function applyElementPatch(
 }
 
 /**
+ * Merges two element patches, keeping nested objects deep. `undefined` is a
+ * deletion marker, so a later clear overrides an earlier previewed value.
+ */
+export function mergeElementPatches(
+  base: ElementPatch,
+  patch: ElementPatch,
+): ElementPatch {
+  const next: ElementPatch = { ...base };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) {
+      next[key] = undefined;
+    } else {
+      next[key] = mergePatchValue(next[key], value);
+    }
+  }
+  return next;
+}
+
+/**
  * Removes one element. Removing a frame also removes every descendant.
  */
 export function deleteElement(

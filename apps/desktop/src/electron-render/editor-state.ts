@@ -9,8 +9,8 @@ import {
   type EditorCommand,
   type EditorSession,
   type EditorSnapshot,
-  type ElementPatch,
   type ElementPosition,
+  type ElementPreview,
 } from '@design-ai/editor-core';
 import { errorMessage } from './error-message';
 import type { LayerDropPlacement } from './layer-drop';
@@ -90,9 +90,14 @@ export function previewDocumentOf(state: EditorState): DesignDocument | null {
   return state.snapshot?.previewDocument ?? null;
 }
 
-/** The first selected element id, used by the single-selection editor UI. */
+/** Selected element ids in selection order. */
+export function selectionIdsOf(state: EditorState): readonly string[] {
+  return state.snapshot?.selectedElementIds ?? [];
+}
+
+/** The first selected element id, used by element-scoped commands. */
 export function selectionIdOf(state: EditorState): string | null {
-  return state.snapshot?.selectedElementIds[0] ?? null;
+  return selectionIdsOf(state)[0] ?? null;
 }
 
 /** The inspector expansion stored by the tab's session snapshot. */
@@ -411,17 +416,17 @@ export function renameElementInState(
 }
 
 /**
- * Updates the uncommitted canvas preview. Preview state is view-only: it does
- * not dirty the tab, add history or enter the saved document.
+ * Updates the uncommitted canvas preview for every supplied element patch.
+ * Preview state is view-only: it does not dirty the tab, add history or enter
+ * the saved document. The previews share one transaction and one commit.
  */
-export function previewPropertyInState(
+export function previewPropertiesInState(
   state: EditorState,
-  elementId: string,
-  patch: ElementPatch,
+  previews: readonly ElementPreview[],
 ): EditorState {
   return applyDocumentCommand(
     state,
-    { type: 'preview-element', elementId, patch },
+    { type: 'preview-elements', patches: previews },
     PROPERTY_FAILURE_TITLE,
   );
 }
@@ -475,14 +480,23 @@ function applyViewCommand(
   return result.changed ? { ...state, snapshot: result.snapshot } : state;
 }
 
+/** Replaces the selection with the given ids, in selection order. */
+export function selectElements(
+  state: EditorState,
+  elementIds: readonly string[],
+): EditorState {
+  return applyViewCommand(state, {
+    type: 'select',
+    elementIds,
+  });
+}
+
+/** Selects one element, or clears the selection when the id is null. */
 export function selectElement(
   state: EditorState,
   selectionId: string | null,
 ): EditorState {
-  return applyViewCommand(state, {
-    type: 'select',
-    elementIds: selectionId === null ? [] : [selectionId],
-  });
+  return selectElements(state, selectionId === null ? [] : [selectionId]);
 }
 
 /** Toggles the inspector expansion stored by the tab's session snapshot. */
