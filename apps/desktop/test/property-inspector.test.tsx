@@ -250,6 +250,45 @@ const textDimensionDocument = {
   ],
 };
 
+const textTypographyDocument = {
+  version: 2,
+  children: [
+    {
+      id: 'title',
+      type: 'text',
+      textStyle: {
+        content: '标题',
+        fontFamily: 'Georgia',
+        fontSize: 20,
+        fontWeight: 600,
+        lineHeight: 1.5,
+        textAlign: 'center',
+        textGrowth: 'fixed-width',
+        width: 120,
+      },
+    },
+    {
+      id: 'plain',
+      type: 'text',
+      x: 0,
+      y: 40,
+      textStyle: { content: '纯文本' },
+    },
+    { id: 'box', type: 'rectangle', x: 200, width: 20, height: 20 },
+  ],
+};
+
+const autoGrowthDocument = {
+  version: 2,
+  children: [
+    {
+      id: 'grow',
+      type: 'text',
+      textStyle: { content: '自适应标题', fontSize: 16 },
+    },
+  ],
+};
+
 async function writeJson(name: string, value: unknown): Promise<string> {
   const filePath = path.join(directory, name);
   await writeFile(filePath, JSON.stringify(value), 'utf8');
@@ -418,6 +457,25 @@ async function pressKey(
     );
   });
   await settle(3);
+}
+
+/** Dispatches a cancelable keydown on a property field and returns it. */
+async function pressPropertyKey(
+  label: string,
+  key: string,
+  options: KeyboardEventInit = {},
+): Promise<KeyboardEvent> {
+  const event = new KeyboardEvent('keydown', {
+    key,
+    bubbles: true,
+    cancelable: true,
+    ...options,
+  });
+  await act(async () => {
+    propertyInput(label).dispatchEvent(event);
+  });
+  await settle(3);
+  return event;
 }
 
 async function blur(label: string): Promise<void> {
@@ -1228,6 +1286,278 @@ describe('config-driven layout properties', () => {
     expect((saved.children as Array<Record<string, unknown>>)[0]).toMatchObject(
       { id: 'board', padding: ['$inset', 10, 15, 30] },
     );
+  });
+});
+
+describe('text typography inspector', () => {
+  it('shows the text group only for text elements', async () => {
+    await startWithDocument('text-group.json', textTypographyDocument);
+    await selectLayer('title');
+
+    expect(propertyControl('property-group-text')).not.toBeNull();
+    expect(propertyInput('文案').value).toBe('标题');
+    expect(propertyInput('字体').value).toBe('Georgia');
+    expect(propertyInput('字号').value).toBe('20');
+    expect(propertyInput('字重').value).toBe('600');
+    expect(propertyInput('行高').value).toBe('1.5');
+    expect(propertySelect('水平对齐').value).toBe('center');
+    expect(propertySelect('文本自适应').value).toBe('fixed-width');
+    expect(
+      propertyControl('property-fontSize')?.parentElement?.textContent,
+    ).toContain('px');
+    expect(
+      propertyControl('property-lineHeight')?.parentElement?.textContent,
+    ).toContain('×');
+
+    await selectLayer('box');
+    expect(propertyControl('property-group-text')).toBeNull();
+  });
+
+  it('shows text typography defaults without writing them', async () => {
+    const filePath = await startWithDocument('text-defaults.json', {
+      version: 2,
+      children: [
+        { id: 'default-text', type: 'text', textStyle: { content: '默认' } },
+      ],
+    });
+    await selectLayer('default-text');
+
+    expect(propertyInput('字体').value).toBe('sans-serif');
+    expect(propertyInput('字号').value).toBe('16');
+    expect(propertyInput('字重').value).toBe('400');
+    expect(propertyInput('行高').value).toBe('1.2');
+    expect(propertySelect('水平对齐').value).toBe('');
+    expect(propertySelect('文本自适应').value).toBe('');
+    for (const id of [
+      'fontFamily',
+      'fontSize',
+      'fontWeight',
+      'lineHeight',
+      'textAlign',
+      'textGrowth',
+    ]) {
+      expect(propertyControl(`property-${id}-default`)).not.toBeNull();
+    }
+
+    await requestClose();
+    expect(writeLog).toHaveLength(0);
+    const saved = await readSaved(filePath);
+    const textStyle = (
+      savedItem(saved) as { textStyle: Record<string, unknown> }
+    ).textStyle;
+    expect(textStyle).toEqual({ content: '默认' });
+  });
+
+  it('previews typography edits and commits one undo step per field', async () => {
+    const filePath = await startWithDocument(
+      'text-typography.json',
+      textTypographyDocument,
+    );
+    await selectLayer('title');
+
+    // Several keystrokes stay one draft and one history step.
+    await setInput('字号', '2');
+    await setInput('字号', '28');
+    expect(sceneNode('title').node).toMatchObject({ fontSize: 28 });
+    expect(sceneNode('title').box.height).toBe(42);
+    expect(buttonByText('撤销').disabled).toBe(true);
+    await pressKey('字号', 'Enter');
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    await setInput('行高', '2');
+    expect(sceneNode('title').node).toMatchObject({
+      lineHeight: { type: 'percent', value: 2 },
+    });
+    expect(sceneNode('title').box.height).toBe(56);
+    await pressKey('行高', 'Enter');
+
+    await setInput('字体', 'Inter');
+    await pressKey('字体', 'Enter');
+    expect(sceneNode('title').node).toMatchObject({ fontFamily: 'Inter' });
+
+    await setInput('字重', '700');
+    await pressKey('字重', 'Enter');
+    expect(sceneNode('title').node).toMatchObject({ fontWeight: 700 });
+
+    await selectOption('水平对齐', 'right');
+    expect(sceneNode('title').node).toMatchObject({ textAlign: 'right' });
+
+    // Each completed field restores separately.
+    await clickButton('撤销');
+    expect(propertySelect('水平对齐').value).toBe('center');
+    await clickButton('撤销');
+    expect(propertyInput('字重').value).toBe('600');
+    await clickButton('撤销');
+    expect(propertyInput('字体').value).toBe('Georgia');
+    await clickButton('撤销');
+    expect(propertyInput('行高').value).toBe('1.5');
+    expect(sceneNode('title').box.height).toBe(42);
+    await clickButton('撤销');
+    expect(propertyInput('字号').value).toBe('20');
+    expect(sceneNode('title').box.height).toBe(30);
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    for (let step = 0; step < 5; step += 1) {
+      await clickButton('重做');
+    }
+    expect(propertyInput('字号').value).toBe('28');
+    expect(propertyInput('字体').value).toBe('Inter');
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    const textStyle = (
+      savedItem(saved) as { textStyle: Record<string, unknown> }
+    ).textStyle;
+    expect(textStyle).toMatchObject({
+      content: '标题',
+      fontFamily: 'Inter',
+      fontSize: 28,
+      fontWeight: 700,
+      lineHeight: 2,
+      textAlign: 'right',
+      textGrowth: 'fixed-width',
+      width: 120,
+    });
+
+    await openJson(filePath);
+    await clickButton('打开设计稿');
+    await selectLayer('title');
+    expect(propertyInput('字体').value).toBe('Inter');
+    expect(propertyInput('字号').value).toBe('28');
+    expect(propertyInput('字重').value).toBe('700');
+    expect(propertyInput('行高').value).toBe('2');
+    expect(propertySelect('水平对齐').value).toBe('right');
+    expect(sceneNode('title').node).toMatchObject({
+      fontFamily: 'Inter',
+      fontSize: 28,
+      fontWeight: 700,
+      lineHeight: { type: 'percent', value: 2 },
+      textAlign: 'right',
+    });
+  });
+
+  it('keeps multiline Enter, commits on Ctrl+Enter and cancels with Escape', async () => {
+    const filePath = await startWithDocument(
+      'text-multiline.json',
+      textTypographyDocument,
+    );
+    await selectLayer('title');
+
+    await setInput('文案', '第一行\n第二行');
+    expect(propertyInput('文案').value).toBe('第一行\n第二行');
+    expect(sceneNode('title').text).toBe('第一行\n第二行');
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    // Enter stays inside the textarea and does not complete the edit.
+    const enter = await pressPropertyKey('文案', 'Enter');
+    expect(enter.defaultPrevented).toBe(false);
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    const commit = await pressPropertyKey('文案', 'Enter', { ctrlKey: true });
+    expect(commit.defaultPrevented).toBe(true);
+    expect(buttonByText('撤销').disabled).toBe(false);
+    expect(sceneNode('title').text).toBe('第一行\n第二行');
+
+    await clickButton('撤销');
+    expect(propertyInput('文案').value).toBe('标题');
+    expect(sceneNode('title').text).toBe('标题');
+    await clickButton('重做');
+    expect(propertyInput('文案').value).toBe('第一行\n第二行');
+
+    // Escape restores the committed content and the canvas.
+    await setInput('文案', '临时内容');
+    expect(sceneNode('title').text).toBe('临时内容');
+    const escape = await pressPropertyKey('文案', 'Escape');
+    expect(escape.defaultPrevented).toBe(true);
+    expect(propertyInput('文案').value).toBe('第一行\n第二行');
+    expect(sceneNode('title').text).toBe('第一行\n第二行');
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    // Losing focus also completes the multiline edit as one history step.
+    await setInput('文案', '失焦完成');
+    await blur('文案');
+    expect(sceneNode('title').text).toBe('失焦完成');
+    expect(buttonByText('撤销').disabled).toBe(false);
+    await clickButton('撤销');
+    expect(propertyInput('文案').value).toBe('第一行\n第二行');
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(
+      (savedItem(saved) as { textStyle: { content: string } }).textStyle
+        .content,
+    ).toBe('第一行\n第二行');
+
+    await openJson(filePath);
+    await clickButton('打开设计稿');
+    await selectLayer('title');
+    expect(propertyInput('文案').value).toBe('第一行\n第二行');
+    expect(sceneNode('title').text).toBe('第一行\n第二行');
+  });
+
+  it('syncs layout sizes and reasons when switching text growth', async () => {
+    const filePath = await startWithDocument(
+      'text-growth.json',
+      autoGrowthDocument,
+    );
+    await selectLayer('grow');
+
+    expect(propertyInput('宽度').disabled).toBe(true);
+    expect(propertyInput('高度').disabled).toBe(true);
+    expect(
+      propertyControl('property-width-disabled-reason')?.textContent,
+    ).toContain('自适应');
+    expect(sceneNode('grow').box).toMatchObject({ width: 80, height: 19.2 });
+
+    await selectOption('文本自适应', 'fixed-width');
+    expect(buttonByText('撤销').disabled).toBe(false);
+    expect(propertyInput('宽度').disabled).toBe(false);
+    expect(propertyInput('宽度').value).toBe('80');
+    expect(propertyInput('高度').disabled).toBe(true);
+    expect(
+      propertyControl('property-height-disabled-reason')?.textContent,
+    ).toContain('文字内容');
+
+    await setInput('宽度', '50');
+    await pressKey('宽度', 'Enter');
+    expect(sceneNode('grow').box).toMatchObject({ width: 50, height: 38.4 });
+
+    await selectOption('文本自适应', 'fixed-width-height');
+    expect(propertyInput('高度').disabled).toBe(false);
+    expect(propertyInput('高度').value).toBe('38.4');
+    expect(propertyInput('宽度').value).toBe('50');
+
+    await setInput('高度', '60');
+    await pressKey('高度', 'Enter');
+    expect(sceneNode('grow').box).toMatchObject({ width: 50, height: 60 });
+
+    await selectOption('文本自适应', 'auto');
+    expect(propertyInput('宽度').disabled).toBe(true);
+    expect(propertyInput('高度').disabled).toBe(true);
+    expect(
+      propertyControl('property-width-disabled-reason')?.textContent,
+    ).toContain('自适应');
+    expect(sceneNode('grow').box).toMatchObject({ width: 80, height: 19.2 });
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    const textStyle = (
+      savedItem(saved) as { textStyle: Record<string, unknown> }
+    ).textStyle;
+    expect(textStyle).toMatchObject({
+      content: '自适应标题',
+      fontSize: 16,
+      textGrowth: 'auto',
+    });
+    expect(textStyle.width).toBeUndefined();
+    expect(textStyle.height).toBeUndefined();
+
+    await openJson(filePath);
+    await clickButton('打开设计稿');
+    await selectLayer('grow');
+    expect(propertyInput('宽度').disabled).toBe(true);
+    expect(propertyInput('高度').disabled).toBe(true);
+    expect(sceneNode('grow').box).toMatchObject({ width: 80, height: 19.2 });
   });
 });
 

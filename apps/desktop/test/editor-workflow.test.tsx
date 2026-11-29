@@ -380,6 +380,7 @@ describe('desktop editing workflow', () => {
     await clickButton('打开设计稿');
     await click(layerRow('title'));
     await setInput('文案', '第一次编辑');
+    await pressKey('文案', 'Enter', { ctrlKey: true });
     await act(async () => {
       vi.advanceTimersByTime(1500);
       await Promise.resolve();
@@ -387,6 +388,7 @@ describe('desktop editing workflow', () => {
     expect(saveCalls).toHaveLength(0);
 
     await setInput('文案', '最后一次编辑');
+    await pressKey('文案', 'Enter', { ctrlKey: true });
     await act(async () => {
       vi.advanceTimersByTime(1999);
       await Promise.resolve();
@@ -701,6 +703,79 @@ describe('desktop editing workflow', () => {
     }
   });
 
+  it('edits text typography, multiline content and growth across save and reopen', async () => {
+    const filePath = await writeJson('typography.json', frameWithText);
+    await setOpenFile(filePath);
+    await renderApp();
+    await clickButton('打开设计稿');
+    await click(layerRow('caption'));
+
+    await setInput('文案', '第一行\n第二行');
+    await pressKey('文案', 'Enter', { ctrlKey: true });
+    expect(sceneNode('caption').text).toBe('第一行\n第二行');
+
+    await setInput('字体', 'Inter');
+    await pressKey('字体', 'Enter');
+    await setInput('字号', '18');
+    await pressKey('字号', 'Enter');
+    await setInput('字重', '700');
+    await pressKey('字重', 'Enter');
+    await setInput('行高', '1.8');
+    await pressKey('行高', 'Enter');
+    await selectOption('水平对齐', 'center');
+    await selectOption('文本自适应', 'fixed-width-height');
+
+    expect(sceneNode('caption').node).toMatchObject({
+      fontFamily: 'Inter',
+      fontSize: 18,
+      fontWeight: 700,
+      lineHeight: { type: 'percent', value: 1.8 },
+      textAlign: 'center',
+      textWrap: 'break',
+    });
+    expect(sceneNode('caption').box).toMatchObject({
+      width: 54,
+      height: 64.8,
+    });
+
+    await requestClose();
+    expect(confirmCloseCalls).toBe(1);
+
+    const saved = savedFileAsText(await readFile(filePath, 'utf8')) as {
+      children: Array<{ children: Array<Record<string, unknown>> }>;
+    };
+    const caption = saved.children[0]?.children[1] ?? {};
+    expect(caption).toMatchObject({
+      id: 'caption',
+      type: 'text',
+      textStyle: {
+        content: '第一行\n第二行',
+        fontFamily: 'Inter',
+        fontSize: 18,
+        fontWeight: 700,
+        lineHeight: 1.8,
+        textAlign: 'center',
+        textGrowth: 'fixed-width-height',
+        width: 54,
+        height: 64.8,
+      },
+    });
+
+    await setOpenFile(filePath);
+    await clickButton('打开设计稿');
+    await click(layerRow('caption'));
+    expect(propertyInput('字号').value).toBe('18');
+    expect(propertyInput('字体').value).toBe('Inter');
+    expect(propertyInput('行高').value).toBe('1.8');
+    expect(propertyInput('宽度').disabled).toBe(false);
+    expect(propertyInput('高度').disabled).toBe(false);
+    expect(sceneNode('caption').text).toBe('第一行\n第二行');
+    expect(sceneNode('caption').box).toMatchObject({
+      width: 54,
+      height: 64.8,
+    });
+  });
+
   it('saves the current draft before switching and applies the opened document', async () => {
     const firstPath = await writeJson('first.json', frameWithText);
     const secondPath = await writeJson('second.json', {
@@ -877,6 +952,7 @@ describe('desktop editing workflow', () => {
 
     failWrites = true;
     await setInput('文案', '第一次失败');
+    await pressKey('文案', 'Enter', { ctrlKey: true });
     await settle(120);
     expect(
       container.querySelector('[data-testid="save-error"]'),
@@ -885,6 +961,7 @@ describe('desktop editing workflow', () => {
 
     failWrites = false;
     await setInput('文案', '下一次合法编辑');
+    await pressKey('文案', 'Enter', { ctrlKey: true });
     await settle(120);
 
     expect(container.querySelector('[data-testid="save-error"]')).toBeNull();
@@ -1156,8 +1233,10 @@ describe('desktop editing workflow', () => {
     await click(layerRow('title'));
 
     await setInput('文案', '写入中的第一次编辑');
+    await pressKey('文案', 'Enter', { ctrlKey: true });
     await firstSaveStarted;
     await setInput('文案', '写入期间的新编辑');
+    await pressKey('文案', 'Enter', { ctrlKey: true });
     releaseFirstWrite();
     await settle();
 

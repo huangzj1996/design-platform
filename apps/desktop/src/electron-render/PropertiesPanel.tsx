@@ -32,7 +32,7 @@ import {
   Square,
   Type,
 } from 'lucide-react';
-import type { ChangeEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { useId, useMemo, useState } from 'react';
 import { ELEMENT_TYPE_LABELS, selectionLabel } from './element-labels';
 import {
@@ -66,7 +66,6 @@ interface PropertiesPanelProps extends InspectorFieldsProps {
   onToggle: () => void;
 }
 
-type TextElement = Extract<DesignElement, { type: 'text' }>;
 type IconElement = Extract<DesignElement, { type: 'icon' }>;
 
 const CHILD_TYPES: readonly ElementType[] = [
@@ -94,79 +93,6 @@ const ALIGNMENT_BUTTONS: ReadonlyArray<{
   { alignment: 'middle', label: '垂直居中', icon: AlignCenterVertical },
   { alignment: 'bottom', label: '底部对齐', icon: AlignEndVertical },
 ];
-
-function numericOrUndefined(value: unknown): number | undefined {
-  return typeof value === 'number' ? value : undefined;
-}
-
-interface NumberFieldProps {
-  label: string;
-  prefix?: ReactNode;
-  suffix?: string;
-  value: number | undefined;
-  min?: number;
-  max?: number;
-  step?: number | 'any';
-  disabled?: boolean;
-  onChange: (value: number | undefined) => void;
-}
-
-function NumberField({
-  label,
-  prefix = label,
-  suffix,
-  value,
-  min,
-  max,
-  step,
-  disabled = false,
-  onChange,
-}: NumberFieldProps) {
-  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const input = event.target.value;
-    if (input === '') {
-      onChange(undefined);
-      return;
-    }
-    const parsed = event.target.valueAsNumber;
-    if (!Number.isFinite(parsed)) {
-      return;
-    }
-    if (min !== undefined && parsed < min) {
-      return;
-    }
-    if (max !== undefined && parsed > max) {
-      return;
-    }
-    onChange(parsed);
-  };
-
-  return (
-    <label className={CONTROL_CLASS}>
-      {prefix === null ? null : (
-        <span aria-hidden="true" className="shrink-0">
-          {prefix}
-        </span>
-      )}
-      <input
-        type="number"
-        aria-label={label}
-        min={min}
-        max={max}
-        step={step}
-        disabled={disabled}
-        value={value ?? ''}
-        onChange={handleChange}
-        className={INPUT_CLASS}
-      />
-      {suffix ? (
-        <span aria-hidden="true" className="font-mono text-[#171717]">
-          {suffix}
-        </span>
-      ) : null}
-    </label>
-  );
-}
 
 interface TextFieldProps {
   label: string;
@@ -262,60 +188,6 @@ function AlignmentSection({
           </button>
         ))}
       </div>
-    </Section>
-  );
-}
-
-function TextFields({ element, onUpdate }: ElementFieldsProps<TextElement>) {
-  const updateStyle = (patch: Partial<TextElement['textStyle']>) => {
-    onUpdate({ textStyle: { ...element.textStyle, ...patch } });
-  };
-
-  return (
-    <Section title="文字" testId="text-section">
-      <label className="flex flex-col gap-1 text-[11px] text-[#666666]">
-        <span>文案</span>
-        <textarea
-          aria-label="文案"
-          rows={3}
-          value={element.textStyle.content}
-          onChange={(event) => updateStyle({ content: event.target.value })}
-          className="resize-none rounded-lg border border-[#E3E3E3] bg-[#F8F8F8] px-2 py-1.5 text-[12px] text-[#262626] outline-none"
-        />
-      </label>
-      <div className="flex gap-2">
-        <NumberField
-          label="字号"
-          value={numericOrUndefined(element.textStyle.fontSize)}
-          min={1}
-          onChange={(value) => updateStyle({ fontSize: value })}
-        />
-        <NumberField
-          label="字重"
-          value={numericOrUndefined(element.textStyle.fontWeight)}
-          min={1}
-          onChange={(value) => updateStyle({ fontWeight: value })}
-        />
-      </div>
-      <label className={CONTROL_CLASS}>
-        <span className="shrink-0">对齐</span>
-        <select
-          aria-label="文字对齐"
-          value={element.textStyle.textAlign ?? 'left'}
-          onChange={(event) =>
-            updateStyle({
-              textAlign: event.target
-                .value as TextElement['textStyle']['textAlign'],
-            })
-          }
-          className="min-w-0 flex-1 bg-transparent text-[12px] text-[#262626] outline-none"
-        >
-          <option value="left">左对齐</option>
-          <option value="center">居中</option>
-          <option value="right">右对齐</option>
-          <option value="justify">两端对齐</option>
-        </select>
-      </label>
     </Section>
   );
 }
@@ -535,9 +407,6 @@ function InspectorFields({
             />
           ))}
 
-          {element.type === 'text' ? (
-            <TextFields element={element} onUpdate={onUpdate} />
-          ) : null}
           {element.type === 'icon' ? (
             <IconFields element={element} onUpdate={onUpdate} />
           ) : null}

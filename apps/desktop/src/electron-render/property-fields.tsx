@@ -42,8 +42,10 @@ import { FillPropertyControl } from './fill-control';
 import { PropertyDraftContext } from './property-drafts';
 
 type FrameElement = Extract<DesignElement, { type: 'frame' }>;
+type TextElement = Extract<DesignElement, { type: 'text' }>;
 type DimensionAxis = 'width' | 'height';
 type DimensionModeName = 'fixed' | 'fit_content' | 'fill_container';
+type TextGrowth = NonNullable<TextElement['textStyle']['textGrowth']>;
 
 const DEFAULT_BADGE_CLASS =
   'shrink-0 rounded bg-[#EDEDED] px-1 text-[10px] text-[#777777]';
@@ -67,6 +69,7 @@ const UNIT_SUFFIXES: Readonly<Record<PropertyUnit, string>> = {
   px: 'px',
   deg: '°',
   '%': '%',
+  x: '×',
 };
 
 const DIMENSION_MODES: ReadonlyArray<{
@@ -100,6 +103,17 @@ const ENUM_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> =
     },
     strokeAlignment: { inner: '内侧', center: '居中', outer: '外侧' },
     strokeStyle: { solid: '实线', dashed: '虚线', dotted: '点线' },
+    textAlign: {
+      left: '左对齐',
+      center: '居中',
+      right: '右对齐',
+      justify: '两端对齐',
+    },
+    textGrowth: {
+      auto: '自适应',
+      'fixed-width': '固定宽度',
+      'fixed-width-height': '固定宽高',
+    },
   };
 
 const ENUM_DEFAULT_VALUES: Readonly<Record<string, string>> = {
@@ -108,6 +122,13 @@ const ENUM_DEFAULT_VALUES: Readonly<Record<string, string>> = {
   align: 'start',
   strokeAlignment: 'center',
   strokeStyle: 'solid',
+  textAlign: 'left',
+  textGrowth: 'auto',
+};
+
+/** Document defaults shown for optional string properties. */
+const STRING_DEFAULT_VALUES: Readonly<Record<string, string>> = {
+  fontFamily: 'sans-serif',
 };
 
 /** Names the stored default next to the clearing option. */
@@ -209,6 +230,9 @@ const PROPERTY_RULES: Readonly<Record<string, PropertyRule>> = {
   cornerRadius: { defaultValue: 0, min: 0 },
   gap: { defaultValue: 0, min: 0, disabledReason: gapDisabledReason },
   strokeWidth: { defaultValue: 1, min: 0 },
+  fontSize: { defaultValue: 16, min: 1 },
+  fontWeight: { defaultValue: 400, min: 1, max: 1000, step: 1 },
+  lineHeight: { defaultValue: 1.2, min: 0.01, step: 'any' },
 };
 
 type FillLayer = NonNullable<DesignElement['fill']>[number];
@@ -672,6 +696,161 @@ function NumberDraftInput({
   );
 }
 
+interface StringDraftInputProps {
+  label: string;
+  testId: string;
+  value: string;
+  /** Multiline drafts keep Enter for newlines and complete on Ctrl+Enter. */
+  multiline?: boolean;
+  placeholder?: string;
+  showDefault?: boolean;
+  /** Previewed when the field is emptied; `undefined` clears an optional leaf. */
+  emptyValue: string | undefined;
+  /** Resets the local draft whenever this identity changes. */
+  observedKey: unknown;
+  /** Resets the draft after a committed edit, such as Ctrl+S or undo. */
+  committedKey: unknown;
+  onPreviewValue: (value: string | undefined) => void;
+  onCommit: () => void;
+  onCancel: () => void;
+}
+
+/**
+ * Text editor shared by the config-driven string controls. Every keystroke
+ * previews; single-line fields complete on Enter, multiline fields complete
+ * on Ctrl+Enter, and both complete on blur. Escape restores the committed
+ * value and the canvas.
+ */
+function StringDraftInput({
+  label,
+  testId,
+  value,
+  multiline = false,
+  placeholder,
+  showDefault = false,
+  emptyValue,
+  observedKey,
+  committedKey,
+  onPreviewValue,
+  onCommit,
+  onCancel,
+}: StringDraftInputProps) {
+  const [draft, setDraftState] = useState<string | null>(null);
+  const draftRef = useRef<string | null>(null);
+  const cancelledRef = useRef(false);
+
+  // Switching selection, committing or undoing starts from the document
+  // value instead of carrying the previous draft into the new state.
+  useEffect(() => {
+    draftRef.current = null;
+    cancelledRef.current = false;
+    setDraftState(null);
+  }, [observedKey, committedKey]);
+
+  const setDraft = (next: string | null) => {
+    draftRef.current = next;
+    setDraftState(next);
+  };
+
+  const preview = (text: string) => {
+    // Typing after a cancelled edit starts a fresh draft, even if the blur
+    // that followed Escape did not fire (for example, a synthetic key event).
+    cancelledRef.current = false;
+    setDraft(text);
+    onPreviewValue(text === '' ? emptyValue : text);
+  };
+
+  const commit = () => {
+    if (draftRef.current === null) {
+      return;
+    }
+    onCommit();
+    setDraft(null);
+  };
+
+  const cancel = () => {
+    cancelledRef.current = true;
+    setDraft(null);
+    onCancel();
+  };
+
+  const handleChange = (
+    event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
+  ) => {
+    preview(event.target.value);
+  };
+
+  const handleKeyDown = (
+    event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>,
+  ) => {
+    if (event.key === 'Enter') {
+      if (multiline && !event.ctrlKey) {
+        return;
+      }
+      event.preventDefault();
+      commit();
+      event.currentTarget.blur();
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      cancel();
+      event.currentTarget.blur();
+    }
+  };
+
+  const handleBlur = () => {
+    if (cancelledRef.current) {
+      cancelledRef.current = false;
+      return;
+    }
+    commit();
+  };
+
+  const displayValue = draft ?? value;
+  const fieldProps = {
+    'aria-label': label,
+    'data-testid': testId,
+    value: displayValue,
+    placeholder,
+    onChange: handleChange,
+    onKeyDown: handleKeyDown,
+    onBlur: handleBlur,
+  };
+
+  if (multiline) {
+    return (
+      <label className="col-span-2 flex flex-col gap-1 text-[11px] text-[#666666]">
+        <span>{label}</span>
+        <textarea
+          {...fieldProps}
+          rows={3}
+          className="resize-none rounded-lg border border-[#E3E3E3] bg-[#F8F8F8] px-2 py-1.5 text-[12px] text-[#262626] outline-none"
+        />
+      </label>
+    );
+  }
+
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <label className={CONTROL_CLASS}>
+        <span className="shrink-0">{label}</span>
+        <input {...fieldProps} type="text" className={INPUT_CLASS} />
+        {showDefault ? (
+          <span
+            data-testid={`${testId}-default`}
+            title="使用默认值"
+            className={DEFAULT_BADGE_CLASS}
+          >
+            默认
+          </span>
+        ) : null}
+      </label>
+    </div>
+  );
+}
+
 interface PropertyControlProps {
   property: PropertyDefinition;
   document: DesignDocument;
@@ -749,6 +928,172 @@ function NumberPropertyControl({
         reason={display.disabledReason}
       />
     </div>
+  );
+}
+
+interface StringContextState {
+  readonly context: PropertyRuleContext;
+  readonly path: string;
+  readonly raw: unknown;
+  readonly value: string | undefined;
+}
+
+/** Config-driven text editor for string properties such as font family. */
+function StringPropertyControl({
+  property,
+  document,
+  contexts,
+  onPreview,
+  onCommit,
+  onCancel,
+}: PropertyControlProps) {
+  const states: StringContextState[] = contexts.map((context) => {
+    const path = resolvePropertyPath(property, context.element.type);
+    const raw = getPropertyValue(context.element, path);
+    const resolved = resolveVariableValue(raw, context.variables);
+    return {
+      context,
+      path,
+      raw,
+      value: typeof resolved === 'string' ? resolved : undefined,
+    };
+  });
+  const first = states[0];
+  if (first === undefined) {
+    return null;
+  }
+  const mixed = states.some((state) => state.value !== first.value);
+  const allDefault = states.every((state) => state.raw === undefined);
+  const defaultValue = STRING_DEFAULT_VALUES[property.id];
+  const displayValue = mixed ? '' : (first.value ?? defaultValue ?? '');
+
+  return (
+    <StringDraftInput
+      label={property.label}
+      testId={`property-${property.id}`}
+      value={displayValue}
+      multiline={property.id === 'content'}
+      placeholder={mixed ? '混合' : undefined}
+      showDefault={property.optional && allDefault && !mixed}
+      emptyValue={property.optional ? undefined : ''}
+      observedKey={selectionKeyOf(contexts)}
+      committedKey={document}
+      onPreviewValue={(value) =>
+        onPreview(
+          states.map((state) => ({
+            elementId: state.context.element.id,
+            patch: propertyPatch(state.path, value),
+          })),
+        )
+      }
+      onCommit={onCommit}
+      onCancel={onCancel}
+    />
+  );
+}
+
+/** Rounds a resolved layout metric for a fixed text dimension declaration. */
+function roundedDimension(value: number | undefined): number {
+  return Math.round((value ?? 0) * 100) / 100;
+}
+
+type TextGrowthChoice = TextGrowth | '';
+
+interface TextGrowthState {
+  readonly context: PropertyRuleContext;
+  readonly raw: unknown;
+  readonly value: string;
+  readonly width: unknown;
+  readonly height: unknown;
+}
+
+/**
+ * Patch for switching one text to a growth mode. Modes that own a dimension
+ * record the size the text currently shows, keeping the visual result stable;
+ * axes left to the content lose their declarations.
+ */
+function textGrowthPatch(
+  state: TextGrowthState,
+  next: TextGrowthChoice,
+): ElementPatch {
+  if (next === '' || next === 'auto') {
+    return {
+      textStyle: {
+        textGrowth: next === '' ? undefined : next,
+        width: undefined,
+        height: undefined,
+      },
+    };
+  }
+  const variables = state.context.variables;
+  const declaredWidth = resolvedNumber(state.width, variables);
+  const declaredHeight = resolvedNumber(state.height, variables);
+  const width =
+    declaredWidth === undefined
+      ? roundedDimension(state.context.resolvedWidth)
+      : state.width;
+  if (next === 'fixed-width') {
+    return {
+      textStyle: { textGrowth: next, width, height: undefined },
+    };
+  }
+  const height =
+    declaredHeight === undefined
+      ? roundedDimension(state.context.resolvedHeight)
+      : state.height;
+  return { textStyle: { textGrowth: next, width, height } };
+}
+
+/**
+ * Text growth editor. Picking a mode completes one edit and writes the
+ * dimension declarations that mode requires, so the layout group immediately
+ * shows the sizes the text now owns and the axes it leaves to its content.
+ */
+function TextGrowthPropertyControl({
+  property,
+  contexts,
+  onPreview,
+  onCommit,
+}: PropertyControlProps) {
+  const states: TextGrowthState[] = contexts.map((context) => {
+    const path = resolvePropertyPath(property, context.element.type);
+    const raw = getPropertyValue(context.element, path);
+    const resolved = resolveVariableValue(raw, context.variables);
+    return {
+      context,
+      raw,
+      value: typeof resolved === 'string' ? resolved : '',
+      width: getPropertyValue(context.element, 'textStyle.width'),
+      height: getPropertyValue(context.element, 'textStyle.height'),
+    };
+  });
+  const first = states[0];
+  if (first === undefined) {
+    return null;
+  }
+  const mixed = states.some((state) => state.value !== first.value);
+  const isDefault = states.every((state) => state.raw === undefined);
+  const displayValue = mixed ? '' : first.value;
+
+  const change = (next: TextGrowthChoice) => {
+    onPreview(
+      states.map((state) => ({
+        elementId: state.context.element.id,
+        patch: textGrowthPatch(state, next),
+      })),
+    );
+    onCommit();
+  };
+
+  return (
+    <EnumSelectControl
+      property={property}
+      value={displayValue}
+      mixed={mixed}
+      isDefault={isDefault}
+      disabledReason={undefined}
+      onChange={(next) => change(next as TextGrowthChoice)}
+    />
   );
 }
 
@@ -1070,6 +1415,73 @@ function PaddingPropertyControl({
   );
 }
 
+interface EnumSelectControlProps {
+  property: PropertyDefinition;
+  value: string;
+  /** Whether the selected elements hold different values. */
+  mixed: boolean;
+  isDefault: boolean;
+  disabledReason: string | undefined;
+  onChange: (value: string) => void;
+}
+
+/** Shared enum markup; each control decides how a selection is committed. */
+function EnumSelectControl({
+  property,
+  value,
+  mixed,
+  isDefault,
+  disabledReason,
+  onChange,
+}: EnumSelectControlProps) {
+  const labels = ENUM_LABELS[property.id] ?? {};
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <label
+        className={`${CONTROL_CLASS} ${disabledReason === undefined ? '' : 'opacity-60'}`}
+      >
+        <span className="shrink-0">{property.label}</span>
+        <select
+          aria-label={property.label}
+          data-testid={`property-${property.id}`}
+          value={value}
+          disabled={disabledReason !== undefined}
+          onChange={(event) => onChange(event.target.value)}
+          className="min-w-0 flex-1 appearance-none bg-transparent text-[11px] text-[#333333] outline-none"
+        >
+          {mixed ? (
+            <option value="">混合</option>
+          ) : property.optional ? (
+            <option value="">{defaultEnumLabel(property, labels)}</option>
+          ) : null}
+          {(property.enumValues ?? []).map((enumValue) => (
+            <option
+              key={enumValue}
+              value={enumValue}
+              data-testid={`property-${property.id}-${enumValue}`}
+            >
+              {labels[enumValue] ?? enumValue}
+            </option>
+          ))}
+        </select>
+        {isDefault ? (
+          <span
+            data-testid={`property-${property.id}-default`}
+            title="使用默认值"
+            className={DEFAULT_BADGE_CLASS}
+          >
+            默认
+          </span>
+        ) : null}
+      </label>
+      <DisabledReason
+        testId={`property-${property.id}-disabled-reason`}
+        reason={disabledReason}
+      />
+    </div>
+  );
+}
+
 /** Selection-driven enum editor; picking a value completes one edit. */
 function EnumPropertyControl({
   property,
@@ -1077,7 +1489,6 @@ function EnumPropertyControl({
   onPreview,
   onCommit,
 }: PropertyControlProps) {
-  const labels = ENUM_LABELS[property.id] ?? {};
   const fallback = ENUM_DEFAULT_VALUES[property.id] ?? property.enumValues?.[0];
   const states = contexts.map((context) => {
     const path = resolvePropertyPath(property, context.element.type);
@@ -1111,57 +1522,20 @@ function EnumPropertyControl({
         : (fallback ?? '')
       : first.value;
 
-  const change = (next: string) => {
-    onPreview(
-      propertyPreviews(property, contexts, next === '' ? undefined : next),
-    );
-    onCommit();
-  };
-
   return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <label
-        className={`${CONTROL_CLASS} ${disabledReason === undefined ? '' : 'opacity-60'}`}
-      >
-        <span className="shrink-0">{property.label}</span>
-        <select
-          aria-label={property.label}
-          data-testid={`property-${property.id}`}
-          value={displayValue}
-          disabled={disabledReason !== undefined}
-          onChange={(event) => change(event.target.value)}
-          className="min-w-0 flex-1 appearance-none bg-transparent text-[11px] text-[#333333] outline-none"
-        >
-          {mixed ? (
-            <option value="">混合</option>
-          ) : property.optional ? (
-            <option value="">{defaultEnumLabel(property, labels)}</option>
-          ) : null}
-          {(property.enumValues ?? []).map((enumValue) => (
-            <option
-              key={enumValue}
-              value={enumValue}
-              data-testid={`property-${property.id}-${enumValue}`}
-            >
-              {labels[enumValue] ?? enumValue}
-            </option>
-          ))}
-        </select>
-        {isDefault ? (
-          <span
-            data-testid={`property-${property.id}-default`}
-            title="使用默认值"
-            className={DEFAULT_BADGE_CLASS}
-          >
-            默认
-          </span>
-        ) : null}
-      </label>
-      <DisabledReason
-        testId={`property-${property.id}-disabled-reason`}
-        reason={disabledReason}
-      />
-    </div>
+    <EnumSelectControl
+      property={property}
+      value={displayValue}
+      mixed={mixed}
+      isDefault={isDefault}
+      disabledReason={disabledReason}
+      onChange={(next) => {
+        onPreview(
+          propertyPreviews(property, contexts, next === '' ? undefined : next),
+        );
+        onCommit();
+      }}
+    />
   );
 }
 
@@ -1404,6 +1778,8 @@ function PropertyControl(props: PropertyControlProps) {
       return <DimensionPropertyControl {...props} />;
     case 'padding':
       return <PaddingPropertyControl {...props} />;
+    case 'textGrowth':
+      return <TextGrowthPropertyControl {...props} />;
   }
   switch (props.property.valueKind) {
     case 'fill':
@@ -1416,6 +1792,8 @@ function PropertyControl(props: PropertyControlProps) {
       return <EnumPropertyControl {...props} />;
     case 'boolean':
       return <BooleanPropertyControl {...props} />;
+    case 'string':
+      return <StringPropertyControl {...props} />;
     default:
       return null;
   }

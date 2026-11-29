@@ -503,6 +503,47 @@ describe('multi-selection property inspector', () => {
     expect(buttonByText('撤销').disabled).toBe(false);
   });
 
+  it('shows common text typography and batches a field across texts', async () => {
+    const filePath = await startWithDocument('text-multi.json', {
+      version: 2,
+      children: [
+        {
+          id: 'label-a',
+          type: 'text',
+          textStyle: { content: '甲', fontSize: 12 },
+        },
+        {
+          id: 'label-b',
+          type: 'text',
+          textStyle: { content: '乙', fontSize: 20 },
+        },
+      ],
+    });
+    await selectLayers('label-a', 'label-b');
+
+    expect(propertyControl('property-group-text')).not.toBeNull();
+    expect(propertyInput('字号').placeholder).toBe('混合');
+    expect(propertyInput('文案').placeholder).toBe('混合');
+
+    await setInput('字号', '18');
+    expect(sceneNode('label-a').node).toMatchObject({ fontSize: 18 });
+    expect(sceneNode('label-b').node).toMatchObject({ fontSize: 18 });
+    await pressKey('字号', 'Enter');
+    expect(buttonByText('撤销').disabled).toBe(false);
+
+    await clickButton('撤销');
+    expect(propertyInput('字号').placeholder).toBe('混合');
+    expect(sceneNode('label-a').node).toMatchObject({ fontSize: 12 });
+    expect(sceneNode('label-b').node).toMatchObject({ fontSize: 20 });
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(saved.children).toMatchObject([
+      { id: 'label-a', textStyle: { fontSize: 12 } },
+      { id: 'label-b', textStyle: { fontSize: 20 } },
+    ]);
+  });
+
   it('restores each element original values when undo follows a batch save', async () => {
     const filePath = await startWithDocument('batch-save.json', multiDocument);
     await selectLayers('card-a', 'card-b');
