@@ -7,6 +7,65 @@ import {
 /** One ordered fill layer as stored by the design document. */
 export type FillLayer = NonNullable<DesignElement['fill']>[number];
 
+/**
+ * Structural identity of one fill layer. Gradient subtypes count as different
+ * types because their editable fields differ.
+ */
+export type FillLayerStructureKind =
+  | 'color'
+  | 'gradient:linear'
+  | 'gradient:radial'
+  | 'gradient:angular'
+  | 'gradient:mesh'
+  | 'image'
+  | 'shader';
+
+/** Structural identity of one stored fill layer. */
+export function fillLayerStructureKind(
+  layer: FillLayer,
+): FillLayerStructureKind {
+  if (layer.type !== 'gradient') {
+    return layer.type;
+  }
+  return `gradient:${layer.gradientType}`;
+}
+
+/**
+ * Ordered bottom-to-top structural signature of a fill stack. Values are
+ * ignored so elements with the same layer kinds can share layer edits even
+ * when their colors, opacity or resources differ.
+ */
+export function fillStructure(
+  layers: readonly FillLayer[] | undefined,
+): FillLayerStructureKind[] {
+  return (layers ?? []).map(fillLayerStructureKind);
+}
+
+/**
+ * Whether every fill stack has the same ordered structure. Missing and empty
+ * fills are both the empty structure, and swapping two layers of the same kind
+ * keeps the signature equal because only kinds are compared.
+ */
+export function sameFillStructure(
+  stacks: readonly (readonly FillLayer[] | undefined)[],
+): boolean {
+  const signature = fillStructure(stacks[0]);
+  return stacks.every((stack) => {
+    const candidate = fillStructure(stack);
+    return (
+      candidate.length === signature.length &&
+      candidate.every((kind, index) => kind === signature[index])
+    );
+  });
+}
+
+/** Deep-copies a complete fill stack for an explicit multi-selection unify. */
+export function cloneFillLayers(
+  layers: readonly FillLayer[] | undefined,
+): FillLayer[] | undefined {
+  return layers === undefined ? undefined : structuredClone([...layers]);
+}
+
 /** One solid color fill layer. */
 export type ColorFillLayer = Extract<FillLayer, { type: 'color' }>;
 
@@ -499,6 +558,21 @@ function withShaderUniforms(
   };
 }
 
+/** Rebuilds one shader layer with one declared uniform's value replaced. */
+function withShaderUniformValue(
+  layer: ShaderFillLayer,
+  name: string,
+  value: ShaderUniformValue,
+): ShaderFillLayer {
+  return withShaderUniforms(
+    layer,
+    Object.entries(layer.uniforms ?? {}).map(([currentName, currentValue]) => [
+      currentName,
+      currentName === name ? value : currentValue,
+    ]),
+  );
+}
+
 /** First free `uniform`, `uniform-2` … name in one declaration. */
 function nextShaderUniformName(uniforms: ShaderUniforms | undefined): string {
   const names = new Set(Object.keys(uniforms ?? {}));
@@ -623,6 +697,44 @@ export function setShaderUniformType(
   });
 }
 
+/**
+ * Replaces one uniform value component while keeping the other components,
+ * name and position. Scalar uniforms only have component 0; a vector index
+ * outside the declared length leaves the layer untouched.
+ */
+export function setShaderUniformComponent(
+  layers: readonly FillLayer[],
+  index: number,
+  name: string,
+  component: number,
+  value: number | boolean,
+): FillLayer[] {
+  return replaceShaderFillLayer(layers, index, (layer) => {
+    const uniforms = layer.uniforms;
+    if (uniforms === undefined || !Object.hasOwn(uniforms, name)) {
+      return layer;
+    }
+    const current = uniforms[name];
+    if (Array.isArray(current)) {
+      if (
+        component < 0 ||
+        component >= current.length ||
+        typeof value !== 'number'
+      ) {
+        return layer;
+      }
+      // The bounds check keeps the declared tuple length.
+      const next = [...current];
+      next[component] = value;
+      return withShaderUniformValue(layer, name, next as ShaderUniformValue);
+    }
+    if (component !== 0 || typeof value !== typeof current) {
+      return layer;
+    }
+    return withShaderUniformValue(layer, name, value);
+  });
+}
+
 /** Replaces one uniform's value while keeping its name and position. */
 export function setShaderUniformValue(
   layers: readonly FillLayer[],
@@ -635,13 +747,7 @@ export function setShaderUniformValue(
     if (uniforms === undefined || !Object.hasOwn(uniforms, name)) {
       return layer;
     }
-    return withShaderUniforms(
-      layer,
-      Object.entries(uniforms).map(([current, currentValue]) => [
-        current,
-        current === name ? value : currentValue,
-      ]),
-    );
+    return withShaderUniformValue(layer, name, value);
   });
 }
 
