@@ -1,6 +1,7 @@
 import {
   createDiagnostic,
   DiagnosticCodes,
+  isPlainObject,
   validateDesignDocument,
   type DesignDocument,
   type DesignElement,
@@ -185,6 +186,22 @@ function sameDocumentContent(
   right: DesignDocument,
 ): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
+}
+
+/**
+ * Merges one preview patch into another. Nested plain objects merge one level
+ * so separate edits of text style fields remain visible together.
+ */
+function mergePatches(base: ElementPatch, next: ElementPatch): ElementPatch {
+  const merged: ElementPatch = { ...base };
+  for (const [key, value] of Object.entries(next)) {
+    const current = merged[key];
+    merged[key] =
+      isPlainObject(current) && isPlainObject(value)
+        ? { ...current, ...value }
+        : value;
+  }
+  return merged;
 }
 
 function createSelectors(): EditorSelectors {
@@ -469,7 +486,7 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     }
     const patch =
       preview?.elementId === command.elementId
-        ? { ...preview.patch, ...command.patch }
+        ? mergePatches(preview.patch, command.patch)
         : { ...command.patch };
     const document = updateElement(snapshot.document, command.elementId, patch);
     const validation = validateDesignDocument(document);

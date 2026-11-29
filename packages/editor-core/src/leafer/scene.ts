@@ -36,7 +36,7 @@ export interface LeaferSceneNode {
    * auto-layout children are arranged on release by their container.
    */
   movable: boolean;
-  /** Whether the frame clips its children, resolved from a bound boolean. */
+  /** Whether the element clips its content, resolved from a bound boolean. */
   clips: boolean;
   /** Mountable LeaferJS node, including its child nodes. */
   node: UI;
@@ -182,6 +182,11 @@ function baseNodeInput(
     rotation: resolvedNumber(element.rotation, variables) ?? 0,
     origin: 'center' as const,
     hitFill: 'all' as const,
+    // Clipping is a shared layout declaration, so every adapted node carries
+    // it; box-like nodes honour it for their content.
+    overflow: resolvedBoolean(element.clip, variables)
+      ? ('hide' as const)
+      : undefined,
     data: { elementId: element.id },
   };
 }
@@ -221,6 +226,9 @@ function textInput(
     },
     textAlign: style.textAlign,
     textWrap: growth === 'auto' ? ('none' as const) : ('break' as const),
+    textOverflow: resolvedBoolean(element.clip, variables)
+      ? ('hide' as const)
+      : undefined,
     verticalAlign: 'top' as const,
   };
 }
@@ -321,14 +329,7 @@ function createElementNode(
 ): { node: UI; text?: string; icon?: LeaferSceneIcon } {
   switch (element.type) {
     case 'frame':
-      return {
-        node: new Box({
-          ...nodeInput(element, box, variables),
-          overflow: resolvedBoolean(element.clip, variables)
-            ? 'hide'
-            : undefined,
-        }),
-      };
+      return { node: new Box(nodeInput(element, box, variables)) };
     case 'rectangle':
       return { node: new Rect(nodeInput(element, box, variables)) };
     case 'ellipse':
@@ -383,7 +384,7 @@ function sceneNode(
     element,
     box: { ...node.box },
     movable: true,
-    clips: element.type === 'frame' && resolvedBoolean(element.clip, variables),
+    clips: resolvedBoolean(element.clip, variables),
     node: leaferNode,
     ...(text === undefined ? {} : { text }),
     ...(icon === undefined ? {} : { icon }),

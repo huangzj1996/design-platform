@@ -873,7 +873,7 @@ describe('desktop editing workflow', () => {
     await clickButton('打开设计稿');
     await click(layerRow('clipper'));
 
-    await click(control('clip-content'));
+    await click(control('property-clip'));
     await setInput('填充透明度', '40');
     await setInput('不透明度', '80');
     await setInput('圆角', '12');

@@ -110,6 +110,47 @@ describe('createLeaferScene', () => {
     expect(rectangle.node.cornerRadius).toBe(4);
   });
 
+  it('maps clipping declarations on non-frame element types', () => {
+    const clipped = documentFrom({
+      version: 2,
+      children: [
+        {
+          id: 'label',
+          type: 'text',
+          textStyle: {
+            content: '标题',
+            textGrowth: 'fixed-width-height',
+            width: 40,
+            height: 20,
+          },
+          clip: true,
+        },
+        {
+          id: 'star',
+          type: 'icon',
+          width: 20,
+          height: 20,
+          library: 'lucide',
+          icon: 'star',
+          clip: true,
+        },
+        { id: 'box', type: 'rectangle', width: 20, height: 20, clip: true },
+      ],
+    });
+
+    const scene = createLeaferScene(clipped);
+    const label = findNode(scene.roots, 'label');
+    const star = findNode(scene.roots, 'star');
+    const box = findNode(scene.roots, 'box');
+
+    expect(label.clips).toBe(true);
+    expect(label.node.textOverflow).toBe('hide');
+    expect(star.clips).toBe(true);
+    expect(star.node.overflow).toBe('hide');
+    expect(box.clips).toBe(true);
+    expect(box.node.data).toEqual({ elementId: 'box' });
+  });
+
   it('resolves variable references for rendering only', () => {
     const variableDocument = documentFrom({
       version: 2,

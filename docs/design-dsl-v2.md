@@ -35,18 +35,25 @@ Frame、Rectangle、Ellipse 和 Icon 在元素上声明 `width` 和 `height`。T
 
 宽高接受有限非负数值、数值变量引用或尺寸模式字面值。 `fit_content` 取可计算的内容尺寸，`fill_container` 取父内容区可分配的空间。参与布局的轴缺少有效尺寸依据或出现同轴循环依赖时，校验器在相应的尺寸路径上返回 `missing_size_basis`。
 
-### Frame
-
-Frame 是唯一支持 `children` 的元素。子元素按声明顺序保存，`children` 省略时视为空数组。
+### 公共布局属性
 
 | 字段             | 值与默认行为                                                                                           |
 | ---------------- | ------------------------------------------------------------------------------------------------------ |
-| `layout`         | `none`、`horizontal`、`vertical`，默认 `horizontal`。`none` 使用自由定位，自动布局按子元素顺序排列     |
 | `gap`            | 非负数值或引用，默认 `0`                                                                               |
 | `padding`        | 一个、两个或四个非负数值或引用，默认 `0`。标量用于四边，二项数组为上下、左右，四项数组为上、右、下、左 |
 | `justifyContent` | `start`、`center`、`end`、`space_between`、`space_around`，默认 `start`                                |
 | `alignItems`     | `start`、`center`、`end`、`stretch`，默认 `start`                                                      |
-| `clip`           | 布尔值或引用，默认 `false`。开启时裁剪超出容器边界的子内容，布局使用同一尺寸依据                       |
+| `clip`           | 布尔值或引用，默认 `false`。开启时裁剪超出元素边界的内容，布局使用同一尺寸依据                         |
+
+这些字段适用于所有元素类型，但只有 Frame 能拥有子节点，所以 `gap`、`padding`、`justifyContent` 和 `alignItems` 仅在 Frame 布局其子元素时生效；非 Frame 元素可以声明并原样保存，布局计算忽略它们。`stretch` 只影响自动布局子元素的交叉轴。
+
+### Frame
+
+Frame 是唯一支持 `children` 的元素。子元素按声明顺序保存，`children` 省略时视为空数组。
+
+| 字段     | 值与默认行为                                                                                       |
+| -------- | -------------------------------------------------------------------------------------------------- |
+| `layout` | `none`、`horizontal`、`vertical`，默认 `horizontal`。`none` 使用自由定位，自动布局按子元素顺序排列 |
 
 自动布局中的 `stretch` 拉伸省略交叉轴尺寸的子元素。水平布局的交叉轴是高度，垂直布局的交叉轴是宽度。显式数值、`fit_content` 和 `fill_container` 按各自的尺寸规则计算，Text 由 `textGrowth` 决定有效尺寸。
 

@@ -7,11 +7,8 @@ import {
 } from '@design-ai/design-schema';
 import {
   findElementParent,
-  frameAlignmentCell,
-  frameAlignmentProps,
   type ElementAlignment,
   type ElementPatch,
-  type FrameAlignmentCell,
 } from '@design-ai/editor-core';
 import {
   AlignCenterHorizontal,
@@ -20,20 +17,15 @@ import {
   AlignEndVertical,
   AlignStartHorizontal,
   AlignStartVertical,
-  ArrowDown,
-  ArrowRight,
   ChevronDown,
   Circle,
   DiamondPlus,
   Download,
   Frame,
-  LayoutDashboard,
   Minus,
-  PanelRight,
   PanelRightClose,
   PanelRightOpen,
   Plus,
-  Settings,
   Sparkles,
   Square,
   Type,
@@ -70,25 +62,10 @@ interface PropertiesPanelProps extends InspectorFieldsProps {
   onToggle: () => void;
 }
 
-type FrameElement = Extract<DesignElement, { type: 'frame' }>;
 type TextElement = Extract<DesignElement, { type: 'text' }>;
 type IconElement = Extract<DesignElement, { type: 'icon' }>;
 type FillLayer = NonNullable<DesignElement['fill']>[number];
-type FrameLayout = NonNullable<FrameElement['layout']>;
-type FrameJustifyContent = NonNullable<FrameElement['justifyContent']>;
-type DimensionMode = 'fixed' | 'fill_container' | 'fit_content';
 
-const DEFAULT_PADDING: [number, number, number, number] = [0, 0, 0, 0];
-const PADDING_ROWS = [
-  [
-    { index: 0, label: '内边距上' },
-    { index: 1, label: '内边距右' },
-  ],
-  [
-    { index: 2, label: '内边距下' },
-    { index: 3, label: '内边距左' },
-  ],
-] as const;
 const CHILD_TYPES: readonly ElementType[] = [
   'text',
   'rectangle',
@@ -101,12 +78,6 @@ const ICON_BUTTON_CLASS =
   'flex h-[30px] min-w-0 cursor-pointer items-center justify-center rounded-[5px] border border-[#E4E4E4] bg-[#F7F7F7] text-[#747D89] transition-colors enabled:hover:bg-[#ECECEE] disabled:cursor-not-allowed disabled:text-[#9CA3AF]';
 const SECTION_ACTION_CLASS =
   'flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-[#777777] enabled:hover:bg-[#ECECEE] disabled:cursor-not-allowed';
-const SEGMENT_CLASS =
-  'flex h-[30px] flex-1 cursor-pointer items-center justify-center gap-1 rounded-md text-[11px] font-medium text-[#6E6E6E]';
-const SEGMENT_ACTIVE_CLASS =
-  'border border-[#DADADA] bg-white text-[#2F2F2F] shadow-[0_1px_2px_#00000014]';
-const CHECKBOX_CLASS =
-  'flex items-center gap-2 text-[11px] font-medium text-[#333333]';
 const DISABLED_ACTION_CLASS =
   'flex h-[30px] w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-lg bg-[#111111] text-[12px] font-medium text-white';
 
@@ -123,65 +94,6 @@ const ALIGNMENT_BUTTONS: ReadonlyArray<{
   { alignment: 'bottom', label: '底部对齐', icon: AlignEndVertical },
 ];
 
-interface AlignmentMatrixCell extends FrameAlignmentCell {
-  label: string;
-  testId: string;
-}
-
-const ALIGNMENT_MATRIX: readonly (readonly AlignmentMatrixCell[])[] = [
-  [
-    { row: 0, column: 0, label: '左上', testId: 'matrix-top-left' },
-    { row: 0, column: 1, label: '上中', testId: 'matrix-top-center' },
-    { row: 0, column: 2, label: '右上', testId: 'matrix-top-right' },
-  ],
-  [
-    { row: 1, column: 0, label: '左中', testId: 'matrix-middle-left' },
-    { row: 1, column: 1, label: '正中', testId: 'matrix-center' },
-    { row: 1, column: 2, label: '右中', testId: 'matrix-middle-right' },
-  ],
-  [
-    { row: 2, column: 0, label: '左下', testId: 'matrix-bottom-left' },
-    { row: 2, column: 1, label: '下中', testId: 'matrix-bottom-center' },
-    { row: 2, column: 2, label: '右下', testId: 'matrix-bottom-right' },
-  ],
-];
-
-const LAYOUT_MODES: ReadonlyArray<{
-  value: FrameLayout;
-  label: string;
-  testId: string;
-  icon: typeof LayoutDashboard;
-}> = [
-  {
-    value: 'none',
-    label: '自由布局',
-    testId: 'layout-none',
-    icon: LayoutDashboard,
-  },
-  {
-    value: 'vertical',
-    label: '纵向布局',
-    testId: 'layout-vertical',
-    icon: ArrowDown,
-  },
-  {
-    value: 'horizontal',
-    label: '横向布局',
-    testId: 'layout-horizontal',
-    icon: ArrowRight,
-  },
-];
-
-const GAP_OPTIONS: ReadonlyArray<{
-  value: 'fixed' | FrameJustifyContent;
-  label: string;
-  testId: string;
-}> = [
-  { value: 'fixed', label: '固定间距', testId: 'gap-fixed' },
-  { value: 'space_between', label: '两端分布', testId: 'gap-space-between' },
-  { value: 'space_around', label: '环绕分布', testId: 'gap-space-around' },
-];
-
 function normalizeColor(value: string | undefined): string {
   return value !== undefined && /^#[0-9a-f]{6}$/i.test(value)
     ? value
@@ -194,52 +106,6 @@ function numeric(value: unknown, fallback = 0): number {
 
 function numericOrUndefined(value: unknown): number | undefined {
   return typeof value === 'number' ? value : undefined;
-}
-
-function dimensionMode(value: unknown): DimensionMode {
-  return value === 'fill_container' || value === 'fit_content'
-    ? value
-    : 'fixed';
-}
-
-function dimensionDisplayValue(
-  value: unknown,
-  resolved: number | undefined,
-): number {
-  if (typeof value === 'number') {
-    return value;
-  }
-  return resolved ?? 0;
-}
-
-function fixedDimension(
-  current: unknown,
-  resolved: number | undefined,
-): number {
-  return typeof current === 'number' ? current : (resolved ?? 0);
-}
-
-/** Normalizes the v2 scalar, two-value and four-value padding forms. */
-function paddingTuple(
-  padding: FrameElement['padding'],
-): [number, number, number, number] {
-  if (padding === undefined) {
-    return DEFAULT_PADDING;
-  }
-  if (typeof padding === 'number') {
-    return [padding, padding, padding, padding];
-  }
-  const [top, right] = padding;
-  return padding.length === 2
-    ? [numeric(top), numeric(right), numeric(top), numeric(right)]
-    : [numeric(top), numeric(right), numeric(padding[2]), numeric(padding[3])];
-}
-
-function elementDimension(
-  element: DesignElement,
-  axis: 'width' | 'height',
-): unknown {
-  return element.type === 'text' ? element.textStyle[axis] : element[axis];
 }
 
 function colorFill(layers: readonly FillLayer[] | undefined) {
@@ -389,37 +255,6 @@ function TextField({ label, value, onChange }: TextFieldProps) {
   );
 }
 
-interface CheckboxFieldProps {
-  label: string;
-  testId?: string;
-  checked: boolean;
-  disabled?: boolean;
-  onChange: (checked: boolean) => void;
-}
-
-function CheckboxField({
-  label,
-  testId,
-  checked,
-  disabled = false,
-  onChange,
-}: CheckboxFieldProps) {
-  return (
-    <label className={`${CHECKBOX_CLASS} ${disabled ? 'opacity-50' : ''}`}>
-      <input
-        type="checkbox"
-        aria-label={label}
-        data-testid={testId}
-        checked={checked}
-        disabled={disabled}
-        onChange={(event) => onChange(event.target.checked)}
-        className="size-3.5 shrink-0 accent-[#0066FF]"
-      />
-      <span>{label}</span>
-    </label>
-  );
-}
-
 function ColorField({
   label,
   value,
@@ -519,325 +354,6 @@ function AlignmentSection({
         ))}
       </div>
     </Section>
-  );
-}
-
-function LayoutModeControl({
-  layout,
-  onUpdate,
-}: {
-  layout: FrameLayout;
-  onUpdate: (patch: ElementPatch) => void;
-}) {
-  return (
-    <div
-      role="group"
-      aria-label="布局"
-      className="flex h-[34px] items-center gap-px rounded-lg bg-[#EDEDED] p-0.5"
-    >
-      {LAYOUT_MODES.map(({ value, label, testId, icon: Icon }) => {
-        const active = layout === value;
-        return (
-          <button
-            key={value}
-            type="button"
-            data-testid={testId}
-            aria-label={label}
-            title={label}
-            aria-pressed={active}
-            onClick={() => onUpdate({ layout: value })}
-            className={
-              active
-                ? `${SEGMENT_CLASS} ${SEGMENT_ACTIVE_CLASS}`
-                : SEGMENT_CLASS
-            }
-          >
-            <Icon size={15} strokeWidth={2} />
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function GapControl({
-  justifyContent,
-  gap,
-  disabled,
-  onUpdate,
-}: {
-  justifyContent: FrameJustifyContent;
-  gap: number;
-  disabled: boolean;
-  onUpdate: (patch: ElementPatch) => void;
-}) {
-  const distributed =
-    justifyContent === 'space_between' || justifyContent === 'space_around';
-
-  return (
-    <div className="flex flex-col gap-1">
-      {GAP_OPTIONS.map(({ value, label, testId }) => {
-        const checked =
-          value === 'fixed' ? !distributed : justifyContent === value;
-        return (
-          <div key={value} className="flex min-h-4 items-center gap-2">
-            <label className={CHECKBOX_CLASS}>
-              <input
-                type="radio"
-                name="gap-distribution"
-                aria-label={label}
-                data-testid={testId}
-                checked={checked}
-                disabled={disabled}
-                onChange={() =>
-                  onUpdate({
-                    justifyContent: value === 'fixed' ? 'start' : value,
-                  })
-                }
-                className="size-3.5 accent-[#0066FF] disabled:cursor-not-allowed"
-              />
-              <span className={value === 'fixed' ? 'sr-only' : undefined}>
-                {label}
-              </span>
-            </label>
-            {value === 'fixed' ? (
-              <div className="w-[42px] [&>label]:h-6 [&_input]:text-center">
-                <NumberField
-                  label="间距"
-                  prefix={null}
-                  value={gap}
-                  min={0}
-                  disabled={disabled || distributed}
-                  onChange={(next) => onUpdate({ gap: next })}
-                />
-              </div>
-            ) : null}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function FrameFields({ element, onUpdate }: ElementFieldsProps<FrameElement>) {
-  const [showIndividualPadding, setShowIndividualPadding] = useState(false);
-  const padding = paddingTuple(element.padding);
-  const layout = element.layout ?? 'horizontal';
-  const autoLayout = layout !== 'none';
-  const direction = layout === 'none' ? 'horizontal' : layout;
-  const activeCell = autoLayout
-    ? frameAlignmentCell(direction, element)
-    : undefined;
-
-  const setPadding = (index: 0 | 1 | 2 | 3, value: number | undefined) => {
-    if (value === undefined) {
-      return;
-    }
-    const next = [...padding] as [number, number, number, number];
-    next[index] = value;
-    onUpdate({ padding: next });
-  };
-
-  return (
-    <Section
-      title="弹性布局"
-      testId="layout-section"
-      divided={false}
-      action={
-        <LayoutDashboard
-          aria-hidden="true"
-          size={14}
-          className="text-[#777777]"
-        />
-      }
-    >
-      <LayoutModeControl layout={layout} onUpdate={onUpdate} />
-
-      <div className="grid grid-cols-[minmax(0,5fr)_minmax(0,6fr)] gap-4">
-        <div className="flex flex-col gap-1">
-          <span className="text-[11px] font-medium text-[#666666]">对齐</span>
-          <div className="grid h-[69px] grid-cols-3 overflow-hidden rounded-lg border border-[#E3E3E3] bg-[#F8F8F8]">
-            {ALIGNMENT_MATRIX.map((cells) =>
-              cells.map(({ row, column, label, testId }) => {
-                const active =
-                  activeCell?.row === row && activeCell.column === column;
-                return (
-                  <button
-                    key={testId}
-                    type="button"
-                    data-testid={testId}
-                    aria-label={`容器内${label}`}
-                    aria-pressed={active}
-                    disabled={!autoLayout}
-                    onClick={() =>
-                      onUpdate(frameAlignmentProps(direction, { row, column }))
-                    }
-                    className="flex cursor-pointer items-center justify-center disabled:cursor-not-allowed"
-                  >
-                    <span
-                      className={
-                        active
-                          ? 'size-1.5 rounded-full bg-[#0066FF]'
-                          : 'size-[3px] rounded-full bg-[#C9CDD3]'
-                      }
-                    />
-                  </button>
-                );
-              }),
-            )}
-          </div>
-        </div>
-
-        <div className="flex min-w-0 flex-col gap-1">
-          <span className="text-[11px] font-medium text-[#666666]">间距</span>
-          <GapControl
-            justifyContent={element.justifyContent ?? 'start'}
-            gap={numeric(element.gap)}
-            disabled={!autoLayout}
-            onUpdate={onUpdate}
-          />
-        </div>
-      </div>
-
-      <div className="mt-0.5 flex items-center justify-between">
-        <span className={TITLE_CLASS}>内边距</span>
-        <button
-          type="button"
-          aria-label="分别设置四边内边距"
-          data-testid="padding-settings"
-          aria-expanded={showIndividualPadding}
-          onClick={() => setShowIndividualPadding(!showIndividualPadding)}
-          className={SECTION_ACTION_CLASS}
-        >
-          <Settings size={14} />
-        </button>
-      </div>
-      <div className="flex gap-2">
-        <NumberField
-          label="水平内边距"
-          prefix={<PanelRight size={13} />}
-          value={padding[1] === padding[3] ? padding[1] : undefined}
-          min={0}
-          onChange={(value) => {
-            if (value !== undefined)
-              onUpdate({ padding: [padding[0], value, padding[2], value] });
-          }}
-        />
-        <NumberField
-          label="垂直内边距"
-          prefix={<PanelRight size={13} className="rotate-90" />}
-          value={padding[0] === padding[2] ? padding[0] : undefined}
-          min={0}
-          onChange={(value) => {
-            if (value !== undefined)
-              onUpdate({ padding: [value, padding[1], value, padding[3]] });
-          }}
-        />
-      </div>
-
-      {showIndividualPadding
-        ? PADDING_ROWS.map((row) => (
-            <div key={row[0].label} className="flex gap-2">
-              {row.map(({ index, label }) => (
-                <NumberField
-                  key={label}
-                  label={label}
-                  value={padding[index]}
-                  min={0}
-                  onChange={(next) => setPadding(index, next)}
-                />
-              ))}
-            </div>
-          ))
-        : null}
-    </Section>
-  );
-}
-
-function DimensionModeControls({
-  element,
-  resolvedWidth,
-  resolvedHeight,
-  onUpdate,
-}: ElementFieldsProps<DesignElement> & {
-  resolvedWidth: number | undefined;
-  resolvedHeight: number | undefined;
-}) {
-  const width = elementDimension(element, 'width');
-  const height = elementDimension(element, 'height');
-
-  const setDimension = (axis: 'width' | 'height', value: unknown) => {
-    if (element.type === 'text') {
-      onUpdate({
-        textStyle: { ...element.textStyle, [axis]: value },
-      });
-      return;
-    }
-    onUpdate({ [axis]: value });
-  };
-
-  const setMode = (axis: 'width' | 'height', mode: DimensionMode | null) => {
-    const current = elementDimension(element, axis);
-    const resolved = axis === 'width' ? resolvedWidth : resolvedHeight;
-    setDimension(
-      axis,
-      mode === null ? fixedDimension(current, resolved) : mode,
-    );
-  };
-
-  return (
-    <>
-      <div className="flex gap-2">
-        <NumberField
-          label="宽度"
-          prefix="W"
-          value={dimensionDisplayValue(width, resolvedWidth)}
-          min={0}
-          onChange={(value) => setDimension('width', value)}
-        />
-        <NumberField
-          label="高度"
-          prefix="H"
-          value={dimensionDisplayValue(height, resolvedHeight)}
-          min={0}
-          onChange={(value) => setDimension('height', value)}
-        />
-      </div>
-      <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
-        <CheckboxField
-          label="填满宽度"
-          testId="fill-width"
-          checked={dimensionMode(width) === 'fill_container'}
-          onChange={(checked) =>
-            setMode('width', checked ? 'fill_container' : null)
-          }
-        />
-        <CheckboxField
-          label="填满高度"
-          testId="fill-height"
-          checked={dimensionMode(height) === 'fill_container'}
-          onChange={(checked) =>
-            setMode('height', checked ? 'fill_container' : null)
-          }
-        />
-        <CheckboxField
-          label="适应内容宽度"
-          testId="hug-width"
-          checked={dimensionMode(width) === 'fit_content'}
-          onChange={(checked) =>
-            setMode('width', checked ? 'fit_content' : null)
-          }
-        />
-        <CheckboxField
-          label="适应内容高度"
-          testId="hug-height"
-          checked={dimensionMode(height) === 'fit_content'}
-          onChange={(checked) =>
-            setMode('height', checked ? 'fit_content' : null)
-          }
-        />
-      </div>
-    </>
   );
 }
 
@@ -1115,13 +631,16 @@ function InspectorFields({
   const canAlign = parentFrame !== null && !parentUsesAutoLayout;
   const resolvedWidth = layoutNode?.box.width;
   const resolvedHeight = layoutNode?.box.height;
-  // Position and appearance share the same element context and transactions.
+  // Every config-driven group shares the same element context and transactions.
   const propertyFieldsProps = {
     document,
     element,
     computed: parentUsesAutoLayout,
     layoutX: layoutNode?.box.x ?? 0,
     layoutY: layoutNode?.box.y ?? 0,
+    resolvedWidth,
+    resolvedHeight,
+    onUpdate,
     onPreview: onPreviewProperty,
     onCommit: onCommitProperty,
     onCancel: onCancelProperty,
@@ -1152,30 +671,7 @@ function InspectorFields({
       <AlignmentSection enabled={canAlign} onAlign={onAlign} />
 
       <PropertyFields {...propertyFieldsProps} groupId="position" />
-
-      {element.type === 'frame' ? (
-        <FrameFields element={element} onUpdate={onUpdate} />
-      ) : null}
-
-      <Section title="尺寸" testId="dimensions-section">
-        <DimensionModeControls
-          element={element}
-          resolvedWidth={resolvedWidth}
-          resolvedHeight={resolvedHeight}
-          onUpdate={onUpdate}
-        />
-        {element.type === 'frame' ? (
-          <CheckboxField
-            label="裁剪内容"
-            testId="clip-content"
-            checked={element.clip === true}
-            onChange={(checked) =>
-              onUpdate({ clip: checked ? true : undefined })
-            }
-          />
-        ) : null}
-      </Section>
-
+      <PropertyFields {...propertyFieldsProps} groupId="layout" />
       <PropertyFields {...propertyFieldsProps} groupId="appearance" />
 
       <PaintSection

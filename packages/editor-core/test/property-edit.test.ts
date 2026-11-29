@@ -86,6 +86,73 @@ describe('property edit previews', () => {
     expect(result.snapshot.document).toBe(baseDocument);
   });
 
+  it('merges nested text style previews so both dimensions apply', () => {
+    const textStyle = {
+      content: '标题',
+      textGrowth: 'fixed-width-height' as const,
+      width: 100,
+      height: 40,
+    };
+    const document = documentFrom({
+      version: 2,
+      children: [{ id: 'title', type: 'text', textStyle }],
+    });
+    const session = createEditorSession(document);
+    session.dispatch({ type: 'select', elementIds: ['title'] });
+
+    session.dispatch({
+      type: 'preview-element',
+      elementId: 'title',
+      patch: { textStyle: { width: 180 } },
+    });
+    const result = session.dispatch({
+      type: 'preview-element',
+      elementId: 'title',
+      patch: { textStyle: { height: 60 } },
+    });
+
+    expect(
+      findElement(result.snapshot.previewDocument!, 'title'),
+    ).toMatchObject({
+      textStyle: { content: '标题', width: 180, height: 60 },
+    });
+  });
+
+  it('previews and commits a text style dimension as one history step', () => {
+    const textStyle = {
+      content: '标题',
+      textGrowth: 'fixed-width-height' as const,
+      width: 100,
+      height: 40,
+    };
+    const document = documentFrom({
+      version: 2,
+      children: [{ id: 'title', type: 'text', textStyle }],
+    });
+    const session = createEditorSession(document);
+    session.dispatch({ type: 'select', elementIds: ['title'] });
+
+    session.dispatch({
+      type: 'preview-element',
+      elementId: 'title',
+      patch: { textStyle: { ...textStyle, width: 180 } },
+    });
+    const committed = session.dispatch({ type: 'commit-preview' });
+
+    expect(
+      session.selectors.elementById(committed.snapshot, 'title'),
+    ).toMatchObject({
+      textStyle: { content: '标题', width: 180, height: 40 },
+    });
+    expect(session.canUndo()).toBe(true);
+    session.dispatch({ type: 'undo' });
+    expect(
+      session.selectors.elementById(session.getSnapshot(), 'title'),
+    ).toMatchObject({
+      textStyle: { width: 100, height: 40 },
+    });
+  });
+
   it('rejects an invalid preview and keeps the current snapshot', () => {
     const session = selectedSession();
     const before = session.getSnapshot();

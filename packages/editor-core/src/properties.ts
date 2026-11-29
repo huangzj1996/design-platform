@@ -1,4 +1,5 @@
 import type { ElementType } from '@design-ai/design-schema';
+import type { ElementPatch } from './document/edit';
 
 /** Group order and display names used by the property inspector. */
 export type PropertyGroupId =
@@ -10,6 +11,17 @@ export type PropertyValueKind =
 
 /** Display unit appended to a property input. */
 export type PropertyUnit = 'px' | 'deg' | '%';
+
+/**
+ * A property's data path, either the same for every element type or resolved
+ * per type. Text dimensions live inside `textStyle`, so they cannot share the
+ * path used by sized elements.
+ */
+export type PropertyPath =
+  | string
+  | (Readonly<Partial<Record<ElementType, string>>> & {
+      readonly default: string;
+    });
 
 export interface PropertyGroupDefinition {
   readonly id: PropertyGroupId;
@@ -25,8 +37,8 @@ export interface PropertyDefinition {
   /** Stable, unique identifier also used to register display rules. */
   readonly id: string;
   readonly group: PropertyGroupId;
-  /** Data path relative to the current element. */
-  readonly path: string;
+  /** Data path relative to the current element, or one path per type. */
+  readonly path: PropertyPath;
   readonly label: string;
   readonly valueKind: PropertyValueKind;
   /** Element types this property applies to. */
@@ -96,6 +108,94 @@ export const PROPERTY_CONFIG: readonly PropertyDefinition[] = [
     enumValues: undefined,
   },
   {
+    id: 'width',
+    group: 'layout',
+    path: { default: 'width', text: 'textStyle.width' },
+    label: '宽度',
+    valueKind: 'number',
+    nodeType: ALL_ELEMENT_TYPES,
+    unit: 'px',
+    optional: true,
+    enumValues: undefined,
+  },
+  {
+    id: 'height',
+    group: 'layout',
+    path: { default: 'height', text: 'textStyle.height' },
+    label: '高度',
+    valueKind: 'number',
+    nodeType: ALL_ELEMENT_TYPES,
+    unit: 'px',
+    optional: true,
+    enumValues: undefined,
+  },
+  {
+    id: 'gap',
+    group: 'layout',
+    path: 'gap',
+    label: '间距',
+    valueKind: 'number',
+    nodeType: ALL_ELEMENT_TYPES,
+    unit: 'px',
+    optional: true,
+    enumValues: undefined,
+  },
+  {
+    id: 'padding',
+    group: 'layout',
+    path: 'padding',
+    label: '内边距',
+    valueKind: 'number',
+    nodeType: ALL_ELEMENT_TYPES,
+    unit: 'px',
+    optional: true,
+    enumValues: undefined,
+  },
+  {
+    id: 'clip',
+    group: 'layout',
+    path: 'clip',
+    label: '裁剪内容',
+    valueKind: 'boolean',
+    nodeType: ALL_ELEMENT_TYPES,
+    unit: undefined,
+    optional: true,
+    enumValues: undefined,
+  },
+  {
+    id: 'justify',
+    group: 'layout',
+    path: 'justifyContent',
+    label: '主轴对齐',
+    valueKind: 'enum',
+    nodeType: ALL_ELEMENT_TYPES,
+    unit: undefined,
+    optional: true,
+    enumValues: ['start', 'center', 'end', 'space_between', 'space_around'],
+  },
+  {
+    id: 'align',
+    group: 'layout',
+    path: 'alignItems',
+    label: '交叉轴对齐',
+    valueKind: 'enum',
+    nodeType: ALL_ELEMENT_TYPES,
+    unit: undefined,
+    optional: true,
+    enumValues: ['start', 'center', 'end', 'stretch'],
+  },
+  {
+    id: 'layout',
+    group: 'layout',
+    path: 'layout',
+    label: '布局',
+    valueKind: 'enum',
+    nodeType: ['frame'],
+    unit: undefined,
+    optional: true,
+    enumValues: ['none', 'horizontal', 'vertical'],
+  },
+  {
     id: 'opacity',
     group: 'appearance',
     path: 'opacity',
@@ -136,6 +236,19 @@ export function propertiesForElement(type: ElementType): PropertyDefinition[] {
 }
 
 /**
+ * Resolves one configured property path for an element type. String paths are
+ * shared; path tables fall back to their `default` entry.
+ */
+export function resolvePropertyPath(
+  property: PropertyDefinition,
+  type: ElementType,
+): string {
+  return typeof property.path === 'string'
+    ? property.path
+    : (property.path[type] ?? property.path.default);
+}
+
+/**
  * Reads a dotted property path relative to one element. Missing intermediate
  * objects and missing leaves both read as `undefined`.
  */
@@ -148,4 +261,21 @@ export function getPropertyValue(element: object, path: string): unknown {
     current = (current as Record<string, unknown>)[segment];
   }
   return current;
+}
+
+/**
+ * Builds a nested patch for one dotted property path. Element updates merge
+ * nested objects, so the patch only carries the edited leaf and keeps the
+ * sibling fields of its intermediate object untouched.
+ */
+export function propertyPatch(path: string, value: unknown): ElementPatch {
+  const segments = path.split('.');
+  let patch: unknown = value;
+  for (let index = segments.length - 1; index >= 0; index -= 1) {
+    const segment = segments[index];
+    if (segment !== undefined) {
+      patch = { [segment]: patch };
+    }
+  }
+  return patch as ElementPatch;
 }

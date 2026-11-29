@@ -249,6 +249,29 @@ function createElementSchema(variables?: Readonly<DesignVariables>) {
       }
     });
 
+  /**
+   * Layout fields shared by every element type. Only frames can own children,
+   * so these declarations are inert on leaves; only `layout` itself is a
+   * frame capability.
+   */
+  const layoutFields = {
+    clip: bound(z.boolean(), ['boolean']).optional(),
+    gap: nonNegativeNumber.optional(),
+    padding: z
+      .union([
+        nonNegativeNumber,
+        z.tuple([nonNegativeNumber, nonNegativeNumber]),
+        z.tuple([
+          nonNegativeNumber,
+          nonNegativeNumber,
+          nonNegativeNumber,
+          nonNegativeNumber,
+        ]),
+      ])
+      .optional(),
+    justifyContent: z.enum(frameJustifyContent).optional(),
+    alignItems: z.enum([...frameAlignItems, 'stretch']).optional(),
+  };
   const commonFields = {
     id: z
       .string()
@@ -262,6 +285,7 @@ function createElementSchema(variables?: Readonly<DesignVariables>) {
     stroke: stroke.optional(),
     cornerRadius: cornerRadius.optional(),
     effect: effect.optional(),
+    ...layoutFields,
   };
   const sizedFields = {
     ...commonFields,
@@ -274,23 +298,7 @@ function createElementSchema(variables?: Readonly<DesignVariables>) {
       ...sizedFields,
       type: z.literal('frame'),
       children: rawChildrenSchema.optional(),
-      clip: bound(z.boolean(), ['boolean']).optional(),
       layout: z.enum(frameLayouts).optional(),
-      gap: nonNegativeNumber.optional(),
-      padding: z
-        .union([
-          nonNegativeNumber,
-          z.tuple([nonNegativeNumber, nonNegativeNumber]),
-          z.tuple([
-            nonNegativeNumber,
-            nonNegativeNumber,
-            nonNegativeNumber,
-            nonNegativeNumber,
-          ]),
-        ])
-        .optional(),
-      justifyContent: z.enum(frameJustifyContent).optional(),
-      alignItems: z.enum([...frameAlignItems, 'stretch']).optional(),
     }),
     z.strictObject({ ...sizedFields, type: z.literal('rectangle') }),
     z.strictObject({ ...sizedFields, type: z.literal('ellipse') }),
