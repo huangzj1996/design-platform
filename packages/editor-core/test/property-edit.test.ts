@@ -25,6 +25,39 @@ const baseDocument = documentFrom({
   ],
 });
 
+const multiDocument = documentFrom({
+  version: 2,
+  children: [
+    {
+      id: 'one',
+      type: 'rectangle',
+      x: 10,
+      y: 20,
+      rotation: 15,
+      width: 80,
+      height: 40,
+      opacity: 0.8,
+    },
+    {
+      id: 'two',
+      type: 'ellipse',
+      x: 40,
+      y: 60,
+      width: 30,
+      height: 30,
+    },
+    {
+      id: 'label',
+      type: 'text',
+      textStyle: {
+        content: '文案',
+        fontSize: 14,
+        fontWeight: 400,
+      },
+    },
+  ],
+});
+
 function selectedSession() {
   const session = createEditorSession(baseDocument);
   session.dispatch({ type: 'select', elementIds: ['item'] });
@@ -100,15 +133,15 @@ describe('property edit previews', () => {
       patch: { textStyle: { fontWeight: 700 } },
     });
 
-    expect(findElement(result.snapshot.previewDocument!, 'label')).toMatchObject(
-      {
-        textStyle: {
-          content: '文案',
-          fontSize: 20,
-          fontWeight: 700,
-        },
+    expect(
+      findElement(result.snapshot.previewDocument!, 'label'),
+    ).toMatchObject({
+      textStyle: {
+        content: '文案',
+        fontSize: 20,
+        fontWeight: 700,
       },
-    );
+    });
   });
 
   it('rejects an invalid preview and keeps the current snapshot', () => {
@@ -125,39 +158,6 @@ describe('property edit previews', () => {
     expect(result.snapshot).toBe(before);
     expect(result.diagnostics.length).toBeGreaterThan(0);
   });
-});
-
-const multiDocument = documentFrom({
-  version: 2,
-  children: [
-    {
-      id: 'one',
-      type: 'rectangle',
-      x: 10,
-      y: 20,
-      rotation: 15,
-      width: 80,
-      height: 40,
-      opacity: 0.8,
-    },
-    {
-      id: 'two',
-      type: 'ellipse',
-      x: 40,
-      y: 60,
-      width: 30,
-      height: 30,
-    },
-    {
-      id: 'label',
-      type: 'text',
-      textStyle: {
-        content: '文案',
-        fontSize: 14,
-        fontWeight: 400,
-      },
-    },
-  ],
 });
 
 function multiSession() {
@@ -209,12 +209,12 @@ describe('batch property previews', () => {
     expect(session.canUndo()).toBe(false);
 
     const redone = session.dispatch({ type: 'redo' });
-    expect(
-      session.selectors.elementById(redone.snapshot, 'one'),
-    ).toMatchObject({ x: 100 });
-    expect(
-      session.selectors.elementById(redone.snapshot, 'two'),
-    ).toMatchObject({ x: 200 });
+    expect(session.selectors.elementById(redone.snapshot, 'one')).toMatchObject(
+      { x: 100 },
+    );
+    expect(session.selectors.elementById(redone.snapshot, 'two')).toMatchObject(
+      { x: 200 },
+    );
   });
 
   it('applies different element field paths and preserves composite subfields', () => {
@@ -268,12 +268,14 @@ describe('batch property previews', () => {
       ],
     });
 
-    expect(
-      findElement(merged.snapshot.previewDocument!, 'one'),
-    ).toMatchObject({ x: 100, y: 90 });
-    expect(
-      findElement(merged.snapshot.previewDocument!, 'two'),
-    ).toMatchObject({ x: 200, y: 60 });
+    expect(findElement(merged.snapshot.previewDocument!, 'one')).toMatchObject({
+      x: 100,
+      y: 90,
+    });
+    expect(findElement(merged.snapshot.previewDocument!, 'two')).toMatchObject({
+      x: 200,
+      y: 60,
+    });
     expect(
       findElement(merged.snapshot.previewDocument!, 'label'),
     ).toMatchObject({ textStyle: { content: '文案', fontSize: 22 } });
@@ -331,12 +333,12 @@ describe('batch property previews', () => {
     expect(elementById(session, 'two')).toMatchObject({ y: 60 });
 
     const undone = session.dispatch({ type: 'undo' });
-    expect(
-      session.selectors.elementById(undone.snapshot, 'one'),
-    ).toMatchObject({ x: 10 });
-    expect(
-      session.selectors.elementById(undone.snapshot, 'two'),
-    ).toMatchObject({ x: 40 });
+    expect(session.selectors.elementById(undone.snapshot, 'one')).toMatchObject(
+      { x: 10 },
+    );
+    expect(session.selectors.elementById(undone.snapshot, 'two')).toMatchObject(
+      { x: 40 },
+    );
   });
 });
 

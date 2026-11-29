@@ -72,6 +72,11 @@ interface PropertyRuleContext {
   readonly layoutY: number;
 }
 
+/** Identity of the current selection, used to reset per-selection drafts. */
+function selectionKeyOf(contexts: readonly PropertyRuleContext[]): string {
+  return contexts.map((context) => context.element.id).join('\n');
+}
+
 const PROPERTY_RULES: Readonly<Record<string, PropertyRule>> = {
   x: {
     defaultValue: 0,
@@ -185,7 +190,7 @@ function NumberPropertyControl({
 
   // Switching tabs or changing the selected elements must not carry the
   // previous selection's draft into the new inspector.
-  const selectionKey = contexts.map((context) => context.element.id).join('\n');
+  const selectionKey = selectionKeyOf(contexts);
   useEffect(() => {
     draftRef.current = null;
     invalidRef.current = false;
@@ -382,7 +387,7 @@ function PropertyGroupSection({
   if (fields.length === 0) {
     return null;
   }
-  const selectionKey = contexts.map((context) => context.element.id).join('\n');
+  const selectionKey = selectionKeyOf(contexts);
 
   return (
     <section

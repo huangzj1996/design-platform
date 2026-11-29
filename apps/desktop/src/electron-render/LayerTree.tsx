@@ -11,6 +11,7 @@ import { useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { ELEMENT_TYPE_LABELS, elementLabel } from './element-labels';
 import type { LayerDropPlacement, LayerDropZone } from './layer-drop';
+import { isAdditiveSelection } from './selection-modifier';
 import { useLayerDrag } from './use-layer-drag';
 
 function ElementTypeIcon({ element }: { element: DesignElement }) {
@@ -200,10 +201,7 @@ function LayerTreeItem({
             )}
             style={rowStyle}
             onClick={(event) =>
-              onRowClick(
-                element.id,
-                event.ctrlKey || event.metaKey || event.shiftKey,
-              )
+              onRowClick(element.id, isAdditiveSelection(event))
             }
             onPointerDown={(event) => onDragStart(event, element)}
             aria-pressed={selected}

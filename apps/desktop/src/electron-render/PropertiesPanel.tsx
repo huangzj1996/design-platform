@@ -43,7 +43,7 @@ import {
 } from 'lucide-react';
 import type { ChangeEvent, ReactNode } from 'react';
 import { useId, useMemo, useState } from 'react';
-import { ELEMENT_TYPE_LABELS, elementLabel } from './element-labels';
+import { ELEMENT_TYPE_LABELS, selectionLabel } from './element-labels';
 import {
   CONTROL_CLASS,
   INPUT_CLASS,
@@ -59,7 +59,7 @@ interface InspectorFieldsProps {
   elements: readonly DesignElement[];
   onUpdate: (patch: ElementPatch) => void;
   /** Publishes uncommitted property previews to the canvas. */
-  onPreviewProperty: (previews: readonly ElementPreview[]) => void;
+  onPreviewProperties: (previews: readonly ElementPreview[]) => void;
   /** Commits the accumulated property preview as one history step. */
   onCommitProperty: () => void;
   /** Discards the property preview. */
@@ -1108,7 +1108,7 @@ function InspectorFields({
   document,
   elements,
   onUpdate,
-  onPreviewProperty,
+  onPreviewProperties,
   onCommitProperty,
   onCancelProperty,
   onAlign,
@@ -1132,16 +1132,15 @@ function InspectorFields({
     element === undefined ? undefined : findLayoutNode(layout, element.id);
   const parentFrame =
     element === undefined ? null : findElementParent(document, element.id);
-  const parentUsesAutoLayout =
-    parentFrame !== null && (parentFrame.layout ?? 'horizontal') !== 'none';
-  const canAlign = parentFrame !== null && !parentUsesAutoLayout;
+  const canAlign =
+    parentFrame !== null && (parentFrame.layout ?? 'horizontal') === 'none';
   const resolvedWidth = layoutNode?.box.width;
   const resolvedHeight = layoutNode?.box.height;
   // Every selected element feeds the same configured property transaction.
   const propertyFieldsProps = {
     document,
     elements: propertyElements,
-    onPreview: onPreviewProperty,
+    onPreview: onPreviewProperties,
     onCommit: onCommitProperty,
     onCancel: onCancelProperty,
   };
@@ -1302,8 +1301,7 @@ export function PropertiesPanel({
   const contentId = useId();
   const { elements } = fields;
   const single = elements.length === 1 ? elements[0] : undefined;
-  const label =
-    single === undefined ? `${elements.length} 个元素` : elementLabel(single);
+  const label = selectionLabel(elements);
   const toggleLabel = expanded ? '折叠属性面板' : '展开属性面板';
   const ToggleIcon = expanded ? PanelRightClose : PanelRightOpen;
 

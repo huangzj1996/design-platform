@@ -22,6 +22,7 @@ import {
   loadCanvasIconPaints,
 } from './canvas-scene';
 import { createLeaferEngine } from './leafer-canvas';
+import { isAdditiveSelection } from './selection-modifier';
 
 /**
  * Loads the paint paths of every icon in the document. Missing paints fall back
@@ -114,7 +115,7 @@ export function Canvas({
     },
   );
   const handlePointerDown: PointerEventHandler<HTMLDivElement> = (event) => {
-    additiveRef.current = event.ctrlKey || event.metaKey || event.shiftKey;
+    additiveRef.current = isAdditiveSelection(event);
     onPointerDown?.(event);
   };
   const emitDropElement = useEffectEvent((drop: CanvasDrop) => {

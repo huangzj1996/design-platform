@@ -22,7 +22,7 @@ import {
   type CanvasViewport,
 } from './canvas-engine';
 import { CanvasToolbar, type CanvasTool } from './CanvasToolbar';
-import { elementLabel } from './element-labels';
+import { selectionLabel } from './element-labels';
 import type { LayerDropPlacement } from './layer-drop';
 import { LayerTree } from './LayerTree';
 import { cn } from './lib/utils';
@@ -105,7 +105,7 @@ export interface EditorProps {
   onAddRoot: (type: ElementType) => void;
   onUpdate: (patch: ElementPatch) => void;
   /** Publishes uncommitted property previews to the canvas. */
-  onPreviewProperty: (previews: readonly ElementPreview[]) => void;
+  onPreviewProperties: (previews: readonly ElementPreview[]) => void;
   /** Commits the accumulated property preview as one history step. */
   onCommitProperty: () => void;
   /** Discards the property preview. */
@@ -147,7 +147,7 @@ export function Editor({
   onDropElement,
   onAddRoot,
   onUpdate,
-  onPreviewProperty,
+  onPreviewProperties,
   onCommitProperty,
   onCancelProperty,
   onAlign,
@@ -223,13 +223,8 @@ export function Editor({
           const element = findElement(document, id);
           return element === undefined ? [] : [element];
         });
-  const selected =
-    selectedElements.length === 1 ? selectedElements[0] : undefined;
   const selectionId = selectionIds[0] ?? null;
-  const selectionLabel =
-    selected === undefined
-      ? `${selectedElements.length} 个元素`
-      : elementLabel(selected);
+  const selectionText = selectionLabel(selectedElements);
   const zoomPercent = Math.round(viewport.scale * 100);
   const maxSidebarCardWidth = () =>
     Math.max(
@@ -573,7 +568,7 @@ export function Editor({
                 data-testid="selection-pill"
                 className={`pointer-events-none absolute bottom-5 -translate-x-1/2 rounded-[14px] border border-[#E7E7E9] bg-[#F6F6F6] px-4 py-1 text-[14px] font-medium text-[#6A6B72] ${inspectorExpanded ? 'left-[calc((100%-var(--inspector-width))/2)]' : 'left-1/2'}`}
               >
-                {selectionLabel}
+                {selectionText}
               </div>
             )}
             {document !== null && selectedElements.length > 0 ? (
@@ -583,7 +578,7 @@ export function Editor({
                 expanded={inspectorExpanded}
                 onToggle={onToggleInspector}
                 onUpdate={onUpdate}
-                onPreviewProperty={onPreviewProperty}
+                onPreviewProperties={onPreviewProperties}
                 onCommitProperty={onCommitProperty}
                 onCancelProperty={onCancelProperty}
                 onAlign={onAlign}

@@ -659,7 +659,7 @@ export function App({
     });
   };
 
-  const handlePreviewProperty = (previews: readonly ElementPreview[]) => {
+  const handlePreviewProperties = (previews: readonly ElementPreview[]) => {
     updateActiveEditor((current) =>
       previewPropertiesInState(current, previews),
     );
@@ -930,7 +930,7 @@ export function App({
             onDropElement={handleDropElement}
             onAddRoot={handleAddRoot}
             onUpdate={handleUpdate}
-            onPreviewProperty={handlePreviewProperty}
+            onPreviewProperties={handlePreviewProperties}
             onCommitProperty={handleCommitProperty}
             onCancelProperty={handleCancelProperty}
             onAlign={handleAlign}

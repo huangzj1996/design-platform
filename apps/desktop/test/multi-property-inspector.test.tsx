@@ -339,7 +339,7 @@ describe('multi-selection property inspector', () => {
     }
   });
 
-  it('extends the selection from the canvas with a modifier', async () => {
+  it('toggles the canvas selection with a modifier', async () => {
     await startWithDocument('canvas-multi.json', multiDocument);
     await act(async () => {
       canvas.engine?.tap('card-a');
@@ -354,6 +354,16 @@ describe('multi-selection property inspector', () => {
     expect(layerItem('card-b').getAttribute('data-selected')).toBe('true');
     expect(container.textContent).toContain('2 个元素');
     expect(propertyInput('X').placeholder).toBe('混合');
+
+    // A second additive tap on a selected element removes it again.
+    await act(async () => {
+      canvas.engine?.tap('card-b', true);
+    });
+    await settle();
+
+    expect(layerItem('card-a').getAttribute('data-selected')).toBe('true');
+    expect(layerItem('card-b').getAttribute('data-selected')).toBe('false');
+    expect(propertyInput('X').value).toBe('10');
   });
 
   it('previews and commits one field on every element as one undo step', async () => {

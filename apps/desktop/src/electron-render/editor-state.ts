@@ -9,7 +9,6 @@ import {
   type EditorCommand,
   type EditorSession,
   type EditorSnapshot,
-  type ElementPatch,
   type ElementPosition,
   type ElementPreview,
 } from '@design-ai/editor-core';
@@ -96,7 +95,7 @@ export function selectionIdsOf(state: EditorState): readonly string[] {
   return state.snapshot?.selectedElementIds ?? [];
 }
 
-/** The first selected element id, used by the single-selection editor UI. */
+/** The first selected element id, used by element-scoped commands. */
 export function selectionIdOf(state: EditorState): string | null {
   return selectionIdsOf(state)[0] ?? null;
 }
@@ -417,24 +416,9 @@ export function renameElementInState(
 }
 
 /**
- * Updates the uncommitted canvas preview. Preview state is view-only: it does
- * not dirty the tab, add history or enter the saved document.
- */
-export function previewPropertyInState(
-  state: EditorState,
-  elementId: string,
-  patch: ElementPatch,
-): EditorState {
-  return applyDocumentCommand(
-    state,
-    { type: 'preview-element', elementId, patch },
-    PROPERTY_FAILURE_TITLE,
-  );
-}
-
-/**
- * Updates the uncommitted canvas preview for several elements at once. The
- * previews share one transaction and one commit.
+ * Updates the uncommitted canvas preview for every supplied element patch.
+ * Preview state is view-only: it does not dirty the tab, add history or enter
+ * the saved document. The previews share one transaction and one commit.
  */
 export function previewPropertiesInState(
   state: EditorState,
@@ -496,6 +480,7 @@ function applyViewCommand(
   return result.changed ? { ...state, snapshot: result.snapshot } : state;
 }
 
+/** Replaces the selection with the given ids, in selection order. */
 export function selectElements(
   state: EditorState,
   elementIds: readonly string[],
@@ -506,6 +491,7 @@ export function selectElements(
   });
 }
 
+/** Selects one element, or clears the selection when the id is null. */
 export function selectElement(
   state: EditorState,
   selectionId: string | null,
