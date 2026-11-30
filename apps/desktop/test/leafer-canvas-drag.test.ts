@@ -534,7 +534,7 @@ describe('Leafer drag handling', () => {
     expect(insertionLine(leafer)).toBeUndefined();
   });
 
-  it('drags an auto-layout child out to the canvas root', async () => {
+  it('clears the drop outline when dragging an auto-layout child to the canvas root', async () => {
     const drops: CanvasDrop[] = [];
     const { leafer, one, path } = await autoEngineWith({
       onDropElement: (drop: CanvasDrop) => {
@@ -544,10 +544,24 @@ describe('Leafer drag handling', () => {
     });
 
     leafer?.emit(fakeLeafer.DragEvent.START, { path });
+    leafer?.emit(fakeLeafer.DragEvent.DRAG, {
+      path,
+      getPagePoint: pagePoint(75, 20),
+    });
+    expect(dropOutline(leafer)).toBeDefined();
+    expect(insertionLine(leafer)).toBeDefined();
+
     if (one !== undefined) {
       one.x = 450;
       one.y = 250;
     }
+    leafer?.emit(fakeLeafer.DragEvent.DRAG, {
+      path,
+      getPagePoint: pagePoint(500, 300),
+    });
+    expect(dropOutline(leafer)).toBeUndefined();
+    expect(insertionLine(leafer)).toBeUndefined();
+
     leafer?.emit(fakeLeafer.DragEvent.END, {
       path,
       getPagePoint: pagePoint(500, 300),

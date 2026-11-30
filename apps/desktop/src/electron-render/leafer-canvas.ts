@@ -449,7 +449,7 @@ export async function createLeaferEngine(
       dropInsertionLine.destroy();
       dropInsertionLine = null;
     }
-    if (target === null) {
+    if (target === null || target.parentId === null) {
       return;
     }
     dropOutline = new Rect({
@@ -459,7 +459,7 @@ export async function createLeaferEngine(
       height: target.box.height,
       stroke: DROP_OUTLINE_COLOR,
       strokeWidth: 2,
-      fill: target.parentId === null ? undefined : DROP_TARGET_FILL,
+      fill: DROP_TARGET_FILL,
       hittable: false,
       zIndex: 2,
     });
@@ -834,7 +834,6 @@ export async function createLeaferEngine(
       y: CANVAS_STAGE_PADDING,
       width: Math.max(MIN_CANVAS_SIZE, scene.width),
       height: Math.max(MIN_CANVAS_SIZE, scene.height),
-      fill: '#ffffff',
       hitFill: 'all',
       zIndex: 0,
     });
