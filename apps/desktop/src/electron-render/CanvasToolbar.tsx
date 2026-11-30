@@ -10,14 +10,16 @@ import {
   Triangle,
   Type,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useState, type MouseEventHandler, type ReactNode } from 'react';
+import type { CanvasCreationTool } from './canvas-engine';
 
-export type CanvasTool = 'pointer' | 'hand';
+export type CanvasTool = 'pointer' | 'hand' | CanvasCreationTool;
 
 export interface CanvasToolbarProps {
   tool: CanvasTool;
   onToolChange: (tool: CanvasTool) => void;
   onCreate: (type: ElementType) => void;
+  onClick?: MouseEventHandler<HTMLDivElement>;
   className?: string;
 }
 
@@ -58,11 +60,10 @@ function ToolButton({
 }
 
 interface ShapeMenuItem {
-  /** Null for the unsupported polygon entry, which renders disabled. */
-  type: ElementType | null;
+  type: Exclude<CanvasCreationTool, 'text'>;
   label: string;
   testId: string;
-  icon: ReactNode;
+  icon: typeof Square;
 }
 
 const SHAPE_MENU_ITEMS: readonly ShapeMenuItem[] = [
@@ -70,40 +71,54 @@ const SHAPE_MENU_ITEMS: readonly ShapeMenuItem[] = [
     type: 'rectangle',
     label: '矩形',
     testId: 'shape-rectangle',
-    icon: <Square size={18} strokeWidth={2} />,
+    icon: Square,
   },
   {
     type: 'ellipse',
     label: '椭圆',
     testId: 'shape-ellipse',
-    icon: <Circle size={18} strokeWidth={2} />,
+    icon: Circle,
   },
   {
-    type: null,
+    type: 'polygon',
     label: '多边形',
     testId: 'shape-polygon',
-    icon: <Triangle size={18} strokeWidth={2} />,
+    icon: Triangle,
   },
   {
     type: 'icon',
     label: '图标',
     testId: 'shape-icon',
-    icon: <Sparkles size={18} strokeWidth={2} />,
+    icon: Sparkles,
   },
 ];
 
-/**
- * Floating canvas tool rail from the Pencil editor reference. Shape buttons
- * create through the shared default-element action; the chevron opens the
- * shape menu, where the unsupported polygon entry stays disabled.
- */
 export function CanvasToolbar({
   tool,
   onToolChange,
   onCreate,
+  onClick,
   className = 'left-3',
 }: CanvasToolbarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [lastShape, setLastShape] =
+    useState<ShapeMenuItem['type']>('rectangle');
+  const shapeTool =
+    tool === 'pointer' || tool === 'hand' || tool === 'text' ? lastShape : tool;
+  const shape =
+    SHAPE_MENU_ITEMS.find((item) => item.type === shapeTool) ??
+    SHAPE_MENU_ITEMS[0];
+  const ShapeIcon = shape.icon;
+
+  const changeTool = (next: CanvasTool) => {
+    setMenuOpen(false);
+    onToolChange(next);
+  };
+
+  const selectShape = (next: ShapeMenuItem['type']) => {
+    setLastShape(next);
+    changeTool(next);
+  };
 
   const create = (type: ElementType) => {
     setMenuOpen(false);
@@ -111,7 +126,10 @@ export function CanvasToolbar({
   };
 
   return (
-    <div className={`absolute top-1/2 z-10 -translate-y-1/2 ${className}`}>
+    <div
+      className={`absolute top-1/2 z-10 -translate-y-1/2 ${className}`}
+      onClick={onClick}
+    >
       <div className="relative">
         <div
           data-testid="tool-rail"
@@ -121,19 +139,17 @@ export function CanvasToolbar({
             active={tool === 'pointer'}
             label="选择工具"
             testId="tool-pointer"
-            onClick={() => {
-              setMenuOpen(false);
-              onToolChange('pointer');
-            }}
+            onClick={() => changeTool('pointer')}
           >
             <MousePointer2 size={16} strokeWidth={2} />
           </ToolButton>
           <ToolButton
-            label="矩形工具"
-            testId="tool-rectangle"
-            onClick={() => create('rectangle')}
+            active={tool === shape.type}
+            label={`${shape.label}工具`}
+            testId={`tool-${shape.type}`}
+            onClick={() => selectShape(shape.type)}
           >
-            <Square size={16} strokeWidth={2} />
+            <ShapeIcon size={16} strokeWidth={2} />
           </ToolButton>
           <button
             type="button"
@@ -152,9 +168,10 @@ export function CanvasToolbar({
             />
           </button>
           <ToolButton
+            active={tool === 'text'}
             label="文字工具"
             testId="tool-text"
-            onClick={() => create('text')}
+            onClick={() => changeTool('text')}
           >
             <Type size={16} strokeWidth={2} />
           </ToolButton>
@@ -169,10 +186,7 @@ export function CanvasToolbar({
             active={tool === 'hand'}
             label="手形工具"
             testId="tool-hand"
-            onClick={() => {
-              setMenuOpen(false);
-              onToolChange('hand');
-            }}
+            onClick={() => changeTool('hand')}
           >
             <Hand size={16} strokeWidth={2} />
           </ToolButton>
@@ -185,22 +199,18 @@ export function CanvasToolbar({
             data-testid="shape-menu"
             className="absolute top-[76px] left-[49px] flex w-[180px] flex-col gap-1.5 rounded-[18px] border border-[#E7E9EE] bg-white p-4 shadow-[0_8px_28px_#00000012]"
           >
-            {SHAPE_MENU_ITEMS.map((item) => (
+            {SHAPE_MENU_ITEMS.map(({ icon: Icon, ...item }) => (
               <button
                 key={item.testId}
                 type="button"
-                role="menuitem"
-                disabled={item.type === null}
+                role="menuitemradio"
+                aria-checked={item.type === shape.type}
                 data-testid={item.testId}
-                onClick={() => {
-                  if (item.type !== null) {
-                    create(item.type);
-                  }
-                }}
-                className="group flex w-full cursor-pointer items-center gap-3 rounded-lg px-1 py-1 text-left text-[14px] text-[#26272B] transition-colors hover:bg-[#F6F6F6] disabled:cursor-not-allowed disabled:text-[#C2C3C9]"
+                onClick={() => selectShape(item.type)}
+                className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-1 py-1 text-left text-[14px] text-[#26272B] transition-colors hover:bg-[#F6F6F6]"
               >
-                <span className="flex shrink-0 items-center text-[#7A808D] group-disabled:text-[#C2C3C9]">
-                  {item.icon}
+                <span className="flex shrink-0 items-center text-[#7A808D]">
+                  <Icon size={18} strokeWidth={2} />
                 </span>
                 {item.label}
               </button>

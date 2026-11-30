@@ -60,13 +60,7 @@ function documentFrom(input: unknown): DesignDocument {
 async function render(document: DesignDocument | null): Promise<void> {
   root = createRoot(container);
   await act(async () => {
-    root.render(
-      <Canvas
-        document={document}
-        selectionId={null}
-        createEngine={canvas.factory}
-      />,
-    );
+    root.render(<Canvas document={document} createEngine={canvas.factory} />);
   });
 }
 
@@ -79,7 +73,7 @@ async function rerender(
     root.render(
       <Canvas
         document={document}
-        selectionId={selectionId}
+        selectionIds={selectionId === null ? [] : [selectionId]}
         viewport={viewport}
         createEngine={canvas.factory}
       />,
@@ -224,7 +218,6 @@ describe('Canvas', () => {
       root.render(
         <Canvas
           document={documentWithFrame}
-          selectionId={null}
           onSelect={(id) => selected.push(id)}
           createEngine={canvas.factory}
         />,

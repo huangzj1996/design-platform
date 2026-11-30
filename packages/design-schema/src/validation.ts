@@ -25,6 +25,8 @@ import {
 } from './variables';
 
 export const DESIGN_DOCUMENT_VERSION = 2 as const;
+export const MIN_POLYGON_SIDES = 3;
+export const MAX_POLYGON_SIDES = 128;
 
 const nonNegativeNumberSchema = z.number().nonnegative();
 const positiveNumberSchema = z.number().positive();
@@ -311,6 +313,11 @@ function createElementSchema(variables?: Readonly<DesignVariables>) {
     }),
     z.strictObject({ ...sizedFields, type: z.literal('rectangle') }),
     z.strictObject({ ...sizedFields, type: z.literal('ellipse') }),
+    z.strictObject({
+      ...sizedFields,
+      type: z.literal('polygon'),
+      sides: z.int().min(MIN_POLYGON_SIDES).max(MAX_POLYGON_SIDES).optional(),
+    }),
     z.strictObject({
       ...sizedFields,
       type: z.literal('icon'),

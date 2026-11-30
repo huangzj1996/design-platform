@@ -150,14 +150,57 @@ const designDocument = documentFrom({
       children: [],
     },
     { id: 'free', type: 'rectangle', x: 500, y: 400, width: 20, height: 20 },
+    {
+      id: 'nested',
+      type: 'frame',
+      layout: 'none',
+      x: 290,
+      y: 210,
+      width: 120,
+      height: 120,
+      children: [
+        {
+          id: 'inner',
+          type: 'frame',
+          layout: 'none',
+          x: 10,
+          y: 10,
+          width: 80,
+          height: 80,
+          children: [
+            {
+              id: 'leaf',
+              type: 'rectangle',
+              x: 10,
+              y: 10,
+              width: 20,
+              height: 20,
+            },
+          ],
+        },
+      ],
+    },
   ],
 });
 
 interface RealLeaf {
-  data?: { elementId?: unknown; dropInsertion?: unknown };
+  data?: {
+    elementId?: unknown;
+    dropInsertion?: unknown;
+    hoveredFrameId?: string;
+    outlinedElementId?: string;
+    selectionId?: string;
+    selectionMarquee?: boolean;
+    selectionFrame?: boolean;
+    selectionCorner?: boolean;
+    creationPreview?: string;
+  };
   children?: RealLeaf[];
   x: number;
   y: number;
+  width: number;
+  text?: string;
+  getPath(curve?: boolean, pathForRender?: boolean): number[];
 }
 
 interface RealLeafer extends RealLeaf {
@@ -173,6 +216,9 @@ interface Harness {
   canvas: HTMLCanvasElement;
   leafer: RealLeafer;
   drops: CanvasDrop[];
+  textEdits: string[];
+  selection(): readonly string[];
+  refreshScene(ids: readonly string[]): void;
   state(): EditorState;
 }
 
@@ -208,7 +254,10 @@ async function waitUntilReady(leafer: RealLeafer): Promise<void> {
   throw new Error('Leafer did not become ready');
 }
 
-async function createHarness(): Promise<Harness> {
+async function createHarness(
+  initialSelection: readonly string[] = [],
+  source = designDocument,
+): Promise<Harness> {
   const { createLeaferEngine } =
     await import('../src/electron-render/leafer-canvas');
   const { Leafer } = (await import('leafer-ui')) as unknown as {
@@ -218,9 +267,12 @@ async function createHarness(): Promise<Harness> {
   let state = applyOpenResult(initialEditorState, {
     status: 'opened',
     filePath: '/tmp/design.design',
-    document: designDocument,
+    document: source,
   });
   const drops: CanvasDrop[] = [];
+  const textEdits: string[] = [];
+  let scene = buildCanvasScene(source);
+  let selectedIds: readonly string[] = initialSelection;
 
   const host = document.createElement('div');
   Object.defineProperty(host, 'clientWidth', { value: 800 });
@@ -229,7 +281,10 @@ async function createHarness(): Promise<Harness> {
   document.body.appendChild(host);
 
   const engine = await createLeaferEngine(host, {
-    onSelect: () => {},
+    onSelect: (id) => select(id === null ? [] : [id]),
+    onTextEdit: (id) => textEdits.push(id),
+    onSelectMany: (ids, additive) =>
+      select(additive ? [...new Set([...selectedIds, ...ids])] : ids),
     onDropElement: (drop) => {
       drops.push(drop);
       const document = documentOf(state);
@@ -258,7 +313,11 @@ async function createHarness(): Promise<Harness> {
     },
   });
   engines.push(engine);
-  engine.setScene(buildCanvasScene(designDocument), null);
+  function select(ids: readonly string[]): void {
+    selectedIds = ids;
+    engine.setScene(scene, ids);
+  }
+  select(initialSelection);
 
   // The engine keeps its instance private, so take the live one Leafer
   // registers in its static list when the constructor runs.
@@ -274,6 +333,12 @@ async function createHarness(): Promise<Harness> {
     canvas,
     leafer,
     drops,
+    textEdits,
+    selection: () => selectedIds,
+    refreshScene: (ids) => {
+      scene = buildCanvasScene(documentOf(state)!);
+      select(ids);
+    },
     state: () => state,
   };
 }
@@ -300,16 +365,25 @@ function clientPoint(
   };
 }
 
+function selectionOverlay(leafer: RealLeafer): RealLeaf[] {
+  return (
+    leafer.children?.find((node) => node.data?.selectionId !== undefined)
+      ?.children ?? []
+  );
+}
+
 function pointerEvent(
   type: string,
   point: { x: number; y: number },
   buttons: number,
+  shiftKey = false,
 ): PointerEvent {
   return new PointerEvent(type, {
     clientX: point.x,
     clientY: point.y,
     button: 0,
     buttons,
+    shiftKey,
     pointerId: 1,
     pointerType: 'mouse',
     isPrimary: true,
@@ -383,9 +457,453 @@ function layoutOf(state: EditorState, elementId: string) {
   return findSceneNodeBox(buildCanvasScene(document), elementId)?.box ?? null;
 }
 
+describe('real LeaferJS creation preview', () => {
+  it('positions the new text input at the drag preview under zoom and pan', async () => {
+    const harness = await createHarness();
+    const { engine, leafer } = harness;
+    await setViewport(harness, { scale: 2, x: 30, y: 45 });
+    const bounds = { x: 30, y: 60, width: 120, height: 50 };
+    const input = document.createElement('textarea');
+    engine.setTextEditor?.({ input, target: { bounds } });
+    const point = clientPoint(leafer, bounds.x, bounds.y);
+    expect(input.style.transform).toBe(
+      `matrix(2, 0, 0, 2, ${point.x}, ${point.y})`,
+    );
+    expect(input.style.width).toBe('120px');
+    expect(input.style.height).toBe('');
+
+    await setViewport(harness, { scale: 1, x: 20, y: 10 });
+    const moved = clientPoint(leafer, bounds.x, bounds.y);
+    expect(input.style.transform).toBe(
+      `matrix(1, 0, 0, 1, ${moved.x}, ${moved.y})`,
+    );
+  });
+
+  it('keeps a 10-unit icon preview and its placement aligned under zoom and pan', async () => {
+    const harness = await createHarness();
+    const { leafer, engine } = harness;
+    await setViewport(harness, { scale: 2, x: 30, y: 45 });
+    const center = clientPoint(leafer, 430, 260);
+    expect(engine.scenePoint?.({ clientX: center.x, clientY: center.y })).toEqual({
+      x: 430, y: 260,
+    });
+    const bounds = { x: 425, y: 255, width: 10, height: 10 };
+    engine.setCreationPreview?.({ type: 'icon', bounds });
+    expect(leafer.children?.find((node) => node.data?.creationPreview === 'icon')).toMatchObject({
+      x: 425 + CANVAS_STAGE_PADDING, y: 255 + CANVAS_STAGE_PADDING,
+      width: 10, height: 10, dashPattern: [2, 2], hittable: false,
+    });
+    engine.setCreationPreview?.(null);
+    engine.setScene(buildCanvasScene(documentFrom({
+      version: 2,
+      children: [{ id: 'icon-1', type: 'icon', library: 'lucide', icon: 'star', ...bounds }],
+    })), ['icon-1'], true);
+    leafer.unlockLayout();
+    await flush();
+
+    expect(clientPoint(leafer, 430, 260)).toEqual(center);
+    expect(leafer.children?.find((node) => node.data?.creationPreview === 'icon')).toBeUndefined();
+    expect(findLeaf(leafer.children, 'icon-1')).toMatchObject(bounds);
+  });
+});
+
+describe('real LeaferJS text editing', () => {
+  it('opens an already selected empty text element under the double-click', async () => {
+    const harness = await createHarness(
+      ['label'],
+      documentFrom({
+        version: 2,
+        children: [
+          {
+            id: 'label',
+            type: 'text',
+            x: 20,
+            y: 25,
+            textStyle: { content: '' },
+          },
+        ],
+      }),
+    );
+    await setViewport(harness, { scale: 2, x: 10, y: 15 });
+    const point = clientPoint(harness.leafer, 21, 28);
+    for (const detail of [1, 2]) {
+      harness.canvas.dispatchEvent(pointerEvent('pointerdown', point, 1));
+      harness.canvas.dispatchEvent(
+        new MouseEvent('mousedown', {
+          detail,
+          clientX: point.x,
+          clientY: point.y,
+          bubbles: true,
+        }),
+      );
+      harness.canvas.dispatchEvent(pointerEvent('pointerup', point, 0));
+    }
+    harness.canvas.dispatchEvent(
+      new MouseEvent('dblclick', {
+        detail: 2,
+        clientX: point.x,
+        clientY: point.y,
+        bubbles: true,
+      }),
+    );
+    expect(harness.selection()).toEqual(['label']);
+    expect(harness.textEdits).toEqual(['label']);
+  });
+});
+
+describe('real LeaferJS canvas selection', () => {
+  it('highlights only frames on hover and drills down one level per click', async () => {
+    const harness = await createHarness();
+    const point = clientPoint(harness.leafer, 315, 235);
+    const hoveredFrame = () =>
+      harness.leafer.children?.find((node) => node.data?.hoveredFrameId);
+
+    harness.canvas.dispatchEvent(pointerEvent('pointermove', point, 0));
+    expect(hoveredFrame()).toMatchObject({
+      x: CANVAS_STAGE_PADDING + 290,
+      y: CANVAS_STAGE_PADDING + 210,
+      data: { hoveredFrameId: 'nested' },
+    });
+    harness.canvas.dispatchEvent(
+      pointerEvent('pointermove', clientPoint(harness.leafer, 510, 410), 0),
+    );
+    expect(hoveredFrame()).toBeUndefined();
+
+    for (const id of ['nested', 'inner', 'leaf', 'leaf']) {
+      harness.canvas.dispatchEvent(pointerEvent('pointerdown', point, 1));
+      document.dispatchEvent(pointerEvent('pointerup', point, 0));
+      await flush();
+      expect(harness.selection()).toEqual([id]);
+    }
+
+    harness.canvas.dispatchEvent(pointerEvent('pointermove', point, 0));
+    expect(hoveredFrame()?.data?.hoveredFrameId).toBe('inner');
+    harness.canvas.parentElement?.dispatchEvent(
+      new PointerEvent('pointerleave'),
+    );
+    expect(hoveredFrame()).toBeUndefined();
+  });
+
+  it('previews and commits framed elements from blank space under zoom and pan', async () => {
+    const harness = await createHarness();
+    await setViewport(harness, { scale: 1.25, x: 20, y: 25 });
+    const start = clientPoint(harness.leafer, 305, 360);
+    const end = clientPoint(harness.leafer, -10, -10);
+    harness.canvas.dispatchEvent(pointerEvent('pointerdown', start, 1));
+    await flush();
+    document.dispatchEvent(pointerEvent('pointermove', end, 1));
+    await flush();
+    expect(
+      harness.leafer.children?.some((node) => node.data?.selectionMarquee),
+    ).toBe(true);
+    expect(harness.selection()).toEqual([]);
+    expect(
+      selectionOverlay(harness.leafer).some(
+        (node) => node.text === '410 × 350',
+      ),
+    ).toBe(true);
+    document.dispatchEvent(pointerEvent('pointerup', end, 0));
+    await flush();
+
+    expect(harness.drops).toEqual([]);
+    expect(harness.selection()).toEqual(['row', 'board', 'nested']);
+    const overlay = selectionOverlay(harness.leafer);
+    const outlines = overlay.filter((node) => node.data?.outlinedElementId);
+    expect(outlines.map((node) => node.data?.outlinedElementId)).toEqual([
+      'row',
+      'board',
+      'nested',
+    ]);
+    for (const outline of outlines) {
+      expect(outline).toMatchObject({
+        stroke: '#4592FF',
+        strokeWidth: 1 / 1.25,
+      });
+    }
+    expect(
+      harness.leafer.children?.some((node) => node.data?.selectionMarquee),
+    ).toBe(false);
+
+    const left = CANVAS_STAGE_PADDING;
+    const top = CANVAS_STAGE_PADDING;
+    const right = left + 410;
+    const bottom = top + 350;
+    expect(overlay.find((node) => node.data?.selectionFrame)).toMatchObject({
+      x: left,
+      y: top,
+      width: right - left,
+      height: bottom - top,
+      stroke: '#4592FF',
+      strokeWidth: 1 / 1.25,
+      hittable: false,
+    });
+    const corners = overlay.filter((node) => node.data?.selectionCorner);
+    expect(
+      corners.map(({ x, y, width }) => [x + width / 2, y + width / 2]),
+    ).toEqual([
+      [left, top],
+      [right, top],
+      [right, bottom],
+      [left, bottom],
+    ]);
+    for (const corner of corners) {
+      expect(corner).toMatchObject({
+        width: 8 / 1.25,
+        height: 8 / 1.25,
+        fill: '#FFFFFF',
+        stroke: '#4592FF',
+        hittable: false,
+      });
+    }
+    const tag = overlay.find((node) => node.text === '410 × 350');
+    expect(tag).toMatchObject({ fill: '#FFFFFF', hittable: false });
+    expect(tag!.x + tag!.width / 2).toBeCloseTo((left + right) / 2);
+    expect(tag!.y).toBeCloseTo(bottom + 7 / 1.25);
+    expect(overlay).toContainEqual(
+      expect.objectContaining({
+        x: tag!.x,
+        y: tag!.y,
+        width: tag!.width,
+        fill: '#4592FF',
+        hittable: false,
+      }),
+    );
+
+    await setViewport(harness, { scale: 2, x: 30, y: 15 });
+    const zoomed = selectionOverlay(harness.leafer);
+    expect(zoomed.find((node) => node.text === '410 × 350')).toMatchObject({
+      fontSize: 13 / 2,
+    });
+    expect(zoomed.find((node) => node.data?.selectionCorner)).toMatchObject({
+      width: 8 / 2,
+    });
+  });
+
+  it('previews a partially overlapped frame as a whole and skips its children', async () => {
+    const source = documentFrom({
+      version: 2,
+      children: [
+        {
+          id: 'triangle',
+          type: 'polygon',
+          sides: 3,
+          x: 80,
+          y: 180,
+          width: 100,
+          height: 60,
+        },
+        {
+          id: 'frame',
+          type: 'frame',
+          layout: 'none',
+          clip: true,
+          x: 140,
+          y: 60,
+          width: 120,
+          height: 90,
+          children: [
+            {
+              id: 'inside',
+              type: 'ellipse',
+              x: 20,
+              y: 20,
+              width: 70,
+              height: 50,
+            },
+          ],
+        },
+        {
+          id: 'round',
+          type: 'ellipse',
+          x: 265,
+          y: 70,
+          width: 65,
+          height: 50,
+        },
+      ],
+    });
+    const harness = await createHarness(['triangle'], source);
+    const { leafer, canvas } = harness;
+    const overlay = () => selectionOverlay(leafer);
+    const outlinedIds = () =>
+      overlay().flatMap((node) => node.data?.outlinedElementId ?? []);
+    const move = async (x: number, y: number) => {
+      document.dispatchEvent(
+        pointerEvent('pointermove', clientPoint(leafer, x, y), 1),
+      );
+      await flush();
+    };
+    canvas.dispatchEvent(
+      pointerEvent('pointerdown', clientPoint(leafer, 280, 185), 1),
+    );
+    await flush();
+
+    await move(260, 150);
+    expect(overlay()).toEqual([]);
+    expect(harness.selection()).toEqual(['triangle']);
+
+    await move(250, 140);
+    expect(outlinedIds()).toEqual(['frame']);
+    expect(overlay().find((node) => node.data?.selectionFrame)).toMatchObject({
+      x: CANVAS_STAGE_PADDING + 140,
+      y: CANVAS_STAGE_PADDING + 60,
+      width: 120,
+      height: 90,
+    });
+    expect(overlay().filter((node) => node.data?.selectionCorner)).toHaveLength(
+      4,
+    );
+    expect(overlay().some((node) => node.text === '120 × 90')).toBe(true);
+
+    await move(215, 115);
+    expect(outlinedIds()).toEqual(['frame', 'round']);
+
+    // The marquee intersects the triangle's layout box above its sloped edge.
+    await move(174, 114);
+    expect(outlinedIds()).toEqual(['triangle', 'frame', 'round']);
+    expect(overlay().some((node) => node.text === '250 × 180')).toBe(true);
+    for (const id of outlinedIds()) {
+      expect(
+        overlay().find((node) => node.data?.outlinedElementId === id),
+      ).toMatchObject({
+        tag: 'Path',
+        path: findLeaf(leafer.children, id)!.getPath(false, true),
+      });
+    }
+
+    // The marquee still overlaps the child when released.
+    await move(221, 125);
+    expect(outlinedIds()).toEqual(['frame']);
+    expect(harness.selection()).toEqual(['triangle']);
+    document.dispatchEvent(
+      pointerEvent('pointerup', clientPoint(leafer, 221, 125), 0),
+    );
+    await flush();
+    expect(harness.selection()).toEqual(['frame']);
+    expect(overlay().filter((node) => node.data?.selectionCorner)).toHaveLength(
+      4,
+    );
+    expect(overlay().some((node) => node.text === '120 × 90')).toBe(true);
+  });
+
+  it('previews additive hits and restores the starting selection on Escape', async () => {
+    const harness = await createHarness(['free']);
+    const { leafer, canvas } = harness;
+    const start = clientPoint(leafer, 220, 180);
+    const surroundsBoard = clientPoint(leafer, -5, 355);
+    const missesBoard = clientPoint(leafer, 240, 190);
+    const outlinedIds = () =>
+      selectionOverlay(leafer).flatMap(
+        (node) => node.data?.outlinedElementId ?? [],
+      );
+
+    canvas.dispatchEvent(pointerEvent('pointerdown', start, 1, true));
+    await flush();
+    document.dispatchEvent(
+      pointerEvent('pointermove', surroundsBoard, 1, true),
+    );
+    await flush();
+    expect(outlinedIds()).toEqual(['free', 'board']);
+    document.dispatchEvent(pointerEvent('pointermove', missesBoard, 1, true));
+    await flush();
+    expect(outlinedIds()).toEqual(['free']);
+    document.dispatchEvent(
+      pointerEvent('pointermove', surroundsBoard, 1, true),
+    );
+    await flush();
+    expect(outlinedIds()).toEqual(['free', 'board']);
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(outlinedIds()).toEqual(['free']);
+    document.dispatchEvent(pointerEvent('pointerup', surroundsBoard, 0, true));
+    await flush();
+    expect(harness.selection()).toEqual(['free']);
+    expect(leafer.children?.some((node) => node.data?.selectionMarquee)).toBe(
+      false,
+    );
+  });
+
+  it('encloses a selected descendant of a rotated frame in canvas coordinates', async () => {
+    const source = documentFrom({
+      version: 2,
+      children: [
+        {
+          id: 'other',
+          type: 'rectangle',
+          x: 30,
+          y: 100,
+          width: 10,
+          height: 15,
+        },
+        {
+          id: 'turned',
+          type: 'frame',
+          layout: 'none',
+          rotation: 90,
+          x: 100,
+          y: 50,
+          width: 80,
+          height: 60,
+          children: [
+            {
+              id: 'child',
+              type: 'rectangle',
+              x: 10,
+              y: 10,
+              width: 20,
+              height: 10,
+            },
+          ],
+        },
+      ],
+    });
+    const harness = await createHarness(['other', 'child'], source);
+    const overlay = selectionOverlay(harness.leafer);
+
+    expect(overlay.find((node) => node.data?.selectionFrame)).toMatchObject({
+      x: CANVAS_STAGE_PADDING + 30,
+      y: CANVAS_STAGE_PADDING + 50,
+      width: 130,
+      height: 65,
+    });
+    expect(overlay.some((node) => node.text === '130 × 65')).toBe(true);
+
+    harness.refreshScene(['child']);
+    const singleSelection = selectionOverlay(harness.leafer);
+    expect(
+      singleSelection.find((node) => node.data?.selectionFrame),
+    ).toMatchObject({
+      width: 10,
+      height: 20,
+    });
+    expect(
+      singleSelection.filter((node) => node.data?.selectionCorner),
+    ).toHaveLength(4);
+    expect(singleSelection.some((node) => node.text === '10 × 20')).toBe(true);
+  });
+
+  it('drags an outer frame and its descendants when pressed on a child', async () => {
+    const harness = await createHarness();
+    await dragPointer(harness, { x: 30, y: 20 }, { x: 75, y: 130 });
+
+    expect(harness.selection()).toEqual(['row']);
+    expect(harness.drops).toEqual([
+      {
+        elementId: 'row',
+        parentId: null,
+        position: { x: 45, y: 110 },
+        pointer: { x: 75, y: 130 },
+      },
+    ]);
+    const state = harness.state();
+    expect(childrenOf(state, 'row')).toEqual(['one', 'two', 'three']);
+    expect(layoutOf(state, 'one')).toMatchObject({ x: 55, y: 120 });
+  });
+});
+
 describe('real LeaferJS canvas drag', () => {
   it('reorders a horizontal auto-layout child under zoom and pan', async () => {
-    const harness = await createHarness();
+    const harness = await createHarness(['one']);
     // Pan far enough that the zoomed row stays inside the viewport.
     await setViewport(harness, { scale: 2, x: 300, y: 250 });
     // The engine applied the viewport to the real Leafer instance.
@@ -437,7 +955,7 @@ describe('real LeaferJS canvas drag', () => {
   });
 
   it('inserts an auto-layout child into a vertical auto layout at the pointer', async () => {
-    const harness = await createHarness();
+    const harness = await createHarness(['one']);
     // Cross-container hit testing also runs under the viewport transform.
     await setViewport(harness, { scale: 2, x: 70, y: 150 });
 
@@ -464,7 +982,7 @@ describe('real LeaferJS canvas drag', () => {
   });
 
   it('keeps the release point when dragging out to the root and a free frame', async () => {
-    const harness = await createHarness();
+    const harness = await createHarness(['one']);
 
     await dragPointer(harness, { x: 30, y: 20 }, { x: 600, y: 450 });
 
@@ -480,7 +998,7 @@ describe('real LeaferJS canvas drag', () => {
 
     // Rebuild the mounted scene from the committed document, then drag two
     // into the free-layout board at its release point.
-    harness.engine.setScene(buildCanvasScene(documentOf(state)!), null);
+    harness.refreshScene(['two']);
     await flush();
     expect(findLeaf(harness.leafer.children, 'one')).toMatchObject({
       x: 580,

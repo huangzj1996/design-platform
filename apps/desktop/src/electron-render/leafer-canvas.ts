@@ -1,34 +1,50 @@
-import type { UI as LeaferElement } from 'leafer-ui';
-import type { ElementPosition } from '@design-ai/editor-core';
+import type {
+  DragEvent as LeaferDragEvent,
+  UI as LeaferElement,
+} from 'leafer-ui';
+import { MIN_POLYGON_SIDES } from '@design-ai/design-schema';
+import {
+  createDefaultElement,
+  type ElementPosition,
+} from '@design-ai/editor-core';
 import { selectedElementId } from '@design-ai/editor-core/leafer';
 import {
   DEFAULT_CANVAS_VIEWPORT,
+  type CanvasCreationPreview,
   type CanvasDrop,
   type CanvasEngine,
   type CanvasEngineOptions,
+  type CanvasTextEditor,
   type CanvasViewport,
 } from './canvas-engine';
 import {
   CANVAS_STAGE_PADDING,
   MIN_CANVAS_SIZE,
+  canvasSizeTag,
   canvasStageSize,
   collectSceneSubtreeIds,
   findCanvasDropTarget,
+  SELECTION_OUTLINE,
   type CanvasDropTarget,
   type CanvasScene,
   type CanvasSceneNode,
-  type CanvasSelection,
+  type CanvasSizeTag,
 } from './canvas-scene';
+import { isAdditiveSelection } from './selection-modifier';
 
 export { selectedElementId };
 
 /** Outline color shared with the selection box. */
 const DROP_OUTLINE_COLOR = '#4592FF';
 const DROP_TARGET_FILL = 'rgba(69, 146, 255, 0.08)';
+const SELECTION_CORNER_SIZE = 8;
+const EMPTY_TEXT_HIT_SIZE = 8;
+const defaultText = createDefaultElement('text', '');
 
 /** The subset of a mounted leaf the drag handling reads and writes. */
 interface DraggedLeaf {
   data?: { elementId?: unknown };
+  parent?: DraggedLeaf | null;
   draggable?: unknown;
   x: number;
   y: number;
@@ -60,6 +76,13 @@ interface ActiveDrag {
   cancelled: boolean;
 }
 
+interface ActiveMarquee {
+  additive: boolean;
+  baseIds: readonly string[];
+  previewIds: readonly string[];
+  cancelled: boolean;
+}
+
 /** The pointer facts a drag event carries, narrowed from Leafer's event. */
 interface DragRelease {
   x?: unknown;
@@ -75,6 +98,17 @@ function isDraggableLeaf(leaf: DraggedLeaf): leaf is DraggableLeaf {
   return leaf.draggable === true && typeof leaf.data?.elementId === 'string';
 }
 
+/** Hit ancestry in front-to-back order, excluding Leafer-only paint nodes. */
+function hitElements(target: DraggedLeaf | null): DraggableLeaf[] {
+  const hits: DraggableLeaf[] = [];
+  for (let leaf = target; leaf !== null; leaf = leaf.parent ?? null) {
+    if (isDraggableLeaf(leaf)) {
+      hits.push(leaf);
+    }
+  }
+  return hits;
+}
+
 /**
  * Creates the LeaferJS rendering of one design scene. The scene already holds
  * mountable nodes adapted from the design document, so the engine only mounts
@@ -85,27 +119,240 @@ export async function createLeaferEngine(
   options: CanvasEngineOptions,
 ): Promise<CanvasEngine> {
   const leaferModule = await import('leafer-ui');
-  const { Leafer, Box, Text, Group, Rect, DragEvent } = leaferModule;
+  const {
+    Bounds,
+    Leafer,
+    Box,
+    Text,
+    Group,
+    Rect,
+    Ellipse,
+    Path,
+    Polygon,
+    DragEvent,
+    PointerEvent,
+  } = leaferModule;
 
   // Without an explicit size the canvas follows the host element, so the
   // viewport can pan and zoom the scene inside the editor area.
   const leafer = new Leafer({
     view: host,
     fill: '#f6f6f6',
-  });
-  leafer.on('tap', (event) => {
-    options.onSelect(selectedElementId(event.target));
+    move: { holdSpaceKey: false, holdMiddleKey: false },
   });
 
   let content: LeaferElement | null = null;
   let overlay: LeaferElement | null = null;
+  let hoverOutline: LeaferElement | null = null;
+  let hoveredFrameId: string | null = null;
+  let marqueeOutline: InstanceType<typeof Rect> | null = null;
+  let activeMarquee: ActiveMarquee | null = null;
   let dropOutline: LeaferElement | null = null;
   let dropInsertionLine: LeaferElement | null = null;
   let lastScene: CanvasScene | null = null;
-  let lastSelection: CanvasSelection | null = null;
+  let selectedIds = new Set<string>();
+  let selectable = true;
   let activeDrag: ActiveDrag | null = null;
   let sceneNodesById = new Map<string, CanvasSceneNode>();
   let viewport: CanvasViewport = DEFAULT_CANVAS_VIEWPORT;
+  const originOffset = { x: 0, y: 0 };
+  let textEditor: CanvasTextEditor | null = null;
+  let editingText: InstanceType<typeof Text> | null = null;
+  let textAtFirstPress: string | null = null;
+  let creationPreview: {
+    type: CanvasCreationPreview['type'];
+    node: LeaferElement;
+  } | null = null;
+
+  function clickTarget(hits: readonly DraggableLeaf[]): string | null {
+    const selectedIndex = hits.findIndex((leaf) =>
+      selectedIds.has(leaf.data.elementId),
+    );
+    // Each click can descend one level along the branch under the pointer.
+    const index =
+      selectedIndex < 0 ? hits.length - 1 : Math.max(0, selectedIndex - 1);
+    return hits[index]?.data.elementId ?? null;
+  }
+
+  function selectedEmptyTextAt(
+    topId: string | null,
+    point: ElementPosition,
+  ): string | null {
+    const radius = EMPTY_TEXT_HIT_SIZE / viewport.scale;
+    for (const id of selectedIds) {
+      const entry = sceneNodesById.get(id);
+      if (entry?.type !== 'text' || entry.box.width > 0) {
+        continue;
+      }
+      // A zero-width text still has a selection outline. Allow hits near that
+      // outline when no unrelated element occupies the point.
+      if (
+        topId !== null &&
+        topId !== id &&
+        topId !== selectedElementId(entry.node.parent)
+      ) {
+        continue;
+      }
+      const local = entry.node.getInnerPoint(point);
+      if (
+        Math.abs(local.x) <= radius &&
+        local.y >= -radius &&
+        local.y <= entry.box.height + radius
+      ) {
+        return id;
+      }
+    }
+    return null;
+  }
+
+  function selectedTextAt(event: MouseEvent): string | null {
+    const point = leafer.getWorldPointByClient(event, true);
+    const topId = selectedElementId(leafer.pick(point).target);
+    if (
+      topId !== null &&
+      selectedIds.has(topId) &&
+      sceneNodesById.get(topId)?.type === 'text'
+    ) {
+      return topId;
+    }
+    return selectedEmptyTextAt(topId, point);
+  }
+
+  function rememberTextBeforeClick(event: MouseEvent): void {
+    if (event.detail <= 1) {
+      textAtFirstPress =
+        selectable && event.button === 0 && !isAdditiveSelection(event)
+          ? selectedTextAt(event)
+          : null;
+    }
+  }
+
+  function openTextOnDoubleClick(event: MouseEvent): void {
+    const id = textAtFirstPress;
+    textAtFirstPress = null;
+    if (selectable && id !== null && id === selectedTextAt(event)) {
+      options.onTextEdit?.(id);
+    }
+  }
+
+  // Use the desktop's double-click interval while Leafer continues to handle
+  // single-click selection immediately.
+  host.addEventListener('mousedown', rememberTextBeforeClick);
+  host.addEventListener('dblclick', openTextOnDoubleClick);
+
+  leafer.on(PointerEvent.TAP, (event) => {
+    if (selectable) {
+      const hits = hitElements(event.target ?? null);
+      options.onSelect(
+        selectedEmptyTextAt(hits[0]?.data.elementId ?? null, event) ??
+          clickTarget(hits),
+        isAdditiveSelection(event),
+      );
+    }
+  });
+
+  function showFrameHover(id: string | null): void {
+    const frame =
+      id === null || selectedIds.has(id) ? undefined : sceneNodesById.get(id);
+    const nextId = frame?.id ?? null;
+    if (nextId === hoveredFrameId) {
+      return;
+    }
+    hoverOutline?.destroy();
+    hoverOutline = null;
+    hoveredFrameId = nextId;
+    if (frame === undefined) {
+      return;
+    }
+    const outline = new Rect({
+      width: frame.box.width,
+      height: frame.box.height,
+      stroke: SELECTION_OUTLINE.color,
+      strokeWidth: 1 / viewport.scale,
+      hittable: false,
+      zIndex: 1,
+      data: { hoveredFrameId: frame.id },
+    });
+    outline.setTransform(frame.node.getTransform('page'));
+    hoverOutline = outline;
+    leafer.add(outline);
+  }
+
+  leafer.on(PointerEvent.MOVE, (event) => {
+    if (!selectable || activeDrag !== null || activeMarquee !== null) {
+      return;
+    }
+    const hits = hitElements(event.target ?? null);
+    const nextId = clickTarget(hits);
+    const frameId =
+      nextId !== null && sceneNodesById.get(nextId)?.type === 'frame'
+        ? nextId
+        : (hits.find(
+            ({ data }) => sceneNodesById.get(data.elementId)?.type === 'frame',
+          )?.data.elementId ?? null);
+    showFrameHover(frameId);
+  });
+
+  const clearHover = (): void => showFrameHover(null);
+  host.addEventListener('pointerleave', clearHover);
+
+  function clearMarquee(): void {
+    marqueeOutline?.destroy();
+    marqueeOutline = null;
+  }
+
+  function cancelMarquee(): boolean {
+    if (activeMarquee === null || activeMarquee.cancelled) {
+      return false;
+    }
+    activeMarquee.cancelled = true;
+    clearMarquee();
+    return true;
+  }
+
+  function elementLayoutBounds(
+    element: CanvasSceneNode,
+    transform = element.node.getTransform('page'),
+  ): InstanceType<typeof Bounds> {
+    return new Bounds(0, 0, element.box.width, element.box.height).toOuterOf(
+      transform,
+    );
+  }
+
+  function marqueeSelection(bounds: InstanceType<typeof Bounds>): string[] {
+    const ids: string[] = [];
+    const visit = (nodes: readonly CanvasSceneNode[]): void => {
+      for (const node of nodes) {
+        const overlap = bounds.getIntersect(elementLayoutBounds(node));
+        if (overlap.width > 0 && overlap.height > 0) {
+          ids.push(node.id);
+        } else if (!node.clips && node.children.length > 0) {
+          visit(node.children);
+        }
+      }
+    };
+    if (lastScene !== null && bounds.width > 0 && bounds.height > 0) {
+      visit(lastScene.roots);
+    }
+    return ids;
+  }
+
+  function updateMarqueePreview(
+    marquee: ActiveMarquee,
+    bounds: InstanceType<typeof Bounds>,
+  ): string[] {
+    const hits = marqueeSelection(bounds);
+    const { additive, baseIds, previewIds } = marquee;
+    const nextIds = additive ? [...new Set([...baseIds, ...hits])] : hits;
+    if (
+      nextIds.length !== previewIds.length ||
+      nextIds.some((id, index) => id !== previewIds[index])
+    ) {
+      marquee.previewIds = nextIds;
+      showSelection();
+    }
+    return hits;
+  }
 
   /** Absolute origin of the dragged element's parent border box. */
   function parentOrigin(
@@ -258,14 +505,35 @@ export async function createLeaferEngine(
    * through the editor; an uncommitted landing restores the pre-drag position.
    */
   leafer.on(DragEvent.START, (event) => {
-    if (options.onDropElement === undefined) {
+    if (!selectable) {
+      DragEvent.setList([]);
       return;
     }
     const leaves = (event.path?.list ?? []) as DraggedLeaf[];
-    const leaf = leaves.find(isDraggableLeaf);
+    const hits = leaves.filter(isDraggableLeaf);
+    const leaf =
+      hits.find(({ data }) => selectedIds.has(data.elementId)) ?? hits.at(-1);
+    clearHover();
     if (leaf === undefined) {
+      const additive = isAdditiveSelection(event);
+      const baseIds = additive ? [...selectedIds] : [];
+      activeMarquee = {
+        additive,
+        baseIds,
+        previewIds: baseIds,
+        cancelled: false,
+      };
+      showSelection();
       return;
     }
+    const sceneNode = sceneNodesById.get(leaf.data.elementId);
+    if (options.onDropElement === undefined || sceneNode === undefined) {
+      DragEvent.setList([]);
+      return;
+    }
+    // Leafer's default drag target is the nearest hit leaf. Override it so
+    // moving a frame carries its entire subtree even when pressed on a child.
+    DragEvent.setList(sceneNode.node);
     const id = leaf.data.elementId;
     if (activeDrag !== null) {
       restoreClipping(activeDrag);
@@ -287,7 +555,7 @@ export async function createLeaferEngine(
     showDropOutline(null);
     options.onSelect(id);
     // The element itself previews the move; the static outline would lag.
-    showSelection(null);
+    showSelection();
   });
 
   /** Restores the pre-drag position without committing. */
@@ -304,7 +572,26 @@ export async function createLeaferEngine(
 
   // Leafer keeps moving the node after Escape, so a cancelled drag pins the
   // preview at its start until the pointer is released.
-  leafer.on(DragEvent.DRAG, (event: DragRelease) => {
+  leafer.on(DragEvent.DRAG, (event: LeaferDragEvent) => {
+    if (activeMarquee !== null && !activeMarquee.cancelled) {
+      const bounds = event.getPageBounds();
+      if (marqueeOutline === null) {
+        marqueeOutline = new Rect({
+          ...bounds,
+          stroke: SELECTION_OUTLINE.color,
+          strokeWidth: 1 / viewport.scale,
+          fill: DROP_TARGET_FILL,
+          hittable: false,
+          zIndex: 1,
+          data: { selectionMarquee: true },
+        });
+        leafer.add(marqueeOutline);
+      } else {
+        marqueeOutline.set(bounds);
+      }
+
+      updateMarqueePreview(activeMarquee, new Bounds(bounds));
+    }
     if (activeDrag === null) {
       return;
     }
@@ -351,7 +638,28 @@ export async function createLeaferEngine(
     );
   }
 
-  leafer.on(DragEvent.END, (event: DragRelease) => {
+  leafer.on(DragEvent.END, (event: LeaferDragEvent & DragRelease) => {
+    if (activeMarquee !== null) {
+      const { additive, cancelled } = activeMarquee;
+      const onSelectMany = options.onSelectMany;
+      const hits =
+        selectable &&
+        !cancelled &&
+        event.isCancel !== true &&
+        onSelectMany !== undefined
+          ? updateMarqueePreview(
+              activeMarquee,
+              new Bounds(event.getPageBounds()),
+            )
+          : null;
+      activeMarquee = null;
+      clearMarquee();
+      if (hits === null) {
+        showSelection();
+      } else {
+        onSelectMany?.(hits, additive);
+      }
+    }
     const drag = activeDrag;
     if (drag === null) {
       return;
@@ -384,18 +692,90 @@ export async function createLeaferEngine(
     }
     restoreClipping(drag);
     showDropOutline(null);
-    showSelection(lastSelection);
+    showSelection();
   });
 
   const ownerDocument = host.ownerDocument ?? document;
   const handleKeyDown = (event: KeyboardEvent): void => {
-    if (event.key !== 'Escape' || activeDrag === null) {
+    if (
+      event.key !== 'Escape' ||
+      (activeDrag === null && activeMarquee === null)
+    ) {
       return;
     }
     event.preventDefault();
+    if (cancelMarquee()) {
+      showSelection();
+    }
     cancelActiveDrag();
   };
   ownerDocument.addEventListener('keydown', handleKeyDown);
+
+  function synchronizeTextEditor(): void {
+    const target = textEditor?.target;
+    const entry =
+      target !== undefined && 'elementId' in target
+        ? sceneNodesById.get(target.elementId)
+        : undefined;
+    const text = entry?.node instanceof Text ? entry.node : null;
+    if (text !== editingText) {
+      if (editingText !== null) {
+        editingText.textEditing = false;
+        editingText.forceUpdate('text');
+      }
+      editingText = text;
+      if (text !== null) {
+        text.textEditing = true;
+        text.forceUpdate('text');
+      }
+    }
+    if (textEditor === null || target === undefined) {
+      return;
+    }
+
+    const { style } = textEditor.input;
+    if (text !== null && entry?.element.type === 'text') {
+      const { a, b, c, d, e, f } = text.getTransform('world');
+      const growth = entry.element.textStyle.textGrowth ?? 'auto';
+      const fill = Array.isArray(text.fill) ? text.fill.at(-1) : text.fill;
+      Object.assign(style, {
+        transform: `matrix(${a}, ${b}, ${c}, ${d}, ${e}, ${f})`,
+        width: growth === 'auto' ? 'auto' : `${entry.box.width}px`,
+        minWidth: growth === 'auto' ? '0.65em' : '',
+        height: growth === 'fixed-width-height' ? `${entry.box.height}px` : '',
+        fontSize: `${text.fontSize}px`,
+        fontFamily: text.fontFamily,
+        fontWeight: String(text.fontWeight ?? 'normal'),
+        lineHeight:
+          typeof text.lineHeight === 'number'
+            ? `${text.lineHeight}px`
+            : String(text.lineHeight?.value ?? 1.2),
+        textAlign: text.textAlign,
+        color:
+          typeof fill === 'string'
+            ? fill
+            : fill?.type === 'solid'
+              ? fill.color
+              : '',
+        whiteSpace: growth === 'auto' ? 'pre' : 'pre-wrap',
+      });
+    } else if ('bounds' in target && defaultText.type === 'text') {
+      const { bounds } = target;
+      const point = leafer.getWorldPointByPage({
+        x: bounds.x + CANVAS_STAGE_PADDING,
+        y: bounds.y + CANVAS_STAGE_PADDING,
+      });
+      const scale = viewport.scale;
+      const fill = defaultText.fill?.[0];
+      Object.assign(style, {
+        transform: `matrix(${scale}, 0, 0, ${scale}, ${point.x}, ${point.y})`,
+        width: `${bounds.width}px`,
+        fontSize: `${defaultText.textStyle.fontSize}px`,
+        fontWeight: String(defaultText.textStyle.fontWeight),
+        color: fill?.type === 'color' ? fill.color : '',
+      });
+    }
+  }
 
   /**
    * Centers the scene in the host and applies the UI viewport on top. The
@@ -410,8 +790,15 @@ export async function createLeaferEngine(
     const hostWidth = host.clientWidth || stage.width;
     const hostHeight = host.clientHeight || stage.height;
     leafer.scale = viewport.scale;
-    leafer.x = (hostWidth - stage.width * viewport.scale) / 2 + viewport.x;
-    leafer.y = (hostHeight - stage.height * viewport.scale) / 2 + viewport.y;
+    leafer.x =
+      (hostWidth - stage.width * viewport.scale) / 2 +
+      viewport.x +
+      originOffset.x * viewport.scale;
+    leafer.y =
+      (hostHeight - stage.height * viewport.scale) / 2 +
+      viewport.y +
+      originOffset.y * viewport.scale;
+    synchronizeTextEditor();
   }
 
   const resizeObserver =
@@ -436,70 +823,133 @@ export async function createLeaferEngine(
     return root;
   }
 
-  function showSelection(selection: CanvasSelection | null): void {
-    if (overlay !== null) {
-      overlay.destroy();
-      overlay = null;
-    }
-    if (selection === null) {
-      return;
-    }
-
-    const selectionOverlay = new Group({
+  function addSizeTag(
+    group: InstanceType<typeof Group>,
+    tag: CanvasSizeTag,
+  ): void {
+    const placement = {
+      ...tag.box,
       hittable: false,
-      zIndex: 1,
-      data: { selectionId: selection.id },
-    });
-    selectionOverlay.add(
-      new Rect({
-        x: CANVAS_STAGE_PADDING + selection.box.x,
-        y: CANVAS_STAGE_PADDING + selection.box.y,
-        width: selection.box.width,
-        height: selection.box.height,
-        stroke: selection.outline.color,
-        strokeWidth: selection.outline.strokeWidth,
-        rotation: selection.rotation,
-        origin: 'center',
-        hittable: false,
-      }),
+    };
+    group.add(
+      new Box({ ...placement, fill: tag.fill, cornerRadius: tag.cornerRadius }),
     );
-
-    const tag = selection.sizeTag;
-    selectionOverlay.add(
-      new Box({
-        x: CANVAS_STAGE_PADDING + tag.box.x,
-        y: CANVAS_STAGE_PADDING + tag.box.y,
-        width: tag.box.width,
-        height: tag.box.height,
-        fill: tag.fill,
-        cornerRadius: tag.cornerRadius,
-        hittable: false,
-      }),
-    );
-    selectionOverlay.add(
+    group.add(
       new Text({
-        x: CANVAS_STAGE_PADDING + tag.box.x,
-        y: CANVAS_STAGE_PADDING + tag.box.y,
-        width: tag.box.width,
-        height: tag.box.height,
+        ...placement,
         text: tag.text,
         fill: tag.color,
         fontSize: tag.fontSize,
         fontWeight: tag.fontWeight,
         textAlign: 'center',
         verticalAlign: 'middle',
-        hittable: false,
       }),
     );
+  }
+
+  function addSelectionFrame(
+    group: InstanceType<typeof Group>,
+    bounds: InstanceType<typeof Bounds>,
+  ): void {
+    const uiScale = 1 / viewport.scale;
+    const border = {
+      stroke: SELECTION_OUTLINE.color,
+      strokeWidth: uiScale,
+      hittable: false,
+    };
+    group.add(
+      new Rect({
+        ...bounds.get(),
+        ...border,
+        data: { selectionFrame: true },
+      }),
+    );
+    const size = SELECTION_CORNER_SIZE * uiScale;
+    for (const { x, y } of bounds.getPoints()) {
+      group.add(
+        new Rect({
+          x: x - size / 2,
+          y: y - size / 2,
+          width: size,
+          height: size,
+          fill: '#FFFFFF',
+          ...border,
+          data: { selectionCorner: true },
+        }),
+      );
+    }
+    addSizeTag(group, canvasSizeTag(bounds, uiScale));
+  }
+
+  function showSelection(): void {
+    if (overlay !== null) {
+      overlay.destroy();
+      overlay = null;
+    }
+    const visibleIds =
+      activeMarquee !== null && !activeMarquee.cancelled
+        ? activeMarquee.previewIds
+        : selectedIds;
+    const primaryId = visibleIds.values().next().value;
+    if (activeDrag !== null || primaryId === undefined) {
+      return;
+    }
+
+    const strokeWidth = 1 / viewport.scale;
+    const bounds: InstanceType<typeof Bounds>[] = [];
+    const selectionOverlay = new Group({
+      hittable: false,
+      zIndex: 2,
+      data: { selectionId: primaryId },
+    });
+    for (const id of visibleIds) {
+      const element = sceneNodesById.get(id);
+      if (element === undefined) {
+        continue;
+      }
+      const transform = element.node.getTransform('page');
+      const { width, height } = element.box;
+      const outlineStyle = {
+        stroke: SELECTION_OUTLINE.color,
+        strokeWidth,
+        hittable: false,
+        data: { outlinedElementId: id },
+      };
+      const outline =
+        element.type === 'text' || element.type === 'icon'
+          ? new Rect({ ...outlineStyle, width, height })
+          : new Path({
+              ...outlineStyle,
+              path: element.node.getPath(false, true),
+            });
+      outline.setTransform(transform);
+      selectionOverlay.add(outline);
+      bounds.push(elementLayoutBounds(element, transform));
+    }
+
+    if (bounds.length > 0) {
+      addSelectionFrame(selectionOverlay, new Bounds().setList(bounds));
+    }
 
     overlay = selectionOverlay;
     leafer.add(selectionOverlay);
   }
 
   return {
-    setScene(scene: CanvasScene, selection: CanvasSelection | null): void {
-      lastSelection = selection;
+    setScene(scene, selectionIds, preserveOrigin = false): void {
+      selectedIds = new Set(selectionIds);
+      if (hoveredFrameId !== null && selectedIds.has(hoveredFrameId)) {
+        clearHover();
+      }
       if (scene !== lastScene) {
+        clearHover();
+        cancelMarquee();
+        if (preserveOrigin && lastScene !== null) {
+          const previous = canvasStageSize(lastScene);
+          const next = canvasStageSize(scene);
+          originOffset.x += (next.width - previous.width) / 2;
+          originOffset.y += (next.height - previous.height) / 2;
+        }
         lastScene = scene;
         sceneNodesById = new Map<string, CanvasSceneNode>();
         const indexNodes = (nodes: readonly CanvasSceneNode[]): void => {
@@ -510,21 +960,102 @@ export async function createLeaferEngine(
         };
         indexNodes(scene.roots);
         if (content !== null) {
+          editingText = null;
           content.destroy();
         }
         content = buildContent(scene);
         leafer.add(content);
         applyViewport();
       }
-      showSelection(activeDrag === null ? selection : null);
+      showSelection();
+    },
+
+    setSelectable(next: boolean): void {
+      selectable = next;
+      if (!selectable) {
+        textAtFirstPress = null;
+        clearHover();
+        if (cancelMarquee()) {
+          showSelection();
+        }
+        cancelActiveDrag();
+      }
     },
 
     setViewport(next: CanvasViewport): void {
+      clearHover();
+      const zoomChanged = next.scale !== viewport.scale;
       viewport = next;
       applyViewport();
+      if (zoomChanged) {
+        if (marqueeOutline !== null) {
+          marqueeOutline.strokeWidth = 1 / viewport.scale;
+        }
+        showSelection();
+      }
+    },
+
+    scenePoint(pointer): ElementPosition {
+      const point = leafer.getPagePointByClient(pointer, true);
+      return {
+        x: point.x - CANVAS_STAGE_PADDING,
+        y: point.y - CANVAS_STAGE_PADDING,
+      };
+    },
+
+    setTextEditor(editor): void {
+      textEditor = editor;
+      synchronizeTextEditor();
+    },
+
+    setCreationPreview(preview): void {
+      if (preview === null || creationPreview?.type !== preview.type) {
+        creationPreview?.node.destroy();
+        creationPreview = null;
+      }
+      if (preview === null) {
+        return;
+      }
+      if (creationPreview === null) {
+        const { type } = preview;
+        const isIcon = type === 'icon';
+        const input = {
+          fill: isIcon ? undefined : DROP_TARGET_FILL,
+          stroke: DROP_OUTLINE_COLOR,
+          strokeAlign: 'inside' as const,
+          strokeWidth: 1,
+          dashPattern: isIcon ? [2, 2] : undefined,
+          hittable: false,
+          zIndex: 4,
+          data: { creationPreview: type },
+        };
+        let node: LeaferElement;
+        switch (type) {
+          case 'ellipse':
+            node = new Ellipse(input);
+            break;
+          case 'polygon':
+            node = new Polygon({ ...input, sides: MIN_POLYGON_SIDES });
+            break;
+          default:
+            node = new Rect(input);
+        }
+        creationPreview = { type, node };
+        leafer.add(node);
+      }
+      const { x, y, width, height } = preview.bounds;
+      creationPreview.node.set({
+        x: x + CANVAS_STAGE_PADDING,
+        y: y + CANVAS_STAGE_PADDING,
+        width,
+        height,
+      });
     },
 
     destroy(): void {
+      host.removeEventListener('pointerleave', clearHover);
+      host.removeEventListener('mousedown', rememberTextBeforeClick);
+      host.removeEventListener('dblclick', openTextOnDoubleClick);
       ownerDocument.removeEventListener('keydown', handleKeyDown);
       resizeObserver?.disconnect();
       leafer.destroy(true);

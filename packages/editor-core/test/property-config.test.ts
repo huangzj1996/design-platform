@@ -23,9 +23,16 @@ const CONFIG_FIELDS = [
   'enumValues',
 ].sort();
 
-const ALL_NODE_TYPES = ['frame', 'rectangle', 'ellipse', 'text', 'icon'];
-const STROKE_NODE_TYPES = ['frame', 'rectangle', 'ellipse', 'text'];
-const FILL_NODE_TYPES = ['frame', 'rectangle', 'ellipse', 'text'];
+const ALL_NODE_TYPES = [
+  'frame',
+  'rectangle',
+  'ellipse',
+  'polygon',
+  'text',
+  'icon',
+];
+const STROKE_NODE_TYPES = ['frame', 'rectangle', 'ellipse', 'polygon', 'text'];
+const FILL_NODE_TYPES = STROKE_NODE_TYPES;
 
 const LAYOUT_IDS = [
   'width',
@@ -65,6 +72,7 @@ describe('property configuration', () => {
       'opacity',
       'cornerRadius',
       ...TEXT_IDS,
+      'sides',
       'fill',
       'strokeColor',
       'strokeWidth',
@@ -241,6 +249,13 @@ describe('property configuration', () => {
   });
 
   it('declares the shape stroke fields and their stored enum values', () => {
+    expect(propertyDefinitionById('sides')).toMatchObject({
+      group: 'shape',
+      path: 'sides',
+      valueKind: 'number',
+      nodeType: ['polygon'],
+      optional: true,
+    });
     expect(propertyDefinitionById('strokeColor')).toMatchObject({
       group: 'shape',
       path: 'stroke.fill',

@@ -496,6 +496,32 @@ function formatDimension(value: number): string {
   return String(round(value));
 }
 
+/** Places a dimension label beneath a selection rectangle. */
+export function canvasSizeTag(box: LayoutBox, uiScale = 1): CanvasSizeTag {
+  const text = `${formatDimension(box.width)} × ${formatDimension(box.height)}`;
+  const textWidth = measureText(text, {
+    fontSize: SELECTION_SIZE_TAG_FONT_SIZE,
+    fontWeight: SELECTION_SIZE_TAG_FONT_WEIGHT,
+  }).width;
+  const width =
+    Math.ceil(textWidth + SELECTION_SIZE_TAG_PADDING_X * 2) * uiScale;
+
+  return {
+    box: {
+      x: round(box.x + box.width / 2 - width / 2),
+      y: round(box.y + box.height + SELECTION_SIZE_TAG_GAP * uiScale),
+      width,
+      height: SELECTION_SIZE_TAG_HEIGHT * uiScale,
+    },
+    text,
+    fill: SELECTION_OUTLINE.color,
+    color: '#FFFFFF',
+    fontSize: SELECTION_SIZE_TAG_FONT_SIZE * uiScale,
+    fontWeight: SELECTION_SIZE_TAG_FONT_WEIGHT,
+    cornerRadius: 7 * uiScale,
+  };
+}
+
 /**
  * Describes the selection outline and dimension tag for one element. Boxes are
  * absolute stage coordinates because the overlay is not nested in the tree.
@@ -512,33 +538,11 @@ export function findCanvasSelection(
     return null;
   }
 
-  const text = `${formatDimension(located.box.width)} × ${formatDimension(
-    located.box.height,
-  )}`;
-  const textWidth = measureText(text, {
-    fontSize: SELECTION_SIZE_TAG_FONT_SIZE,
-    fontWeight: SELECTION_SIZE_TAG_FONT_WEIGHT,
-  }).width;
-  const tagWidth = Math.ceil(textWidth + SELECTION_SIZE_TAG_PADDING_X * 2);
-
   return {
     id: selectionId,
     box: located.box,
     rotation: located.node.node.rotation ?? 0,
     outline: { ...SELECTION_OUTLINE },
-    sizeTag: {
-      box: {
-        x: round(located.box.x + located.box.width / 2 - tagWidth / 2),
-        y: round(located.box.y + located.box.height + SELECTION_SIZE_TAG_GAP),
-        width: tagWidth,
-        height: SELECTION_SIZE_TAG_HEIGHT,
-      },
-      text,
-      fill: SELECTION_OUTLINE.color,
-      color: '#FFFFFF',
-      fontSize: SELECTION_SIZE_TAG_FONT_SIZE,
-      fontWeight: SELECTION_SIZE_TAG_FONT_WEIGHT,
-      cornerRadius: 7,
-    },
+    sizeTag: canvasSizeTag(located.box),
   };
 }

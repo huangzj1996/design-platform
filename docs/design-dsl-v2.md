@@ -1,6 +1,6 @@
 # 设计稿 DSL v2
 
-设计稿以 JSON 保存有序的元素树。原生 v2 支持 `frame`、`rectangle`、`ellipse`、`text` 和 `icon` 五类元素。
+设计稿以 JSON 保存有序的元素树。原生 v2 支持 `frame`、`rectangle`、`ellipse`、`polygon`、`text` 和 `icon` 六类元素。
 
 ## 文档与校验
 
@@ -22,7 +22,7 @@
 | 字段                                       | 类型与行为                                                                               |
 | ------------------------------------------ | ---------------------------------------------------------------------------------------- |
 | `id`                                       | 必填，非空字符串，在整棵元素树中唯一                                                     |
-| `type`                                     | 必填，`frame`、`rectangle`、`ellipse`、`text` 或 `icon`                                  |
+| `type`                                     | 必填，`frame`、`rectangle`、`ellipse`、`polygon`、`text` 或 `icon`                       |
 | `name`                                     | 字符串或引用，省略时按元素类型显示名称                                                   |
 | `x`、`y`                                   | 有限数值或引用，默认 `0`。顶层元素以画布为原点，自由布局的子元素以容器内容区左上角为原点 |
 | `rotation`                                 | 有限数值或引用，单位为度，默认 `0`                                                       |
@@ -31,7 +31,7 @@
 
 ### 尺寸
 
-Frame、Rectangle、Ellipse 和 Icon 在元素上声明 `width` 和 `height`。Text 在 `textStyle` 内声明这两个字段，并由 `textGrowth` 决定生效的轴。
+Frame、Rectangle、Ellipse、Polygon 和 Icon 在元素上声明 `width` 和 `height`。Text 在 `textStyle` 内声明这两个字段，并由 `textGrowth` 决定生效的轴。
 
 宽高接受有限非负数值、数值变量引用或尺寸模式字面值。 `fit_content` 取可计算的内容尺寸，`fill_container` 取父内容区可分配的空间。参与布局的轴缺少有效尺寸依据或出现同轴循环依赖时，校验器在相应的尺寸路径上返回 `missing_size_basis`。
 
@@ -56,6 +56,10 @@ Frame 是唯一支持 `children` 的元素。子元素按声明顺序保存，`c
 | `layout` | `none`、`horizontal`、`vertical`，默认 `horizontal`。`none` 使用自由定位，自动布局按子元素顺序排列 |
 
 自动布局中的 `stretch` 拉伸省略交叉轴尺寸的子元素。水平布局的交叉轴是高度，垂直布局的交叉轴是宽度。显式数值、`fit_content` 和 `fill_container` 按各自的尺寸规则计算，Text 由 `textGrowth` 决定有效尺寸。
+
+### Polygon
+
+`sides` 为可选的整数，范围为 3 到 128，默认值为 3。顶点沿宽高定义的外接椭圆等角分布。
 
 ### Text
 

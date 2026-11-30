@@ -1,4 +1,5 @@
 import type {
+  CanvasCreationPreview,
   CanvasEngine,
   CanvasEngineFactory,
   CanvasEngineOptions,
@@ -7,6 +8,7 @@ import type {
 import {
   collectSceneSubtreeIds,
   findCanvasDropTarget,
+  findCanvasSelection,
   findSceneNodeBox,
   type CanvasScene,
   type CanvasSceneNode,
@@ -16,24 +18,47 @@ import {
 /** Records the scene and viewport handed to the canvas. */
 class TestCanvasEngine implements CanvasEngine {
   scene: CanvasScene | null = null;
-  selection: CanvasSelection | null = null;
+  selections: readonly CanvasSelection[] = [];
   viewport: CanvasViewport | null = null;
+  creationPreview: CanvasCreationPreview | null = null;
   destroyed = false;
 
   constructor(private readonly options: CanvasEngineOptions) {}
 
-  setScene(scene: CanvasScene, selection: CanvasSelection | null): void {
+  get selection(): CanvasSelection | null {
+    return this.selections[0] ?? null;
+  }
+
+  setScene(scene: CanvasScene, selectionIds: readonly string[]): void {
     this.scene = scene;
-    this.selection = selection;
+    this.selections = selectionIds.flatMap(
+      (id) => findCanvasSelection(scene, id) ?? [],
+    );
   }
 
   setViewport(viewport: CanvasViewport): void {
     this.viewport = viewport;
   }
 
+  scenePoint({ clientX, clientY }: { clientX: number; clientY: number }) {
+    return { x: clientX, y: clientY };
+  }
+
+  setCreationPreview(preview: CanvasCreationPreview | null): void {
+    this.creationPreview = preview;
+  }
+
   /** Simulates a pointer tap on the given design element. */
   tap(id: string | null, additive = false): void {
     this.options.onSelect(id, additive);
+  }
+
+  doubleClickText(id: string): void {
+    this.options.onTextEdit?.(id);
+  }
+
+  selectMany(ids: readonly string[], additive = false): void {
+    this.options.onSelectMany?.(ids, additive);
   }
 
   /**

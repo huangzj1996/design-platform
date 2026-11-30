@@ -33,6 +33,12 @@ If applicable, use RGR to complete the task.
 3. REPEAT until done
 4. REFACTOR the code
 
+# RETRY LIMIT
+
+Count consecutive attempts at the same blocker that repeat the same failure or cycle through the same changes without new evidence or verifiable progress. Reset the count when an attempt narrows the cause or advances an acceptance criterion.
+
+After the third consecutive stalled attempt, stop implementation and return through the normal completion path. Output `<promise>COMPLETE</promise>` as your final line.
+
 # FEEDBACK LOOPS
 
 Before committing, run `pnpm typecheck`, `pnpm lint`, and any existing tests relevant to the change.

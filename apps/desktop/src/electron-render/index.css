@@ -200,7 +200,32 @@ body {
   cursor: grabbing;
 }
 
+.canvas-creating {
+  cursor: crosshair;
+  touch-action: none;
+}
+
 .canvas-stage {
   position: absolute;
   inset: 0;
+}
+
+.canvas-text-input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
+  field-sizing: content;
+  box-sizing: border-box;
+  min-height: 1lh;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 1px solid #4592ff;
+  background: transparent;
+  font-family: sans-serif;
+  line-height: 1.2;
+  resize: none;
+  word-break: break-all;
+  cursor: text;
 }

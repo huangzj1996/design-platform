@@ -1,4 +1,6 @@
 import {
+  MAX_POLYGON_SIDES,
+  MIN_POLYGON_SIDES,
   resolveVariableValue,
   type DesignDocument,
   type DesignElement,
@@ -169,6 +171,7 @@ interface PropertyRule {
   readonly min?: number;
   readonly max?: number;
   readonly step?: number | 'any';
+  readonly integer?: boolean;
   readonly disabledReason?: (
     context: PropertyRuleContext,
   ) => string | undefined;
@@ -248,6 +251,13 @@ const PROPERTY_RULES: Readonly<Record<string, PropertyRule>> = {
   rotation: { defaultValue: 0 },
   opacity: { defaultValue: 1, scale: 100, min: 0, max: 100, step: 'any' },
   cornerRadius: { defaultValue: 0, min: 0 },
+  sides: {
+    defaultValue: MIN_POLYGON_SIDES,
+    min: MIN_POLYGON_SIDES,
+    max: MAX_POLYGON_SIDES,
+    step: 1,
+    integer: true,
+  },
   gap: { defaultValue: 0, min: 0, disabledReason: gapDisabledReason },
   strokeWidth: { defaultValue: 1, min: 0 },
   fontSize: { defaultValue: 16, min: 1 },
@@ -504,6 +514,7 @@ interface NumberDraftInputProps {
   min?: number;
   max?: number;
   step?: number | 'any';
+  integer?: boolean;
   disabled?: boolean;
   showDefault?: boolean;
   /** Shown while the selected elements hold different values. */
@@ -531,6 +542,7 @@ function NumberDraftInput({
   min,
   max,
   step,
+  integer = false,
   disabled = false,
   showDefault = false,
   placeholder,
@@ -589,6 +601,7 @@ function NumberDraftInput({
     const parsed = Number(text);
     if (
       !Number.isFinite(parsed) ||
+      (integer && !Number.isInteger(parsed)) ||
       (min !== undefined && parsed < min) ||
       (max !== undefined && parsed > max)
     ) {
@@ -927,6 +940,7 @@ function NumberPropertyControl({
         min={rule.min}
         max={rule.max}
         step={rule.step}
+        integer={rule.integer}
         disabled={display.disabledReason !== undefined}
         showDefault={display.isDefault && !display.mixed}
         observedKey={selectionKeyOf(contexts)}

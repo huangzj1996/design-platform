@@ -1,12 +1,19 @@
 // @vitest-environment jsdom
 
-import { validateDesignDocument } from '@design-ai/design-schema';
+import {
+  validateDesignDocument,
+  type DesignDocument,
+} from '@design-ai/design-schema';
 import { describe, expect, it, vi } from 'vitest';
 import type {
   CanvasDrop,
+  CanvasEngine,
   CanvasEngineOptions,
 } from '../src/electron-render/canvas-engine';
-import { buildCanvasScene } from '../src/electron-render/canvas-scene';
+import {
+  buildCanvasScene,
+  findSceneNodeBox,
+} from '../src/electron-render/canvas-scene';
 
 const fakeLeafer = vi.hoisted(() => {
   class FakeNode {
@@ -27,6 +34,8 @@ const fakeLeafer = vi.hoisted(() => {
       this.children.push(child);
       return this;
     }
+
+    setTransform(): void {}
 
     destroy(): void {
       this.destroyed = true;
@@ -69,17 +78,23 @@ const fakeLeafer = vi.hoisted(() => {
       START: 'drag.start',
       DRAG: 'drag.drag',
       END: 'drag.end',
+      setList() {},
     },
   };
 });
 
-vi.mock('leafer-ui', () => ({
+vi.mock('leafer-ui', async () => ({
+  Bounds: (await import('@leafer-ui/draw')).Bounds,
   Leafer: fakeLeafer.FakeLeafer,
   Box: fakeLeafer.FakeNode,
   Text: fakeLeafer.FakeNode,
   Group: fakeLeafer.FakeNode,
   Rect: fakeLeafer.FakeNode,
+  Ellipse: fakeLeafer.FakeNode,
+  Path: fakeLeafer.FakeNode,
+  Polygon: fakeLeafer.FakeNode,
   DragEvent: fakeLeafer.DragEvent,
+  PointerEvent: { TAP: 'tap', MOVE: 'pointer.move' },
 }));
 
 function documentFrom(input: unknown) {
@@ -139,6 +154,27 @@ const autoDocument = documentFrom({
 
 const stagePadding = 48;
 
+function setSelectedScene(
+  engine: CanvasEngine,
+  document: DesignDocument,
+  id: string,
+): void {
+  const scene = buildCanvasScene(document);
+  const selected = findSceneNodeBox(scene, id)!;
+  const { x, y } = selected.box;
+  // These tests stub the renderer, so there is no Leafer layout to query.
+  vi.spyOn(selected.node.node, 'getTransform').mockReturnValue({
+    a: 1,
+    b: 0,
+    c: 0,
+    d: 1,
+    e: stagePadding + x,
+    f: stagePadding + y,
+  });
+  vi.spyOn(selected.node.node, 'getPath').mockReturnValue([]);
+  engine.setScene(scene, [id]);
+}
+
 function pagePoint(x: number, y: number) {
   return () => ({ x: stagePadding + x, y: stagePadding + y });
 }
@@ -150,7 +186,7 @@ async function engineWith(options: Partial<CanvasEngineOptions>) {
     onSelect: () => {},
     ...options,
   });
-  engine.setScene(buildCanvasScene(designDocument), null);
+  setSelectedScene(engine, designDocument, 'rect');
   const leafer = fakeLeafer.instances.current;
   const content = leafer?.children[0];
   const board = content?.children[0];
@@ -167,7 +203,7 @@ async function autoEngineWith(options: Partial<CanvasEngineOptions>) {
     onSelect: () => {},
     ...options,
   });
-  engine.setScene(buildCanvasScene(autoDocument), null);
+  setSelectedScene(engine, autoDocument, 'one');
   const leafer = fakeLeafer.instances.current;
   const content = leafer?.children[0];
   const row = content?.children[0];
@@ -384,7 +420,7 @@ describe('Leafer drag handling', () => {
       onSelect: () => {},
       onDropElement: drops,
     });
-    engine.setScene(buildCanvasScene(designDocument), null);
+    setSelectedScene(engine, designDocument, 'rect');
     const leafer = fakeLeafer.instances.current;
     const content = leafer?.children[0];
     const board = content?.children[0];

@@ -1,6 +1,15 @@
-import { Box, Ellipse, Path, Rect, Text, type UI } from '@leafer-ui/draw';
+import {
+  Box,
+  Ellipse,
+  Path,
+  Polygon,
+  Rect,
+  Text,
+  type UI,
+} from '@leafer-ui/draw';
 import {
   layoutDesignDocument,
+  MIN_POLYGON_SIDES,
   resolveVariableValue,
   type DesignDocument,
   type DesignElement,
@@ -637,6 +646,18 @@ function createElementNode(
       return { node: new Rect(nodeInput(element, box, variables, options)) };
     case 'ellipse':
       return { node: new Ellipse(nodeInput(element, box, variables, options)) };
+    case 'polygon': {
+      const input = nodeInput(element, box, variables, options);
+      return {
+        node: new Polygon({
+          ...input,
+          sides: element.sides ?? MIN_POLYGON_SIDES,
+          cornerRadius: Array.isArray(input.cornerRadius)
+            ? input.cornerRadius[0]
+            : input.cornerRadius,
+        }),
+      };
+    }
     case 'text': {
       const input = nodeInput(element, box, variables, options);
       const textFields = textInput(element, box, variables);

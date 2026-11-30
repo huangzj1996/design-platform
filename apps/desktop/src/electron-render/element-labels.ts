@@ -5,6 +5,7 @@ export const ELEMENT_TYPE_LABELS: Record<ElementType, string> = {
   frame: '容器',
   rectangle: '矩形',
   ellipse: '圆形',
+  polygon: '多边形',
   text: '文字',
   icon: '图标',
 };

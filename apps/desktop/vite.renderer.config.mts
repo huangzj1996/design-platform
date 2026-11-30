@@ -1,11 +1,16 @@
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   plugins: [tailwindcss()],
-  resolve: { tsconfigPaths: true },
+  resolve: {
+    tsconfigPaths: true,
+    // Forge preserves symlinks by default. Resolve workspace links in dev
+    // so Vite watches rebuilt packages as source instead of caching them.
+    ...(command === 'serve' ? { preserveSymlinks: false } : {}),
+  },
   server: {
     // WSL forwards the IPv4 loopback to the Windows Electron process.
     host: process.env.WSL_DISTRO_NAME ? '127.0.0.1' : undefined,
   },
-});
+}));

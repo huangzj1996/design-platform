@@ -11,12 +11,14 @@ import {
   useEffectEvent,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
 import { Canvas } from './Canvas';
 import {
   DEFAULT_CANVAS_VIEWPORT,
+  type CanvasCreation,
   type CanvasDrop,
   type CanvasEngineFactory,
   type CanvasViewport,
@@ -49,6 +51,15 @@ const MIN_SIDEBAR_CARD_WIDTH = 250;
 const DEFAULT_SIDEBAR_CARD_WIDTH = 280;
 const MIN_SPACE_OUTSIDE_SIDEBAR_CARDS = 380;
 
+function isEditingTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    (target.isContentEditable ||
+      target.closest('input, textarea, select, [contenteditable="true"]') !==
+        null)
+  );
+}
+
 interface SidebarToggleProps {
   open: boolean;
   onToggle: () => void;
@@ -70,6 +81,7 @@ function SidebarToggle({ open, onToggle }: SidebarToggleProps) {
 }
 
 interface PanStart {
+  target: HTMLDivElement;
   pointerId: number;
   clientX: number;
   clientY: number;
@@ -85,6 +97,7 @@ interface SidebarResizeStart {
 
 export interface EditorProps {
   document: DesignDocument | null;
+  canvasSessionKey: string;
   /** Uncommitted property preview rendered instead of the committed document. */
   previewDocument: DesignDocument | null;
   /** Declared image references mapped to sources the canvas can load. */
@@ -113,9 +126,12 @@ export interface EditorProps {
   onOpen: () => void;
   onCreate: () => void;
   onSelect: (id: string | null, additive?: boolean) => void;
+  onSelectMany: (ids: readonly string[], additive: boolean) => void;
   onToggleInspector: () => void;
   /** Commits a drag landing into its target container. */
   onDropElement: (drop: CanvasDrop) => boolean;
+  onCreateElement: (creation: CanvasCreation) => void;
+  onEditText: (id: string, content: string) => void;
   onAddRoot: (type: ElementType) => void;
   onUpdate: (patch: ElementPatch) => void;
   /** Publishes uncommitted property previews to the canvas. */
@@ -149,6 +165,7 @@ export interface EditorProps {
  */
 export function Editor({
   document,
+  canvasSessionKey,
   previewDocument,
   imageSources,
   imageErrors,
@@ -166,8 +183,11 @@ export function Editor({
   onOpen,
   onCreate,
   onSelect,
+  onSelectMany,
   onToggleInspector,
   onDropElement,
+  onCreateElement,
+  onEditText,
   onAddRoot,
   onUpdate,
   onPreviewProperties,
@@ -186,6 +206,10 @@ export function Editor({
   createCanvasEngine,
 }: EditorProps) {
   const [tool, setTool] = useState<CanvasTool>('pointer');
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  const activeTool = spaceHeld ? 'hand' : tool;
+  const creationTool =
+    activeTool === 'pointer' || activeTool === 'hand' ? undefined : activeTool;
   const [viewport, setViewport] = useState<CanvasViewport>(
     DEFAULT_CANVAS_VIEWPORT,
   );
@@ -194,8 +218,43 @@ export function Editor({
     DEFAULT_SIDEBAR_CARD_WIDTH,
   );
   const panStart = useRef<PanStart | null>(null);
+  const canvasArea = useRef<HTMLDivElement>(null);
   const sidebarResizeStart = useRef<SidebarResizeStart | null>(null);
   const fileMenu = useRef<HTMLDetailsElement>(null);
+
+  const zoomBy = (direction: -1 | 1, anchor?: { x: number; y: number }) => {
+    setViewport((current) => {
+      const scale = nextZoom(current.scale, direction);
+      if (scale === current.scale) {
+        return current;
+      }
+      if (anchor === undefined) {
+        return { ...current, scale };
+      }
+      const ratio = scale / current.scale;
+      return {
+        scale,
+        x: anchor.x + (current.x - anchor.x) * ratio,
+        y: anchor.y + (current.y - anchor.y) * ratio,
+      };
+    });
+  };
+  const emitZoom = useEffectEvent(zoomBy);
+
+  function clearPan() {
+    const start = panStart.current;
+    panStart.current = null;
+    if (start?.target.hasPointerCapture?.(start.pointerId)) {
+      start.target.releasePointerCapture(start.pointerId);
+    }
+  }
+
+  const releaseSpacePan = useEffectEvent((lostFocus: boolean) => {
+    if (lostFocus || (spaceHeld && tool !== 'hand')) {
+      clearPan();
+    }
+    setSpaceHeld(false);
+  });
 
   // Undo and redo follow the active tab's session history. Text inputs keep
   // their native editing shortcuts instead.
@@ -210,28 +269,58 @@ export function Editor({
     }
   });
   const emitSave = useEffectEvent(onSave);
+  const cancelCreation = useEffectEvent(() => {
+    if (creationTool === undefined) {
+      return false;
+    }
+    setTool('pointer');
+    return true;
+  });
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey) {
+      if (event.defaultPrevented || event.isComposing) {
+        return;
+      }
+      if (event.key === 'Escape' && cancelCreation()) {
+        event.preventDefault();
         return;
       }
       const key = event.key.toLowerCase();
       // Ctrl+S saves from anywhere, including a focused property or text
       // input, before any native browser shortcut can run.
-      if (key === 's') {
+      const command = event.ctrlKey || event.metaKey;
+      if (command && !event.altKey && key === 's') {
         event.preventDefault();
         emitSave();
         return;
       }
-      const target = event.target;
-      if (
-        target instanceof HTMLElement &&
-        (target.isContentEditable ||
-          ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
-      ) {
+      if (isEditingTarget(event.target)) {
         return;
       }
+
+      if (!command && !event.altKey && key === ' ') {
+        if (
+          event.target instanceof HTMLElement &&
+          event.target.closest('button, [role="button"], summary, a[href]')
+        ) {
+          return;
+        }
+        event.preventDefault();
+        if (!event.repeat) {
+          setSpaceHeld(true);
+        }
+        return;
+      }
+      if (!command && !event.altKey && ['+', '=', '-'].includes(key)) {
+        event.preventDefault();
+        emitZoom(key === '-' ? -1 : 1);
+        return;
+      }
+      if (!command || event.altKey) {
+        return;
+      }
+
       const redo = key === 'y' || (key === 'z' && event.shiftKey);
       const undo = key === 'z' && !event.shiftKey;
       if (!undo && !redo) {
@@ -244,8 +333,61 @@ export function Editor({
         emitRedo();
       }
     };
+    const handleKeyUp = (event: KeyboardEvent) => {
+      if (event.key === ' ') {
+        releaseSpacePan(false);
+      }
+    };
+    const handleBlur = () => releaseSpacePan(true);
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleBlur);
+    };
+  }, []);
+
+  useEffect(() => {
+    const area = canvasArea.current;
+    if (area === null) {
+      return;
+    }
+    const handleWheel = (event: WheelEvent) => {
+      if (
+        (!event.ctrlKey && !event.shiftKey) ||
+        isEditingTarget(event.target)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      if (!event.ctrlKey) {
+        const unit =
+          event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+            ? area.clientWidth
+            : event.deltaMode === WheelEvent.DOM_DELTA_LINE
+              ? 16
+              : 1;
+        const distance = (event.deltaY || event.deltaX) * unit;
+        setViewport((current) => ({ ...current, x: current.x - distance }));
+        return;
+      }
+      if (event.deltaY === 0) {
+        return;
+      }
+      // The renderer centers the scene in the canvas before applying pan.
+      const bounds = area.getBoundingClientRect();
+      emitZoom(event.deltaY < 0 ? 1 : -1, {
+        x: event.clientX - bounds.left - bounds.width / 2,
+        y: event.clientY - bounds.top - bounds.height / 2,
+      });
+    };
+    area.addEventListener('wheel', handleWheel, {
+      capture: true,
+      passive: false,
+    });
+    return () => area.removeEventListener('wheel', handleWheel, true);
   }, []);
 
   const selectedElements =
@@ -255,7 +397,6 @@ export function Editor({
           const element = findElement(document, id);
           return element === undefined ? [] : [element];
         });
-  const selectionId = selectionIds[0] ?? null;
   const selectionText = selectionLabel(selectedElements);
   const zoomPercent = Math.round(viewport.scale * 100);
   const maxSidebarCardWidth = () =>
@@ -303,19 +444,17 @@ export function Editor({
     action();
   };
 
-  const zoomBy = (direction: -1 | 1) => {
-    setViewport((current) => ({
-      ...current,
-      scale: nextZoom(current.scale, direction),
-    }));
-  };
-
   const startPan = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (tool !== 'hand' || event.button !== 0) {
+    if (
+      activeTool !== 'hand' ||
+      event.button !== 0 ||
+      panStart.current !== null
+    ) {
       return;
     }
     event.currentTarget.setPointerCapture?.(event.pointerId);
     panStart.current = {
+      target: event.currentTarget,
       pointerId: event.pointerId,
       clientX: event.clientX,
       clientY: event.clientY,
@@ -337,30 +476,47 @@ export function Editor({
   };
 
   const endPan = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (panStart.current === null) {
-      return;
-    }
-    panStart.current = null;
-    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
+    if (panStart.current?.pointerId === event.pointerId) {
+      clearPan();
     }
   };
+
+  function focusCanvasAfterPointerClick(
+    event: ReactMouseEvent<HTMLDivElement>,
+  ): void {
+    if (event.detail > 0) {
+      canvasArea.current?.focus({ preventScroll: true });
+    }
+  }
 
   return (
     <div
       className="relative isolate min-h-0 flex-1 bg-[#F6F6F6]"
       data-testid="editor"
     >
-      <div className="absolute inset-0 z-0">
+      <div ref={canvasArea} tabIndex={-1} className="absolute inset-0 z-0">
         <Canvas
+          key={canvasSessionKey}
           document={previewDocument ?? document}
-          selectionId={selectionId}
+          selectionIds={selectionIds}
           imageSources={imageSources}
           imageErrors={imageErrors}
           shaderSources={shaderSources}
           viewport={viewport}
-          selectable={tool === 'pointer'}
+          selectable={activeTool === 'pointer'}
+          creationTool={creationTool}
+          onCreateElement={(creation) => {
+            onCreateElement(creation);
+            if (creation.type !== 'text') {
+              setTool('pointer');
+            }
+          }}
+          onTextCreationEnd={() => {
+            setTool((current) => (current === 'text' ? 'pointer' : current));
+          }}
+          onEditText={onEditText}
           onSelect={onSelect}
+          onSelectMany={onSelectMany}
           onDropElement={onDropElement}
           onPointerDown={startPan}
           onPointerMove={movePan}
@@ -551,9 +707,10 @@ export function Editor({
 
           <div className="relative min-w-0 flex-1 [--inspector-width:min(259px,50%)]">
             <CanvasToolbar
-              tool={tool}
+              tool={activeTool}
               onToolChange={setTool}
               onCreate={onAddRoot}
+              onClick={focusCanvasAfterPointerClick}
               className={cn(
                 'pointer-events-auto',
                 sidebarOpen ? 'left-0' : 'left-3',
@@ -562,6 +719,7 @@ export function Editor({
 
             <div
               data-testid="zoom-control"
+              onClick={focusCanvasAfterPointerClick}
               className={`pointer-events-auto absolute bottom-3.5 flex h-10 w-[143px] items-center justify-between rounded-[14px] border border-[#ECECEE] bg-white px-[18px] shadow-[0_4px_18px_#00000010] ${
                 selectedElements.length === 0 || !inspectorExpanded
                   ? 'right-8'

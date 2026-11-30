@@ -63,15 +63,17 @@ const ALL_ELEMENT_TYPES: readonly ElementType[] = [
   'frame',
   'rectangle',
   'ellipse',
+  'polygon',
   'text',
   'icon',
 ];
 
-/** Shape appearances that share the same stroke contract; icons draw paints. */
-const STROKE_ELEMENT_TYPES: readonly ElementType[] = [
+/** Elements that expose the shared fill and stroke controls. */
+const SHAPE_STYLE_ELEMENT_TYPES: readonly ElementType[] = [
   'frame',
   'rectangle',
   'ellipse',
+  'polygon',
   'text',
 ];
 
@@ -313,6 +315,17 @@ export const PROPERTY_CONFIG: readonly PropertyDefinition[] = [
     enumValues: ['auto', 'fixed-width', 'fixed-width-height'],
   },
   {
+    id: 'sides',
+    group: 'shape',
+    path: 'sides',
+    label: '边数',
+    valueKind: 'number',
+    nodeType: ['polygon'],
+    unit: undefined,
+    optional: true,
+    enumValues: undefined,
+  },
+  {
     id: 'fill',
     group: 'shape',
     path: 'fill',
@@ -320,7 +333,7 @@ export const PROPERTY_CONFIG: readonly PropertyDefinition[] = [
     valueKind: 'fill',
     // Icons use their fill as the painted icon color rather than a stack of
     // background layers, so the multi-layer fill control does not apply.
-    nodeType: ['frame', 'rectangle', 'ellipse', 'text'],
+    nodeType: SHAPE_STYLE_ELEMENT_TYPES,
     unit: undefined,
     optional: true,
     enumValues: undefined,
@@ -331,7 +344,7 @@ export const PROPERTY_CONFIG: readonly PropertyDefinition[] = [
     path: 'stroke.fill',
     label: '描边颜色',
     valueKind: 'color',
-    nodeType: STROKE_ELEMENT_TYPES,
+    nodeType: SHAPE_STYLE_ELEMENT_TYPES,
     unit: undefined,
     // A stroke always declares paint; clearing it would remove the stroke.
     optional: false,
@@ -343,7 +356,7 @@ export const PROPERTY_CONFIG: readonly PropertyDefinition[] = [
     path: 'stroke.width',
     label: '描边宽度',
     valueKind: 'number',
-    nodeType: STROKE_ELEMENT_TYPES,
+    nodeType: SHAPE_STYLE_ELEMENT_TYPES,
     unit: 'px',
     optional: true,
     enumValues: undefined,
@@ -354,7 +367,7 @@ export const PROPERTY_CONFIG: readonly PropertyDefinition[] = [
     path: 'stroke.alignment',
     label: '描边位置',
     valueKind: 'enum',
-    nodeType: STROKE_ELEMENT_TYPES,
+    nodeType: SHAPE_STYLE_ELEMENT_TYPES,
     unit: undefined,
     optional: true,
     enumValues: ['inner', 'center', 'outer'],
@@ -365,7 +378,7 @@ export const PROPERTY_CONFIG: readonly PropertyDefinition[] = [
     path: 'stroke.style',
     label: '描边线型',
     valueKind: 'enum',
-    nodeType: STROKE_ELEMENT_TYPES,
+    nodeType: SHAPE_STYLE_ELEMENT_TYPES,
     unit: undefined,
     optional: true,
     enumValues: ['solid', 'dashed', 'dotted'],

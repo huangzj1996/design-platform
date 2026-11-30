@@ -20,7 +20,11 @@ import type {
   OpenDesignFileResult,
   SaveDesignFileInput,
 } from '../src/electron-preload/contract';
-import { hasSceneNode, TestCanvasRegistry } from './test-canvas-engine';
+import {
+  findSceneNode,
+  hasSceneNode,
+  TestCanvasRegistry,
+} from './test-canvas-engine';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -71,6 +75,7 @@ const nestedDocument = {
         {
           id: 'card',
           type: 'frame',
+          layout: 'none',
           x: 20,
           y: 20,
           width: 200,
@@ -213,6 +218,311 @@ async function clickTab(label: string): Promise<void> {
   await settle();
 }
 
+async function clickTool(testId: string): Promise<void> {
+  const button = container.querySelector<HTMLButtonElement>(
+    `[data-testid="${testId}"]`,
+  );
+  if (button === null) {
+    throw new Error(`Tool ${testId} not found`);
+  }
+  await act(async () => button.click());
+}
+
+async function canvasPointer(
+  type: string,
+  x: number,
+  y: number,
+  shiftKey = false,
+): Promise<void> {
+  const surface = container.querySelector('[data-testid="canvas"]');
+  if (surface === null) {
+    throw new Error('Canvas not mounted');
+  }
+  await act(async () => {
+    surface.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        button: 0,
+        pointerId: 1,
+        clientX: x,
+        clientY: y,
+        shiftKey,
+      }),
+    );
+  });
+}
+
+function canvasTextInput(): HTMLTextAreaElement | null {
+  return container.querySelector('[data-testid="canvas-text-input"]');
+}
+
+async function keyDown(target: EventTarget, key: string, ctrlKey = false) {
+  await act(async () => {
+    target.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key,
+        ctrlKey,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+}
+
+describe('canvas creation tools', () => {
+  it('creates fixed-width text only after dragging and submitting its content', async () => {
+    await renderOpenedDesign();
+    await clickTool('tool-text');
+    await canvasPointer('pointerdown', 55, 60);
+    await canvasPointer('pointerup', 55, 60);
+    expect(canvasTextInput()).toBeNull();
+    expect(hasSceneNode(canvas.engine?.scene ?? null, 'text-1')).toBe(false);
+
+    await canvasPointer('pointerdown', 155, 60);
+    await canvasPointer('pointermove', 55, 90);
+    await canvasPointer('pointerup', 55, 90);
+    const input = canvasTextInput()!;
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe('');
+    expect(hasSceneNode(canvas.engine?.scene ?? null, 'text-1')).toBe(false);
+
+    input.value = '  第一行\n第二行  ';
+    await keyDown(input, 'Enter', true);
+    const text = findSceneNode(canvas.engine?.scene ?? null, 'text-1');
+    expect(text.element).toMatchObject({
+      x: 35,
+      y: 40,
+      textStyle: {
+        content: '  第一行\n第二行  ',
+        textGrowth: 'fixed-width',
+        width: 100,
+      },
+    });
+    expect(canvas.engine?.selection?.id).toBe('text-1');
+    expectPointerSelected('text');
+    expect(layerRow('text-1')).toBeTruthy();
+
+    await keyDown(document.body, 'z', true);
+    expect(hasSceneNode(canvas.engine?.scene ?? null, 'text-1')).toBe(false);
+    await keyDown(document.body, 'y', true);
+    expect(findSceneNode(canvas.engine?.scene ?? null, 'text-1').text).toBe(
+      '  第一行\n第二行  ',
+    );
+  });
+
+  it('discards a whitespace-only or cancelled text draft in a blank design', async () => {
+    await renderApp();
+    await openDesign('blank.json', { version: 2, children: [] });
+
+    for (const [value, escape] of [
+      [' \n  ', false],
+      ['未提交', true],
+    ] as const) {
+      await clickTool('tool-text');
+      await canvasPointer('pointerdown', 30, 40);
+      await canvasPointer('pointermove', 120, 70);
+      await canvasPointer('pointerup', 120, 70);
+      const input = canvasTextInput()!;
+      input.value = value;
+      if (escape) {
+        await keyDown(input, 'Escape');
+      } else {
+        await act(async () => input.blur());
+      }
+      expect(canvasTextInput()).toBeNull();
+      expect(container.querySelector('[data-layer-id]')).toBeNull();
+      expect(
+        container
+          .querySelector('[data-testid="tool-pointer"]')
+          ?.getAttribute('aria-pressed'),
+      ).toBe('true');
+    }
+  });
+
+  it('edits selected text in place and retains the element after clearing its content', async () => {
+    await renderOpenedDesign();
+    const doubleClick = () =>
+      act(async () => canvas.engine?.doubleClickText('label'));
+    await doubleClick();
+    expect(canvasTextInput()).toBeNull();
+
+    await selectLayer('label');
+    await doubleClick();
+    const input = canvasTextInput()!;
+    expect(input.value).toBe('标题');
+    input.value = '暂存';
+    await keyDown(input, 'Escape');
+    expect(findSceneNode(canvas.engine?.scene ?? null, 'label').text).toBe(
+      '标题',
+    );
+
+    await doubleClick();
+    const empty = canvasTextInput()!;
+    empty.value = '';
+    await act(async () => empty.blur());
+    expect(findSceneNode(canvas.engine?.scene ?? null, 'label').text).toBe('');
+    expect(canvas.engine?.selection?.id).toBe('label');
+    expect(layerRow('label')).toBeTruthy();
+    expect(
+      container.querySelector<HTMLTextAreaElement>(
+        'textarea[aria-label="文案"]',
+      )?.value,
+    ).toBe('');
+
+    await doubleClick();
+    expect(canvasTextInput()?.value).toBe('');
+    await keyDown(canvasTextInput()!, 'Escape');
+    await keyDown(document.body, 'z', true);
+    expect(findSceneNode(canvas.engine?.scene ?? null, 'label').text).toBe(
+      '标题',
+    );
+  });
+
+  async function chooseShape(type: string): Promise<void> {
+    await clickTool('tool-expand');
+    await clickTool(`shape-${type}`);
+  }
+
+  function expectPointerSelected(shape: string): void {
+    expect(
+      container
+        .querySelector('[data-testid="tool-pointer"]')
+        ?.getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(
+      container
+        .querySelector(`[data-testid="tool-${shape}"]`)
+        ?.getAttribute('aria-pressed'),
+    ).toBe('false');
+  }
+
+  it('draws a constrained rectangle from the start point into the innermost free container', async () => {
+    await renderOpenedDesign();
+    await clickTool('tool-rectangle');
+    expect(hasSceneNode(canvas.engine?.scene ?? null, 'rectangle-1')).toBe(
+      false,
+    );
+
+    await canvasPointer('pointerdown', 150, 90);
+    await canvasPointer('pointermove', 130, 60, true);
+    expect(canvas.engine?.creationPreview).toEqual({
+      type: 'rectangle',
+      bounds: { x: 120, y: 60, width: 30, height: 30 },
+    });
+    await canvasPointer('pointerup', 130, 60, true);
+
+    const card = findSceneNode(canvas.engine?.scene ?? null, 'card');
+    expect(card.children.at(-1)?.element).toMatchObject({
+      id: 'rectangle-1',
+      x: 100,
+      y: 40,
+      width: 30,
+      height: 30,
+    });
+    expect(canvas.engine?.selection?.id).toBe('rectangle-1');
+    expect(canvas.engine?.creationPreview).toBeNull();
+    expectPointerSelected('rectangle');
+  });
+
+  it('starts from a blank design and creates the default icon at the dashed preview bounds', async () => {
+    await renderApp();
+    await openDesign('blank.json', { version: 2, children: [] });
+    expect(canvas.engine).toBeNull();
+    await chooseShape('icon');
+    await canvasPointer('pointermove', 30, 40);
+    expect(canvas.engine?.creationPreview).toEqual({
+      type: 'icon',
+      bounds: { x: 25, y: 35, width: 10, height: 10 },
+    });
+    await canvasPointer('pointerdown', 30, 40);
+    await canvasPointer('pointerup', 30, 40);
+
+    const icon = findSceneNode(canvas.engine?.scene ?? null, 'icon-1');
+    expect(icon.element).toMatchObject({
+      type: 'icon',
+      icon: 'star',
+      x: 25,
+      y: 35,
+      width: 10,
+      height: 10,
+    });
+    expect(canvas.engine?.selection?.id).toBe('icon-1');
+    expectPointerSelected('icon');
+  });
+
+  it('cancels a drag with Escape, inserts an ellipse by click, and creates an editable polygon', async () => {
+    await renderApp();
+    await openDesign('auto.json', secondDocument);
+    await chooseShape('ellipse');
+    await canvasPointer('pointerdown', 10, 20);
+    await canvasPointer('pointermove', 70, 80);
+    await act(async () => {
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    await canvasPointer('pointerup', 70, 80);
+    expect(hasSceneNode(canvas.engine?.scene ?? null, 'ellipse-1')).toBe(false);
+    expect(canvas.engine?.creationPreview).toBeNull();
+    expectPointerSelected('ellipse');
+
+    await clickTool('tool-ellipse');
+    await canvasPointer('pointerdown', 10, 20);
+    await canvasPointer('pointerup', 10, 20);
+    const board = findSceneNode(canvas.engine?.scene ?? null, 'second-board');
+    expect(board.children.map((child) => child.id)).toEqual([
+      'ellipse-1',
+      'second-block',
+    ]);
+    expect(board.children[0]?.element).toMatchObject({ width: 80, height: 80 });
+    expectPointerSelected('ellipse');
+
+    await chooseShape('polygon');
+    await canvasPointer('pointerdown', 250, 100);
+    await canvasPointer('pointermove', 285, 145);
+    await canvasPointer('pointerup', 285, 145);
+    const polygon = findSceneNode(canvas.engine?.scene ?? null, 'polygon-1');
+    expect(polygon.element).toMatchObject({
+      type: 'polygon',
+      sides: 3,
+      width: 35,
+      height: 45,
+    });
+    const sides = container.querySelector<HTMLInputElement>(
+      'input[aria-label="边数"]',
+    );
+    expect(sides?.value).toBe('3');
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )?.set;
+      setter?.call(sides, '6');
+      sides?.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      sides?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+      );
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 's',
+          ctrlKey: true,
+          bubbles: true,
+        }),
+      );
+    });
+    expect(
+      findSceneNode(canvas.engine?.scene ?? null, 'polygon-1').element,
+    ).toMatchObject({ sides: 6 });
+    expect(saveCalls.at(-1)?.document.children.at(-1)).toMatchObject({
+      type: 'polygon',
+      sides: 6,
+    });
+    expectPointerSelected('polygon');
+  });
+});
+
 describe('v2 opened design selection', () => {
   it('highlights the nested rectangle from the layer tree on the canvas and inspector', async () => {
     await renderOpenedDesign();
@@ -251,6 +561,24 @@ describe('v2 opened design selection', () => {
     expect(
       container.querySelector('[data-testid="property-panel"]'),
     ).toBeNull();
+  });
+
+  it('syncs all marquee selections to the layer tree and inspector', async () => {
+    await renderOpenedDesign();
+    await selectLayer('board');
+
+    await act(async () => {
+      canvas.engine?.selectMany(['chip', 'label']);
+    });
+
+    expect(canvas.engine?.selections.map(({ id }) => id)).toEqual([
+      'chip',
+      'label',
+    ]);
+    expect(layerRow('board').getAttribute('data-selected')).toBe('false');
+    expect(layerRow('chip').getAttribute('data-selected')).toBe('true');
+    expect(layerRow('label').getAttribute('data-selected')).toBe('true');
+    expect(inspectorLabel()).toContain('2');
   });
 
   it('selects an icon from the canvas into the layer tree and inspector', async () => {

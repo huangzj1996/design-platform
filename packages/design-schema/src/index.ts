@@ -26,12 +26,13 @@ export * from './path';
 export type {
   DesignVariable,
   DesignVariables,
-  ElementType,
   VariableType,
   VariableValue,
 } from './types';
 export {
   DESIGN_DOCUMENT_VERSION,
+  MAX_POLYGON_SIDES,
+  MIN_POLYGON_SIDES,
   parseDesignDocument,
   validateDesignDocument,
   type DesignDocument,
@@ -46,5 +47,6 @@ export {
 } from './variables';
 export * from './v2';
 
+export type ElementType = DesignElement['type'];
 export type DesignLayout<Element = DesignElement> = Layout<Element>;
 export type LayoutNode<Element = DesignElement> = Node<Element>;

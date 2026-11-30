@@ -30,6 +30,7 @@ import {
   Plus,
   Sparkles,
   Square,
+  Triangle,
   Type,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -73,6 +74,7 @@ const CHILD_TYPES: readonly ElementType[] = [
   'text',
   'rectangle',
   'ellipse',
+  'polygon',
   'icon',
   'frame',
 ];
@@ -152,6 +154,8 @@ function ElementTypeIcon({ element }: { element: DesignElement }) {
       return <Square {...props} />;
     case 'ellipse':
       return <Circle {...props} />;
+    case 'polygon':
+      return <Triangle {...props} />;
     case 'text':
       return <Type {...props} />;
     case 'icon':

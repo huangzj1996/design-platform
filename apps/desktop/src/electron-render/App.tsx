@@ -1,5 +1,6 @@
 import {
   createDiagnostic,
+  variableReferenceName,
   type DesignDocument,
   type Diagnostic,
   type ElementType,
@@ -10,6 +11,7 @@ import {
   applyCanvasPlacement,
   createDefaultElement,
   createElementId,
+  findElement,
   resolveCanvasPlacement,
   updateElement,
   type ElementAlignment,
@@ -36,7 +38,11 @@ import type {
   SaveDesignFileInput,
   SaveDesignFileResult,
 } from '../electron-preload/contract';
-import type { CanvasDrop, CanvasEngineFactory } from './canvas-engine';
+import type {
+  CanvasCreation,
+  CanvasDrop,
+  CanvasEngineFactory,
+} from './canvas-engine';
 import { Editor } from './Editor';
 import {
   applyCanvasPlacementInState,
@@ -262,6 +268,12 @@ function commitEdit(
     return state;
   }
   return editDocument(state, document, selectionId);
+}
+
+function literalText(content: string): string {
+  return variableReferenceName(content) === undefined
+    ? content
+    : `\\${content}`;
 }
 
 export function App({
@@ -814,6 +826,17 @@ export function App({
     });
   };
 
+  const handleSelectMany = (ids: readonly string[], additive: boolean) => {
+    draftRegistry.promptFirstInvalid();
+    updateActiveEditor((current) => {
+      const committed = commitPreviewInState(current);
+      const next = additive
+        ? [...new Set([...selectionIdsOf(committed), ...ids])]
+        : ids;
+      return selectElements(committed, next);
+    });
+  };
+
   const handlePreviewProperties = (previews: readonly ElementPreview[]) => {
     // Only legal values reach a preview, so typing one clears the correction
     // prompt from an earlier invalid attempt.
@@ -948,6 +971,63 @@ export function App({
       return commitEdit(
         committed,
         addElement(document, null, createDefaultElement(type, id)),
+        id,
+      );
+    });
+  };
+
+  const handleCreateElement = (creation: CanvasCreation) => {
+    const { type, bounds, parentId, pointer } = creation;
+    updateActiveEditor((current) => {
+      const committed = commitPreviewInState(current);
+      const document = documentOf(committed);
+      if (document === null) {
+        return committed;
+      }
+      const id = createElementId(document, type);
+      const defaults = createDefaultElement(type, id);
+      const element =
+        defaults.type === 'text' && creation.type === 'text'
+          ? {
+              ...defaults,
+              textStyle: {
+                ...defaults.textStyle,
+                content: literalText(creation.content),
+                textGrowth: 'fixed-width' as const,
+                width: bounds.width,
+              },
+            }
+          : { ...defaults, width: bounds.width, height: bounds.height };
+      const staged = addElement(document, null, element);
+      const placement = resolveCanvasPlacement(
+        staged,
+        id,
+        parentId,
+        bounds,
+        pointer,
+      );
+      return placement === null
+        ? committed
+        : commitEdit(
+            committed,
+            applyCanvasPlacement(staged, id, placement),
+            id,
+          );
+    });
+  };
+
+  const handleEditText = (id: string, content: string) => {
+    updateActiveEditor((current) => {
+      const committed = commitPreviewInState(current);
+      const document = documentOf(committed);
+      if (document === null || findElement(document, id)?.type !== 'text') {
+        return committed;
+      }
+      return commitEdit(
+        committed,
+        updateElement(document, id, {
+          textStyle: { content: literalText(content) },
+        }),
         id,
       );
     });
@@ -1116,6 +1196,7 @@ export function App({
 
             <Editor
               document={document}
+              canvasSessionKey={workspace.activeTabId}
               previewDocument={previewDocument}
               imageSources={imageSources}
               imageErrors={imageErrors}
@@ -1137,8 +1218,11 @@ export function App({
               onOpen={handleOpen}
               onCreate={handleCreate}
               onSelect={handleSelect}
+              onSelectMany={handleSelectMany}
               onToggleInspector={handleToggleInspector}
               onDropElement={handleDropElement}
+              onCreateElement={handleCreateElement}
+              onEditText={handleEditText}
               onAddRoot={handleAddRoot}
               onUpdate={handleUpdate}
               onPreviewProperties={handlePreviewProperties}

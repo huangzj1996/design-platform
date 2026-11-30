@@ -1,5 +1,6 @@
+import type { LayoutBox } from '@design-ai/design-schema';
 import type { ElementPosition } from '@design-ai/editor-core';
-import type { CanvasScene, CanvasSelection } from './canvas-scene';
+import type { CanvasScene } from './canvas-scene';
 
 /** One completed drag the editor may commit. */
 export interface CanvasDrop {
@@ -12,12 +13,44 @@ export interface CanvasDrop {
   pointer: ElementPosition;
 }
 
+export type CanvasCreationTool =
+  | 'rectangle'
+  | 'ellipse'
+  | 'polygon'
+  | 'icon'
+  | 'text';
+
+export interface CanvasCreationPreview {
+  type: CanvasCreationTool;
+  bounds: LayoutBox;
+}
+
+export type CanvasCreation = {
+  bounds: LayoutBox;
+  parentId: string | null;
+  pointer: ElementPosition;
+} & (
+  | { type: Exclude<CanvasCreationTool, 'text'> }
+  | { type: 'text'; content: string }
+);
+
+export type CanvasTextTarget = { bounds: LayoutBox } | { elementId: string };
+
+export interface CanvasTextEditor {
+  target: CanvasTextTarget;
+  input: HTMLTextAreaElement;
+}
+
 export interface CanvasEngineOptions {
   /**
    * Called when the pointer selects an element, or null for empty space.
    * `additive` extends the current selection instead of replacing it.
    */
   onSelect: (id: string | null, additive?: boolean) => void;
+  /** Replaces or extends the selection with the result of a canvas marquee. */
+  onSelectMany?: (ids: readonly string[], additive: boolean) => void;
+  /** Opens the canvas input for a double-clicked text element. */
+  onTextEdit?: (id: string) => void;
   /**
    * Called when a drag ends over the editor with its landing container and
    * position. The editor resolves the placement and commits atomically.
@@ -48,10 +81,22 @@ export const DEFAULT_CANVAS_VIEWPORT: CanvasViewport = {
 
 /** Drawing surface shared by the LeaferJS engine and test doubles. */
 export interface CanvasEngine {
-  /** Rebuilds the drawing when the scene changes, and always updates the selection. */
-  setScene(scene: CanvasScene, selection: CanvasSelection | null): void;
+  /** Rebuilds the drawing and optionally keeps its origin fixed across a size change. */
+  setScene(
+    scene: CanvasScene,
+    selectionIds: readonly string[],
+    preserveOrigin?: boolean,
+  ): void;
+  /** Disables selection gestures while another canvas tool owns the pointer. */
+  setSelectable?(selectable: boolean): void;
   /** Applies a viewport change without rebuilding the scene. */
   setViewport(viewport: CanvasViewport): void;
+  /** Converts a DOM pointer to design coordinates. */
+  scenePoint?(pointer: { clientX: number; clientY: number }): ElementPosition;
+  /** Displays a transient, non-interactive creation preview. */
+  setCreationPreview?(preview: CanvasCreationPreview | null): void;
+  /** Places the focused input over its canvas target. */
+  setTextEditor?(editor: CanvasTextEditor | null): void;
   destroy(): void;
 }
 

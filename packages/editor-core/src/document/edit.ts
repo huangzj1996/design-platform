@@ -1,5 +1,6 @@
 import {
   DESIGN_DOCUMENT_VERSION,
+  MIN_POLYGON_SIDES,
   isPlainObject,
   type DesignDocument,
   type DesignElement,
@@ -107,6 +108,15 @@ export function createDefaultElement(
         type,
         width: 80,
         height: 80,
+        fill: [{ type: 'color', color: '#bfdbfe' }],
+      };
+    case 'polygon':
+      return {
+        id,
+        type,
+        width: 80,
+        height: 80,
+        sides: MIN_POLYGON_SIDES,
         fill: [{ type: 'color', color: '#bfdbfe' }],
       };
     case 'text':

@@ -150,7 +150,11 @@ function projectElements(
           icon: source.icon,
         });
       } else {
-        target.push({ ...sized, type: source.type });
+        // Polygon geometry uses the same box sizing as other shape leaves.
+        target.push({
+          ...sized,
+          type: source.type === 'polygon' ? 'rectangle' : source.type,
+        });
       }
     }
   }

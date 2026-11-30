@@ -5,6 +5,7 @@ import {
   Frame,
   Sparkles,
   Square,
+  Triangle,
   Type,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
@@ -23,6 +24,8 @@ function ElementTypeIcon({ element }: { element: DesignElement }) {
       return <Square {...props} />;
     case 'ellipse':
       return <Circle {...props} />;
+    case 'polygon':
+      return <Triangle {...props} />;
     case 'text':
       return <Type {...props} />;
     case 'icon':
