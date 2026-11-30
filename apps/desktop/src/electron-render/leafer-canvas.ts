@@ -168,10 +168,31 @@ export async function createLeaferEngine(
     const selectedIndex = hits.findIndex((leaf) =>
       selectedIds.has(leaf.data.elementId),
     );
-    // Each click can descend one level along the branch under the pointer.
-    const index =
-      selectedIndex < 0 ? hits.length - 1 : Math.max(0, selectedIndex - 1);
-    return hits[index]?.data.elementId ?? null;
+    if (selectedIndex >= 0) {
+      return hits[Math.max(0, selectedIndex - 1)]?.data.elementId ?? null;
+    }
+
+    const firstSelectedId = selectedIds.values().next().value;
+    if (firstSelectedId !== undefined) {
+      const parentId = selectedElementId(
+        sceneNodesById.get(firstSelectedId)?.node.parent,
+      );
+      const parentIndex = hits.findIndex(
+        ({ data }) => data.elementId === parentId,
+      );
+      if (
+        parentIndex >= 0 &&
+        [...selectedIds].every(
+          (id) =>
+            selectedElementId(sceneNodesById.get(id)?.node.parent) === parentId,
+        )
+      ) {
+        // Stay within the shared parent. Its own hit is the container's blank area.
+        return hits[Math.max(0, parentIndex - 1)]?.data.elementId ?? null;
+      }
+    }
+
+    return hits.at(-1)?.data.elementId ?? null;
   }
 
   function selectedEmptyTextAt(
