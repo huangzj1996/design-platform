@@ -313,6 +313,11 @@ export function Canvas({
       if (scene === null || onCreateElement === undefined) {
         return;
       }
+      if (type === 'frame') {
+        preserveOriginRef.current = true;
+        onCreateElement({ type, bounds });
+        return;
+      }
       const { parentId } = findCanvasDropTarget(
         scene,
         pointer,

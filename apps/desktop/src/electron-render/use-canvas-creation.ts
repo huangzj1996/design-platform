@@ -162,7 +162,7 @@ export function useCanvasCreation(
       );
       return;
     }
-    if (tool === 'text') {
+    if (tool === 'text' || tool === 'frame') {
       return;
     }
     const element = createDefaultElement(tool, '');

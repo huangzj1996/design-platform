@@ -10,6 +10,7 @@ export {
   dragMoveTarget,
   type ElementPosition,
 } from './document/move';
+export { drawFrame } from './leafer/draw-frame';
 export {
   createLeaferScene,
   selectedElementId,

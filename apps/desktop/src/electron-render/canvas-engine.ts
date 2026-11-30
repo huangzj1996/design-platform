@@ -14,6 +14,7 @@ export interface CanvasDrop {
 }
 
 export type CanvasCreationTool =
+  | 'frame'
   | 'rectangle'
   | 'ellipse'
   | 'polygon'
@@ -25,14 +26,16 @@ export interface CanvasCreationPreview {
   bounds: LayoutBox;
 }
 
-export type CanvasCreation = {
+type CanvasPlacement = {
   bounds: LayoutBox;
   parentId: string | null;
   pointer: ElementPosition;
-} & (
-  | { type: Exclude<CanvasCreationTool, 'text'> }
-  | { type: 'text'; content: string }
-);
+};
+
+export type CanvasCreation =
+  | { type: 'frame'; bounds: LayoutBox }
+  | (CanvasPlacement & { type: Exclude<CanvasCreationTool, 'frame' | 'text'> })
+  | (CanvasPlacement & { type: 'text'; content: string });
 
 export type CanvasTextTarget = { bounds: LayoutBox } | { elementId: string };
 

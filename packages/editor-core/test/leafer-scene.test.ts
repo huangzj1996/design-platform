@@ -78,7 +78,7 @@ describe('createLeaferScene', () => {
 
     expect(scene).toMatchObject({ width: 400, height: 300 });
     expect(scene.roots).toHaveLength(1);
-    expect(frame.node.tag).toBe('Box');
+    expect(frame.node.tag).toBe('Frame');
     expect(frame.children.map((child) => child.id)).toEqual([
       'rectangle',
       'second',
@@ -349,7 +349,7 @@ describe('five element types', () => {
 
     expect(scene).toMatchObject({ width: 360, height: 240 });
     expect(scene.roots).toHaveLength(1);
-    expect(scene.roots[0]?.node.tag).toBe('Box');
+    expect(scene.roots[0]?.node.tag).toBe('Frame');
     expect(findNode(scene.roots, 'rectangle').node.tag).toBe('Rect');
     expect(findNode(scene.roots, 'ellipse').node.tag).toBe('Ellipse');
     expect(findNode(scene.roots, 'text').node.tag).toBe('Text');

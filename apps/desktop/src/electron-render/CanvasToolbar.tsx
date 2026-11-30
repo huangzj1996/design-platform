@@ -1,4 +1,3 @@
-import type { ElementType } from '@design-ai/design-schema';
 import {
   ChevronDown,
   Circle,
@@ -18,7 +17,6 @@ export type CanvasTool = 'pointer' | 'hand' | CanvasCreationTool;
 export interface CanvasToolbarProps {
   tool: CanvasTool;
   onToolChange: (tool: CanvasTool) => void;
-  onCreate: (type: ElementType) => void;
   onClick?: MouseEventHandler<HTMLDivElement>;
   className?: string;
 }
@@ -29,8 +27,7 @@ const ACTIVE_BUTTON =
   'border border-[#E5E7EB] bg-[#F7F8FA] shadow-[0_1px_4px_#1118270D]';
 
 interface ToolButtonProps {
-  /** Present for mode buttons; omitted by one-shot creation actions. */
-  active?: boolean;
+  active: boolean;
   label: string;
   testId: string;
   onClick: () => void;
@@ -60,7 +57,7 @@ function ToolButton({
 }
 
 interface ShapeMenuItem {
-  type: Exclude<CanvasCreationTool, 'text'>;
+  type: Exclude<CanvasCreationTool, 'text' | 'frame'>;
   label: string;
   testId: string;
   icon: typeof Square;
@@ -96,17 +93,15 @@ const SHAPE_MENU_ITEMS: readonly ShapeMenuItem[] = [
 export function CanvasToolbar({
   tool,
   onToolChange,
-  onCreate,
   onClick,
   className = 'left-3',
 }: CanvasToolbarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [lastShape, setLastShape] =
     useState<ShapeMenuItem['type']>('rectangle');
-  const shapeTool =
-    tool === 'pointer' || tool === 'hand' || tool === 'text' ? lastShape : tool;
   const shape =
-    SHAPE_MENU_ITEMS.find((item) => item.type === shapeTool) ??
+    SHAPE_MENU_ITEMS.find((item) => item.type === tool) ??
+    SHAPE_MENU_ITEMS.find((item) => item.type === lastShape) ??
     SHAPE_MENU_ITEMS[0];
   const ShapeIcon = shape.icon;
 
@@ -118,11 +113,6 @@ export function CanvasToolbar({
   const selectShape = (next: ShapeMenuItem['type']) => {
     setLastShape(next);
     changeTool(next);
-  };
-
-  const create = (type: ElementType) => {
-    setMenuOpen(false);
-    onCreate(type);
   };
 
   return (
@@ -176,9 +166,10 @@ export function CanvasToolbar({
             <Type size={16} strokeWidth={2} />
           </ToolButton>
           <ToolButton
-            label="容器工具"
+            active={tool === 'frame'}
+            label="画框"
             testId="tool-frame"
-            onClick={() => create('frame')}
+            onClick={() => changeTool('frame')}
           >
             <Frame size={16} strokeWidth={2} />
           </ToolButton>

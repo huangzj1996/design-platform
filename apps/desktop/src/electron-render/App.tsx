@@ -18,6 +18,7 @@ import {
   type ElementPatch,
   type ElementPreview,
 } from '@design-ai/editor-core';
+import { drawFrame } from '@design-ai/editor-core/leafer';
 import { CircleUser, Play } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -960,24 +961,8 @@ export function App({
     });
   };
 
-  const handleAddRoot = (type: ElementType) => {
-    updateActiveEditor((current) => {
-      const committed = commitPreviewInState(current);
-      const document = documentOf(committed);
-      if (document === null) {
-        return committed;
-      }
-      const id = createElementId(document, type);
-      return commitEdit(
-        committed,
-        addElement(document, null, createDefaultElement(type, id)),
-        id,
-      );
-    });
-  };
-
   const handleCreateElement = (creation: CanvasCreation) => {
-    const { type, bounds, parentId, pointer } = creation;
+    const { type, bounds } = creation;
     updateActiveEditor((current) => {
       const committed = commitPreviewInState(current);
       const document = documentOf(committed);
@@ -985,6 +970,10 @@ export function App({
         return committed;
       }
       const id = createElementId(document, type);
+      if (creation.type === 'frame') {
+        return commitEdit(committed, drawFrame(document, id, bounds), id);
+      }
+      const { parentId, pointer } = creation;
       const defaults = createDefaultElement(type, id);
       const element =
         defaults.type === 'text' && creation.type === 'text'
@@ -1223,7 +1212,6 @@ export function App({
               onDropElement={handleDropElement}
               onCreateElement={handleCreateElement}
               onEditText={handleEditText}
-              onAddRoot={handleAddRoot}
               onUpdate={handleUpdate}
               onPreviewProperties={handlePreviewProperties}
               onCommitProperty={handleCommitProperty}

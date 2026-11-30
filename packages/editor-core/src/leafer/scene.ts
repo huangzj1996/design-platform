@@ -1,6 +1,7 @@
 import {
   Box,
   Ellipse,
+  Frame,
   Path,
   Polygon,
   Rect,
@@ -640,8 +641,16 @@ function createElementNode(
   options: LeaferSceneOptions,
 ): { node: UI; text?: string; icon?: LeaferSceneIcon } {
   switch (element.type) {
-    case 'frame':
-      return { node: new Box(nodeInput(element, box, variables, options)) };
+    case 'frame': {
+      const input = nodeInput(element, box, variables, options);
+      return {
+        node: new Frame({
+          ...input,
+          fill: input.fill ?? '',
+          overflow: input.overflow ?? 'show',
+        }),
+      };
+    }
     case 'rectangle':
       return { node: new Rect(nodeInput(element, box, variables, options)) };
     case 'ellipse':

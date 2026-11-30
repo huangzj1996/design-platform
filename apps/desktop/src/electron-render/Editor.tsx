@@ -132,7 +132,6 @@ export interface EditorProps {
   onDropElement: (drop: CanvasDrop) => boolean;
   onCreateElement: (creation: CanvasCreation) => void;
   onEditText: (id: string, content: string) => void;
-  onAddRoot: (type: ElementType) => void;
   onUpdate: (patch: ElementPatch) => void;
   /** Publishes uncommitted property previews to the canvas. */
   onPreviewProperties: (previews: readonly ElementPreview[]) => void;
@@ -188,7 +187,6 @@ export function Editor({
   onDropElement,
   onCreateElement,
   onEditText,
-  onAddRoot,
   onUpdate,
   onPreviewProperties,
   onCommitProperty,
@@ -709,7 +707,6 @@ export function Editor({
             <CanvasToolbar
               tool={activeTool}
               onToolChange={setTool}
-              onCreate={onAddRoot}
               onClick={focusCanvasAfterPointerClick}
               className={cn(
                 'pointer-events-auto',
