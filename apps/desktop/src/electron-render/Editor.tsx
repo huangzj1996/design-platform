@@ -703,7 +703,15 @@ export function Editor({
             </aside>
           ) : null}
 
-          <div className="relative min-w-0 flex-1 [--inspector-width:min(259px,50%)]">
+          <div
+            className={cn(
+              'relative min-w-0 flex-1',
+              // The expanded inspector's borders surround 259px of content.
+              inspectorExpanded
+                ? '[--inspector-width:min(261px,50%)]'
+                : '[--inspector-width:min(259px,50%)]',
+            )}
+          >
             <CanvasToolbar
               tool={activeTool}
               onToolChange={setTool}

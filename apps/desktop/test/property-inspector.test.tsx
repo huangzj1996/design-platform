@@ -537,13 +537,16 @@ describe('config-driven property inspector', () => {
     expect(propertyInput('旋转').value).toBe('0');
     expect(propertyInput('不透明度').value).toBe('100');
     expect(propertyInput('圆角').value).toBe('0');
-    for (const id of ['x', 'y', 'rotation', 'opacity', 'cornerRadius']) {
+    for (const id of ['opacity', 'cornerRadius']) {
       expect(propertyControl(`property-${id}-default`)).not.toBeNull();
     }
+    expect(propertyControl('position-section')?.textContent).not.toContain(
+      '默认',
+    );
     for (const axis of ['X', 'Y']) {
       expect(propertyInput(axis).closest('label')?.title).toBe(`${axis}（px）`);
     }
-    expect(container.textContent).toContain('°');
+    expect(propertyControl('position-section')?.textContent).toContain('0°');
     expect(container.textContent).toContain('%');
     expect(buttonByText('撤销').disabled).toBe(true);
 

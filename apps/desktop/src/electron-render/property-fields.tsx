@@ -39,8 +39,6 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { Button } from '@/components/ui/button';
-import { cn } from '@/lib/utils';
 import {
   COLOR_SWATCH_CLASS,
   CONTROL_CLASS,
@@ -69,10 +67,7 @@ const CHECKBOX_CLASS =
   'flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-[#E4E4E4] bg-[#F7F7F7] px-2 text-[11px] text-[#555555]';
 
 /** Display prefixes registered for special property ids. */
-const PROPERTY_PREFIXES: Readonly<Record<string, ReactNode>> = {
-  x: 'X',
-  y: 'Y',
-  rotation: <RotateCw size={13} />,
+const PROPERTY_PREFIXES: Readonly<Record<string, string>> = {
   width: 'W',
   height: 'H',
 };
@@ -513,21 +508,16 @@ function propertyPreviews(
   );
 }
 
-interface NumberDraftInputProps {
+interface NumberDraftOptions {
   label: string;
   testId: string;
   /** `undefined` displays an empty input, used for mixed values. */
   value: number | undefined;
-  prefix?: ReactNode;
-  suffix?: string;
-  positionField?: 'coordinate' | 'rotation';
-  descriptionId?: string;
   min?: number;
   max?: number;
   step?: number | 'any';
   integer?: boolean;
   disabled?: boolean;
-  showDefault?: boolean;
   /** Shown while the selected elements hold different values. */
   placeholder?: string;
   /** Resets the local draft whenever this identity changes. */
@@ -544,27 +534,22 @@ interface NumberDraftInputProps {
  * preview immediately, Enter or blur commits exactly one edit, and Escape
  * restores the committed value.
  */
-function NumberDraftInput({
+function useNumberDraft({
   label,
   testId,
   value,
-  prefix,
-  suffix,
-  positionField,
-  descriptionId,
   min,
   max,
   step,
   integer = false,
   disabled = false,
-  showDefault = false,
   placeholder,
   observedKey,
   committedKey,
   onPreviewValue,
   onCommit,
   onCancel,
-}: NumberDraftInputProps) {
+}: NumberDraftOptions) {
   const [draft, setDraftState] = useState<string | null>(null);
   const [invalid, setInvalid] = useState(false);
   const draftRef = useRef<string | null>(null);
@@ -684,81 +669,71 @@ function NumberDraftInput({
     commit();
   };
 
-  const displayValue =
-    draft ?? (value === undefined ? '' : displayNumber(value));
-  const inlineDegrees = positionField === 'rotation';
-  const showSuffix =
-    suffix !== undefined && (!inlineDegrees || displayValue !== '');
+  return {
+    invalid,
+    inputProps: {
+      type: 'number',
+      'aria-label': label,
+      'aria-invalid': invalid || undefined,
+      'data-testid': testId,
+      min,
+      max,
+      step,
+      disabled,
+      value: draft ?? (value === undefined ? '' : displayNumber(value)),
+      placeholder,
+      onChange: handleChange,
+      onKeyDown: handleKeyDown,
+      onBlur: handleBlur,
+    },
+  };
+}
+
+interface NumberDraftInputProps extends NumberDraftOptions {
+  prefix?: ReactNode;
+  suffix?: string;
+  showDefault?: boolean;
+}
+
+function NumberDraftInput({
+  prefix,
+  suffix,
+  showDefault = false,
+  ...options
+}: NumberDraftInputProps) {
+  const { invalid, inputProps } = useNumberDraft(options);
 
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <label
-        title={positionField === 'coordinate' ? `${label}（px）` : undefined}
-        className={cn(
-          CONTROL_CLASS,
-          positionField &&
-            'border-transparent bg-muted text-[12px] text-[#A5A5AB]',
-          disabled && 'opacity-60',
-          invalid && 'border-destructive',
-        )}
+        className={`${CONTROL_CLASS} ${options.disabled ? 'opacity-60' : ''} ${
+          invalid ? 'border-destructive' : ''
+        }`}
       >
         {prefix === undefined ? null : (
           <span aria-hidden="true" className="shrink-0">
             {prefix}
           </span>
         )}
-        <input
-          type="number"
-          aria-label={label}
-          aria-describedby={descriptionId}
-          aria-description={
-            positionField === 'coordinate' ? '单位为像素' : undefined
-          }
-          aria-invalid={invalid || undefined}
-          data-testid={testId}
-          min={min}
-          max={max}
-          step={step}
-          disabled={disabled}
-          value={displayValue}
-          placeholder={placeholder}
-          onChange={handleChange}
-          onKeyDown={handleKeyDown}
-          onBlur={handleBlur}
-          className={cn(
-            INPUT_CLASS,
-            positionField && 'font-sans text-[12.5px] text-[#1C1C1F]',
-            inlineDegrees && 'flex-initial field-sizing-content',
-          )}
-        />
+        <input {...inputProps} className={INPUT_CLASS} />
         {showDefault ? (
           <span
-            data-testid={`${testId}-default`}
+            data-testid={`${options.testId}-default`}
             title="使用默认值"
-            className={cn(
-              DEFAULT_BADGE_CLASS,
-              inlineDegrees && 'order-last ml-auto',
-            )}
+            className={DEFAULT_BADGE_CLASS}
           >
             默认
           </span>
         ) : null}
-        {showSuffix ? (
-          <span
-            aria-hidden="true"
-            className={
-              inlineDegrees
-                ? '-ml-1.5 shrink-0 text-[12.5px] text-[#1C1C1F]'
-                : UNIT_CLASS
-            }
-          >
+        {suffix === undefined ? null : (
+          <span aria-hidden="true" className={UNIT_CLASS}>
             {suffix}
           </span>
-        ) : null}
+        )}
       </label>
       {invalid ? (
         <span
-          data-testid={`${testId}-invalid`}
+          data-testid={`${options.testId}-invalid`}
           className={INVALID_REASON_CLASS}
         >
           请输入有效数值
@@ -932,17 +907,58 @@ interface PropertyControlProps extends FillAssetControlProps {
   onCancel: () => void;
 }
 
+type NumberPropertyControlProps = Omit<
+  PropertyControlProps,
+  keyof FillAssetControlProps
+>;
+
+function numberPropertyDraftOptions(
+  {
+    property,
+    document,
+    contexts,
+    onPreview,
+    onCommit,
+    onCancel,
+  }: NumberPropertyControlProps,
+  rule: PropertyRule,
+  display: ResolvedDisplay,
+): NumberDraftOptions {
+  const scale = rule.scale ?? 1;
+  return {
+    label: property.label,
+    testId: `property-${property.id}`,
+    value: display.mixed ? undefined : display.value,
+    placeholder: display.mixed ? '混合' : undefined,
+    min: rule.min,
+    max: rule.max,
+    step: rule.step,
+    integer: rule.integer,
+    disabled: display.disabledReason !== undefined,
+    observedKey: selectionKeyOf(contexts),
+    committedKey: document,
+    onPreviewValue: (value) =>
+      onPreview(
+        propertyPreviews(
+          property,
+          contexts,
+          value === undefined ? undefined : value / scale,
+        ),
+      ),
+    onCommit,
+    onCancel,
+  };
+}
+
 function unitSuffix(property: PropertyDefinition): string | undefined {
   return property.unit === undefined ? undefined : UNIT_SUFFIXES[property.unit];
 }
 
 /** Explains why a field cannot be edited; renders nothing when it can. */
 function DisabledReason({
-  id,
   testId,
   reason,
 }: {
-  id?: string;
   testId: string;
   reason: string | undefined;
 }) {
@@ -950,72 +966,29 @@ function DisabledReason({
     return null;
   }
   return (
-    <span id={id} data-testid={testId} className={DISABLED_REASON_CLASS}>
+    <span data-testid={testId} className={DISABLED_REASON_CLASS}>
       {reason}
     </span>
   );
 }
 
 /** Config-driven numeric editor for plain number properties. */
-function NumberPropertyControl({
-  property,
-  document,
-  contexts,
-  onPreview,
-  onCommit,
-  onCancel,
-}: PropertyControlProps) {
-  const reasonId = useId();
+function NumberPropertyControl(props: PropertyControlProps) {
+  const { property, contexts } = props;
   const rule = ruleFor(property);
   const display = resolveDisplay(property, rule, contexts);
-  const scale = rule.scale ?? 1;
-  const positionField =
-    property.group === 'position'
-      ? property.id === 'rotation'
-        ? 'rotation'
-        : 'coordinate'
-      : undefined;
-  const descriptionId =
-    positionField === 'coordinate' && display.disabledReason !== undefined
-      ? reasonId
-      : undefined;
+  const options = numberPropertyDraftOptions(props, rule, display);
 
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <NumberDraftInput
-        label={property.label}
-        testId={`property-${property.id}`}
+        {...options}
         prefix={PROPERTY_PREFIXES[property.id]}
-        suffix={
-          positionField === 'coordinate' ? undefined : unitSuffix(property)
-        }
-        positionField={positionField}
-        descriptionId={descriptionId}
-        value={display.mixed ? undefined : display.value}
-        placeholder={display.mixed ? '混合' : undefined}
-        min={rule.min}
-        max={rule.max}
-        step={rule.step}
-        integer={rule.integer}
-        disabled={display.disabledReason !== undefined}
+        suffix={unitSuffix(property)}
         showDefault={display.isDefault && !display.mixed}
-        observedKey={selectionKeyOf(contexts)}
-        committedKey={document}
-        onPreviewValue={(value) =>
-          onPreview(
-            propertyPreviews(
-              property,
-              contexts,
-              value === undefined ? undefined : value / scale,
-            ),
-          )
-        }
-        onCommit={onCommit}
-        onCancel={onCancel}
       />
       <DisabledReason
-        id={descriptionId}
-        testId={`property-${property.id}-disabled-reason`}
+        testId={`${options.testId}-disabled-reason`}
         reason={display.disabledReason}
       />
     </div>
@@ -1882,9 +1855,9 @@ interface PropertyGroupSectionProps extends FillAssetControlProps {
   onCancel: () => void;
 }
 
-/** Position and appearance keep the ids their sections used before config. */
+/** Appearance keeps the id its section used before config. */
 function sectionTestId(groupId: PropertyGroupId): string {
-  return groupId === 'position' || groupId === 'appearance'
+  return groupId === 'appearance'
     ? `${groupId}-section`
     : `property-group-${groupId}`;
 }
@@ -1900,23 +1873,154 @@ function PositionTransformTools() {
     <div
       role="group"
       aria-label="变换工具"
-      className="grid h-8 grid-cols-3 gap-0.5 rounded-lg bg-[#F1F1F2] p-[3px]"
+      className="grid h-[32px] grid-cols-3 gap-[2px] rounded-[8px] bg-[#F1F1F2] p-[3px]"
     >
       {TRANSFORM_TOOLS.map(({ label, icon: Icon }) => (
-        <Button
+        <button
           key={label}
           type="button"
-          variant="ghost"
-          size="icon-xs"
           aria-label={label}
           title={`${label}（暂不可用）`}
           disabled
-          className="size-auto min-w-0 text-[#54545A] disabled:opacity-100 disabled:hover:bg-transparent"
+          className="flex min-w-0 items-center justify-center rounded-[6px] text-[#54545A] disabled:cursor-not-allowed"
         >
-          <Icon className="size-3.5" aria-hidden="true" />
-        </Button>
+          <Icon size={14} aria-hidden="true" />
+        </button>
       ))}
     </div>
+  );
+}
+
+function PositionPropertyControl(props: NumberPropertyControlProps) {
+  const { property, contexts } = props;
+  const reasonId = useId();
+  const rule = ruleFor(property);
+  const display = resolveDisplay(property, rule, contexts);
+  const options = numberPropertyDraftOptions(props, rule, display);
+  const { disabled, testId } = options;
+  const { invalid, inputProps } = useNumberDraft(options);
+  const rotation = property.id === 'rotation';
+  const unit = rotation ? '度' : '像素';
+
+  const value =
+    inputProps.value === ''
+      ? inputProps.placeholder
+      : `${inputProps.value}${rotation ? '°' : ''}`;
+
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <label
+        title={rotation ? '旋转（°）' : `${property.label}（px）`}
+        data-invalid={invalid || undefined}
+        className="flex h-[32px] min-w-0 items-center gap-[6px] rounded-[8px] bg-[#F4F4F5] px-[9px] focus-within:ring-1 focus-within:ring-ring focus-within:ring-inset data-invalid:ring-1 data-invalid:ring-destructive data-invalid:ring-inset"
+      >
+        <span
+          aria-hidden="true"
+          className="shrink-0 text-[12px] leading-none text-[#A5A5AB]"
+        >
+          {rotation ? <RotateCw size={13} /> : property.label}
+        </span>
+        <span className="relative flex min-w-0 flex-1 items-center text-[12.5px]/[16px] text-[#1C1C1F]">
+          <input
+            {...inputProps}
+            aria-describedby={disabled ? reasonId : undefined}
+            aria-description={`单位为${unit}`}
+            data-rotation={rotation || undefined}
+            className="peer w-full min-w-0 appearance-none bg-transparent p-0 text-transparent outline-none placeholder:text-transparent focus:text-[#1C1C1F] focus:placeholder:text-[#A5A5AB] data-rotation:focus:field-sizing-content data-rotation:focus:w-auto [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+          />
+          {rotation && inputProps.value !== '' ? (
+            <span
+              aria-hidden="true"
+              className="hidden shrink-0 peer-focus:block"
+            >
+              °
+            </span>
+          ) : null}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 truncate peer-focus:hidden"
+          >
+            {value}
+          </span>
+        </span>
+      </label>
+      {disabled ? (
+        <span
+          id={reasonId}
+          data-testid={`${testId}-disabled-reason`}
+          className="text-[11px]/[14px] text-[#54545A]"
+        >
+          {display.disabledReason}
+        </span>
+      ) : null}
+      {invalid ? (
+        <span
+          data-testid={`${testId}-invalid`}
+          className="text-[11px]/[14px] text-destructive"
+        >
+          请输入有效数值
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+function PositionSection({
+  group,
+  ...controlProps
+}: Omit<NumberPropertyControlProps, 'property'> & {
+  group: PropertyGroupDefinition;
+}) {
+  const [collapsed, setCollapsed] = useState(false);
+  const contentId = useId();
+  const { contexts } = controlProps;
+  const fields = commonPropertiesForElements(
+    contexts.map((context) => context.element.type),
+  ).filter((property) => property.group === 'position');
+  const coordinates = fields.filter(({ id }) => id === 'x' || id === 'y');
+  const rotation = fields.find(({ id }) => id === 'rotation');
+  const selectionKey = selectionKeyOf(contexts);
+
+  return (
+    <section
+      data-testid="position-section"
+      data-property-group="position"
+      className="position-section flex flex-col gap-[10px] p-[14px]"
+    >
+      <button
+        type="button"
+        data-testid="property-group-position-toggle"
+        aria-expanded={!collapsed}
+        aria-controls={collapsed ? undefined : contentId}
+        onClick={() => setCollapsed(!collapsed)}
+        className="flex h-[22px] cursor-pointer items-center text-left text-[13px] font-medium text-[#1C1C1F]"
+      >
+        {group.label}
+      </button>
+      {collapsed ? null : (
+        <div id={contentId} className="flex flex-col gap-[10px]">
+          <div className="grid grid-cols-2 gap-[8px]">
+            {coordinates.map((property) => (
+              <PositionPropertyControl
+                key={`${selectionKey}:${property.id}`}
+                {...controlProps}
+                property={property}
+              />
+            ))}
+          </div>
+          {rotation === undefined ? null : (
+            <div className="grid grid-cols-2 gap-[8px]">
+              <PositionPropertyControl
+                key={selectionKey}
+                {...controlProps}
+                property={rotation}
+              />
+              <PositionTransformTools />
+            </div>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -1942,7 +2046,6 @@ function PropertyGroupSection({
     return null;
   }
   const selectionKey = selectionKeyOf(contexts);
-  const position = group.id === 'position';
   const removableStroke =
     group.id === 'shape' &&
     contexts.some((context) => context.element.stroke !== undefined);
@@ -1951,7 +2054,7 @@ function PropertyGroupSection({
     <section
       data-testid={sectionTestId(group.id)}
       data-property-group={group.id}
-      className={cn(SECTION_CLASS, position && 'gap-2.5 p-3.5')}
+      className={SECTION_CLASS}
     >
       <button
         type="button"
@@ -1959,33 +2062,21 @@ function PropertyGroupSection({
         aria-expanded={!collapsed}
         aria-controls={collapsed ? undefined : contentId}
         onClick={() => setCollapsed(!collapsed)}
-        className={cn(
-          'group flex h-[18px] w-full cursor-pointer items-center justify-between text-left',
-          position && 'h-[22px]',
-        )}
+        className="flex h-[18px] w-full cursor-pointer items-center justify-between text-left"
       >
-        <span
-          className={cn(TITLE_CLASS, position && 'text-[13px] text-[#1C1C1F]')}
-        >
-          {group.label}
-        </span>
+        <span className={TITLE_CLASS}>{group.label}</span>
         <ChevronDown
           aria-hidden="true"
           size={14}
-          className={cn(
-            'text-[#777777] transition-transform',
-            collapsed && '-rotate-90',
-            position &&
-              !collapsed &&
-              'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100',
-          )}
+          className={
+            collapsed
+              ? '-rotate-90 text-[#777777] transition-transform'
+              : 'text-[#777777] transition-transform'
+          }
         />
       </button>
       {collapsed ? null : (
-        <div
-          id={contentId}
-          className={cn('grid grid-cols-2 gap-2', position && 'gap-y-2.5')}
-        >
+        <div id={contentId} className="grid grid-cols-2 gap-2">
           {fields.map((property) => (
             <PropertyControl
               key={`${selectionKey}:${property.id}`}
@@ -2002,7 +2093,6 @@ function PropertyGroupSection({
               onChooseImage={onChooseImage}
             />
           ))}
-          {position ? <PositionTransformTools /> : null}
           {removableStroke ? (
             <button
               type="button"
@@ -2082,6 +2172,18 @@ export function PropertyFields({
       resolvedHeight,
     }),
   );
+  if (group.id === 'position') {
+    return (
+      <PositionSection
+        group={group}
+        document={document}
+        contexts={contexts}
+        onPreview={onPreview}
+        onCommit={onCommit}
+        onCancel={onCancel}
+      />
+    );
+  }
   return (
     <PropertyGroupSection
       group={group}
