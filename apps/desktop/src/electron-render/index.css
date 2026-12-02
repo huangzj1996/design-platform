@@ -10,7 +10,8 @@
   font-display: swap;
 }
 
-.position-section {
+.position-section,
+.layout-section {
   font-family: 'Position Inter', var(--font-sans);
 }
 

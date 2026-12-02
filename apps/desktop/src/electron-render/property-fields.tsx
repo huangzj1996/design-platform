@@ -26,10 +26,8 @@ import {
   FlipVertical2,
   RotateCw,
   RotateCwSquare,
-  Settings,
 } from 'lucide-react';
 import {
-  useContext,
   useEffect,
   useId,
   useRef,
@@ -37,14 +35,14 @@ import {
   type ChangeEvent,
   type FormEvent,
   type KeyboardEvent,
-  type ReactNode,
 } from 'react';
 import {
   COLOR_SWATCH_CLASS,
   CONTROL_CLASS,
   DEFAULT_BADGE_CLASS,
+  DISABLED_REASON_CLASS,
   INPUT_CLASS,
-  SECTION_ACTION_CLASS,
+  INVALID_REASON_CLASS,
   SECTION_CLASS,
   TITLE_CLASS,
   UNIT_CLASS,
@@ -53,24 +51,22 @@ import {
   FillPropertyControl,
   type FillAssetControlProps,
 } from './fill-control';
-import { PropertyDraftContext } from './property-drafts';
+import { LayoutSection } from './layout-section';
+import { useNumberDraft, type NumberDraftOptions } from './number-draft';
+import {
+  previewsFor,
+  resolvedNumber,
+  roundDimension,
+  selectionKeyOf,
+  type PropertyElementContext,
+  type PropertyRuleContext,
+} from './property-context';
 
-type FrameElement = Extract<DesignElement, { type: 'frame' }>;
 type TextElement = Extract<DesignElement, { type: 'text' }>;
-type DimensionAxis = 'width' | 'height';
-type DimensionModeName = 'fixed' | 'fit_content' | 'fill_container';
 type TextGrowth = NonNullable<TextElement['textStyle']['textGrowth']>;
 
-const DISABLED_REASON_CLASS = 'text-[10px] text-[#8A8C93]';
-const INVALID_REASON_CLASS = 'text-[10px] text-destructive';
 const CHECKBOX_CLASS =
   'flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-[#E4E4E4] bg-[#F7F7F7] px-2 text-[11px] text-[#555555]';
-
-/** Display prefixes registered for special property ids. */
-const PROPERTY_PREFIXES: Readonly<Record<string, string>> = {
-  width: 'W',
-  height: 'H',
-};
 
 /** Unit glyphs appended to the input; storage stays in document units. */
 const UNIT_SUFFIXES: Readonly<Record<PropertyUnit, string>> = {
@@ -80,35 +76,8 @@ const UNIT_SUFFIXES: Readonly<Record<PropertyUnit, string>> = {
   x: '×',
 };
 
-const DIMENSION_MODES: ReadonlyArray<{
-  readonly value: DimensionModeName;
-  readonly label: string;
-}> = [
-  { value: 'fixed', label: '固定值' },
-  { value: 'fit_content', label: '适应内容' },
-  { value: 'fill_container', label: '填满父级' },
-];
-
 const ENUM_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> =
   {
-    layout: {
-      none: '自由布局',
-      horizontal: '横向布局',
-      vertical: '纵向布局',
-    },
-    justify: {
-      start: '起始',
-      center: '居中',
-      end: '末端',
-      space_between: '两端分布',
-      space_around: '环绕分布',
-    },
-    align: {
-      start: '起始',
-      center: '居中',
-      end: '末端',
-      stretch: '拉伸',
-    },
     strokeAlignment: { inner: '内侧', center: '居中', outer: '外侧' },
     strokeStyle: { solid: '实线', dashed: '虚线', dotted: '点线' },
     textAlign: {
@@ -125,9 +94,6 @@ const ENUM_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> =
   };
 
 const ENUM_DEFAULT_VALUES: Readonly<Record<string, string>> = {
-  layout: 'horizontal',
-  justify: 'start',
-  align: 'start',
   strokeAlignment: 'center',
   strokeStyle: 'solid',
   textAlign: 'left',
@@ -181,66 +147,6 @@ interface PropertyRule {
   ) => string | undefined;
 }
 
-interface PropertyRuleContext {
-  readonly element: DesignElement;
-  readonly variables: Readonly<DesignVariables>;
-  /** Direct frame parent, or `null` for a root element. */
-  readonly parent: FrameElement | null;
-  /** Whether the parent auto layout computes x and y. */
-  readonly computed: boolean;
-  readonly layoutX: number;
-  readonly layoutY: number;
-  readonly resolvedWidth: number | undefined;
-  readonly resolvedHeight: number | undefined;
-}
-
-/** Identity of the current selection, used to reset per-selection drafts. */
-function selectionKeyOf(contexts: readonly PropertyRuleContext[]): string {
-  return contexts.map((context) => context.element.id).join('\n');
-}
-
-/** Whether a frame lays its children out itself rather than at free positions. */
-function autoLayoutDirection(
-  frame: FrameElement,
-): 'horizontal' | 'vertical' | null {
-  const layout = frame.layout ?? 'horizontal';
-  return layout === 'none' ? null : layout;
-}
-
-function childrenOf(element: DesignElement): readonly DesignElement[] {
-  return element.type === 'frame' ? (element.children ?? []) : [];
-}
-
-/** Why a child-arranging property has no effect on this element. */
-function childLayoutDisabledReason(
-  element: DesignElement,
-  propertyLabel: string,
-): string | undefined {
-  if (element.type !== 'frame' || childrenOf(element).length === 0) {
-    return `没有子节点，${propertyLabel}不起作用`;
-  }
-  if ((element.layout ?? 'horizontal') === 'none') {
-    return `自由布局不使用${propertyLabel}`;
-  }
-  return undefined;
-}
-
-function gapDisabledReason(context: PropertyRuleContext): string | undefined {
-  return childLayoutDisabledReason(context.element, '间距');
-}
-
-function paddingDisabledReason(element: DesignElement): string | undefined {
-  return element.type !== 'frame'
-    ? '该元素没有子节点，内边距不起作用'
-    : undefined;
-}
-
-function alignmentDisabledReason(
-  context: PropertyRuleContext,
-): string | undefined {
-  return childLayoutDisabledReason(context.element, '对齐');
-}
-
 const PROPERTY_RULES: Readonly<Record<string, PropertyRule>> = {
   x: {
     defaultValue: 0,
@@ -262,7 +168,6 @@ const PROPERTY_RULES: Readonly<Record<string, PropertyRule>> = {
     step: 1,
     integer: true,
   },
-  gap: { defaultValue: 0, min: 0, disabledReason: gapDisabledReason },
   strokeWidth: { defaultValue: 1, min: 0 },
   fontSize: { defaultValue: 16, min: 1 },
   fontWeight: { defaultValue: 400, min: 1, max: 1000, step: 1 },
@@ -331,104 +236,6 @@ function ruleFor(property: PropertyDefinition): PropertyRule {
   return PROPERTY_RULES[property.id] ?? { defaultValue: 0 };
 }
 
-/** Rounds floating-point display artifacts such as 0.8 * 100. */
-function displayNumber(value: number): string {
-  return String(Number(value.toFixed(10)));
-}
-
-function resolvedNumber(
-  value: unknown,
-  variables: Readonly<DesignVariables>,
-): number | undefined {
-  const resolved = resolveVariableValue(value, variables);
-  return typeof resolved === 'number' ? resolved : undefined;
-}
-
-function textGrowth(element: DesignElement) {
-  return element.type === 'text'
-    ? (element.textStyle.textGrowth ?? 'auto')
-    : undefined;
-}
-
-/** Why a text growth mode owns this axis, or `undefined` when it does not. */
-function textDimensionDisabledReason(
-  element: DesignElement,
-  axis: DimensionAxis,
-): string | undefined {
-  const growth = textGrowth(element);
-  if (growth === 'auto') {
-    return '文字自适应模式下宽高由内容决定';
-  }
-  if (growth === 'fixed-width' && axis === 'height') {
-    return '高度由文字内容决定';
-  }
-  return undefined;
-}
-
-/** Whether text content, rather than the declared value, owns this axis. */
-function dimensionContentDriven(
-  element: DesignElement,
-  axis: DimensionAxis,
-): boolean {
-  return textDimensionDisabledReason(element, axis) !== undefined;
-}
-
-/**
- * The mode a size control shows. An omitted dimension can still be owned by
- * the layout: auto-layout stretch fills the cross axis and auto-layout frames
- * fit their content.
- */
-function dimensionMode(
-  context: PropertyRuleContext,
-  axis: DimensionAxis,
-  stored: unknown,
-  declared: number | undefined,
-): DimensionModeName {
-  if (stored === 'fit_content' || stored === 'fill_container') {
-    return stored;
-  }
-  if (declared !== undefined) {
-    return 'fixed';
-  }
-  const element = context.element;
-  if (element.type === 'text') {
-    return 'fit_content';
-  }
-  const parent = context.parent;
-  if (parent !== null) {
-    const direction = autoLayoutDirection(parent);
-    if (
-      direction !== null &&
-      axis === (direction === 'horizontal' ? 'height' : 'width') &&
-      (parent.alignItems ?? 'start') === 'stretch'
-    ) {
-      return 'fill_container';
-    }
-  }
-  if (element.type === 'frame' && (element.layout ?? 'horizontal') !== 'none') {
-    return 'fit_content';
-  }
-  return 'fixed';
-}
-
-function dimensionDisabledReason(
-  context: PropertyRuleContext,
-  axis: DimensionAxis,
-  mode: DimensionModeName,
-): string | undefined {
-  const growthReason = textDimensionDisabledReason(context.element, axis);
-  if (growthReason !== undefined) {
-    return growthReason;
-  }
-  const parent = context.parent;
-  if (mode !== 'fill_container' || parent === null) {
-    return undefined;
-  }
-  return autoLayoutDirection(parent) !== null
-    ? '由父级自动布局计算'
-    : '由父级内容区计算';
-}
-
 interface ResolvedDisplay {
   readonly value: number;
   readonly isDefault: boolean;
@@ -486,17 +293,6 @@ function resolveDisplay(
   };
 }
 
-/** One preview per selected element, built from the element's own state. */
-function previewsFor(
-  contexts: readonly PropertyRuleContext[],
-  patchFor: (context: PropertyRuleContext, index: number) => ElementPatch,
-): ElementPreview[] {
-  return contexts.map((context, index) => ({
-    elementId: context.element.id,
-    patch: patchFor(context, index),
-  }));
-}
-
 /** A preview of one stored value for every selected element. */
 function propertyPreviews(
   property: PropertyDefinition,
@@ -508,195 +304,12 @@ function propertyPreviews(
   );
 }
 
-interface NumberDraftOptions {
-  label: string;
-  testId: string;
-  /** `undefined` displays an empty input, used for mixed values. */
-  value: number | undefined;
-  min?: number;
-  max?: number;
-  step?: number | 'any';
-  integer?: boolean;
-  disabled?: boolean;
-  /** Shown while the selected elements hold different values. */
-  placeholder?: string;
-  /** Resets the local draft whenever this identity changes. */
-  observedKey: unknown;
-  /** Resets the draft after a committed edit, such as Ctrl+S or undo. */
-  committedKey: unknown;
-  onPreviewValue: (value: number | undefined) => void;
-  onCommit: () => void;
-  onCancel: () => void;
-}
-
-/**
- * Numeric editor shared by the config-driven controls. Valid keystrokes
- * preview immediately, Enter or blur commits exactly one edit, and Escape
- * restores the committed value.
- */
-function useNumberDraft({
-  label,
-  testId,
-  value,
-  min,
-  max,
-  step,
-  integer = false,
-  disabled = false,
-  placeholder,
-  observedKey,
-  committedKey,
-  onPreviewValue,
-  onCommit,
-  onCancel,
-}: NumberDraftOptions) {
-  const [draft, setDraftState] = useState<string | null>(null);
-  const [invalid, setInvalid] = useState(false);
-  const draftRef = useRef<string | null>(null);
-  const invalidRef = useRef(false);
-  const cancelledRef = useRef(false);
-  const draftRegistry = useContext(PropertyDraftContext);
-
-  // Switching tabs or selecting different elements must not carry the
-  // previous selection's draft into the new inspector. Cleanup also stops an
-  // unmounted input from protecting its invalid draft from a save.
-  useEffect(() => {
-    draftRef.current = null;
-    invalidRef.current = false;
-    cancelledRef.current = false;
-    setDraftState(null);
-    setInvalid(false);
-    return () => {
-      draftRegistry?.clear(testId);
-    };
-  }, [draftRegistry, observedKey, committedKey, testId]);
-
-  const setDraft = (next: string | null) => {
-    draftRef.current = next;
-    setDraftState(next);
-  };
-
-  const setInvalidValue = (next: boolean) => {
-    invalidRef.current = next;
-    setInvalid(next);
-    if (next) {
-      draftRegistry?.markInvalid(testId, label);
-    } else {
-      draftRegistry?.clear(testId);
-    }
-  };
-
-  const promptInvalid = () => {
-    draftRegistry?.promptInvalid(label);
-  };
-
-  const preview = (text: string) => {
-    if (text === '') {
-      setInvalidValue(false);
-      onPreviewValue(undefined);
-      return true;
-    }
-    const parsed = Number(text);
-    if (
-      !Number.isFinite(parsed) ||
-      (integer && !Number.isInteger(parsed)) ||
-      (min !== undefined && parsed < min) ||
-      (max !== undefined && parsed > max)
-    ) {
-      setInvalidValue(true);
-      // An invalid value restores the committed preview immediately; a later
-      // valid keystroke starts a fresh preview.
-      onCancel();
-      return false;
-    }
-    setInvalidValue(false);
-    onPreviewValue(parsed);
-    return true;
-  };
-
-  const cancel = () => {
-    cancelledRef.current = true;
-    setDraft(null);
-    setInvalidValue(false);
-    onCancel();
-  };
-
-  const commit = () => {
-    if (draftRef.current === null) {
-      return;
-    }
-    if (invalidRef.current) {
-      // Leaving an invalid draft restores the committed value, then tells the
-      // user why the edit was discarded.
-      cancel();
-      promptInvalid();
-      return;
-    }
-    onCommit();
-    setDraft(null);
-  };
-
-  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const text = event.target.value;
-    setDraft(text);
-    preview(text);
-  };
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      if (invalidRef.current) {
-        promptInvalid();
-        return;
-      }
-      commit();
-      event.currentTarget.blur();
-      return;
-    }
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      cancel();
-      event.currentTarget.blur();
-    }
-  };
-
-  const handleBlur = () => {
-    if (cancelledRef.current) {
-      cancelledRef.current = false;
-      return;
-    }
-    commit();
-  };
-
-  return {
-    invalid,
-    inputProps: {
-      type: 'number',
-      'aria-label': label,
-      'aria-invalid': invalid || undefined,
-      'data-testid': testId,
-      min,
-      max,
-      step,
-      disabled,
-      value: draft ?? (value === undefined ? '' : displayNumber(value)),
-      placeholder,
-      onChange: handleChange,
-      onKeyDown: handleKeyDown,
-      onBlur: handleBlur,
-    },
-  };
-}
-
 interface NumberDraftInputProps extends NumberDraftOptions {
-  prefix?: ReactNode;
   suffix?: string;
   showDefault?: boolean;
 }
 
 function NumberDraftInput({
-  prefix,
   suffix,
   showDefault = false,
   ...options
@@ -710,11 +323,6 @@ function NumberDraftInput({
           invalid ? 'border-destructive' : ''
         }`}
       >
-        {prefix === undefined ? null : (
-          <span aria-hidden="true" className="shrink-0">
-            {prefix}
-          </span>
-        )}
         <input {...inputProps} className={INPUT_CLASS} />
         {showDefault ? (
           <span
@@ -983,7 +591,6 @@ function NumberPropertyControl(props: PropertyControlProps) {
     <div className="flex min-w-0 flex-col gap-1">
       <NumberDraftInput
         {...options}
-        prefix={PROPERTY_PREFIXES[property.id]}
         suffix={unitSuffix(property)}
         showDefault={display.isDefault && !display.mixed}
       />
@@ -1055,11 +662,6 @@ function StringPropertyControl({
       onCancel={onCancel}
     />
   );
-}
-
-/** Rounds a resolved layout metric for a fixed text dimension declaration. */
-function roundDimension(value: number | undefined): number {
-  return Math.round((value ?? 0) * 100) / 100;
 }
 
 type TextGrowthChoice = TextGrowth | '';
@@ -1155,331 +757,12 @@ function TextGrowthPropertyControl({
   );
 }
 
-interface DimensionContextState {
-  readonly context: PropertyRuleContext;
-  readonly path: string;
-  readonly stored: unknown;
-  readonly mode: DimensionModeName;
-  readonly contentDriven: boolean;
-  readonly disabledReason: string | undefined;
-  readonly value: number;
-}
-
-function dimensionContextState(
-  context: PropertyRuleContext,
-  property: PropertyDefinition,
-  axis: DimensionAxis,
-): DimensionContextState {
-  const path = resolvePropertyPath(property, context.element.type);
-  const stored = getPropertyValue(context.element, path);
-  const declared = resolvedNumber(stored, context.variables);
-  const mode = dimensionMode(context, axis, stored, declared);
-  return {
-    context,
-    path,
-    stored,
-    mode,
-    contentDriven: dimensionContentDriven(context.element, axis),
-    disabledReason: dimensionDisabledReason(context, axis, mode),
-    // A mode without a fixed value shows the size the layout resolved.
-    value:
-      declared ??
-      (axis === 'width' ? context.resolvedWidth : context.resolvedHeight) ??
-      0,
-  };
-}
-
-/**
- * Fixed / fit-content / fill-parent size editor for every selected element.
- * The mode selector completes immediately; the fixed value previews while
- * typing and commits on Enter or blur.
- */
-function DimensionPropertyControl({
-  property,
-  document,
-  contexts,
-  onPreview,
-  onCommit,
-  onCancel,
-}: PropertyControlProps) {
-  const axis: DimensionAxis = property.id === 'height' ? 'height' : 'width';
-  const states = contexts.map((context) =>
-    dimensionContextState(context, property, axis),
-  );
-  const first = states[0];
-  if (first === undefined) {
-    return null;
-  }
-  const mixedMode = states.some((state) => state.mode !== first.mode);
-  const mixedValue = states.some((state) => state.value !== first.value);
-  const contentDriven = states.some((state) => state.contentDriven);
-  const disabledReason = states
-    .map((state) => state.disabledReason)
-    .find((reason) => reason !== undefined);
-  const allDefault = states.every((state) => state.stored === undefined);
-
-  /** Builds one preview per element from that element's own path and value. */
-  const previewStates = (
-    patchFor: (state: DimensionContextState) => ElementPatch,
-  ) =>
-    onPreview(
-      states.map((state) => ({
-        elementId: state.context.element.id,
-        patch: patchFor(state),
-      })),
-    );
-
-  const changeMode = (next: DimensionModeName) => {
-    previewStates((state) =>
-      propertyPatch(state.path, next === 'fixed' ? state.value : next),
-    );
-    onCommit();
-  };
-
-  return (
-    <div
-      className="flex min-w-0 flex-col gap-1"
-      data-testid={`property-${property.id}-field`}
-    >
-      <label
-        className={`${CONTROL_CLASS} ${contentDriven ? 'opacity-60' : ''}`}
-      >
-        <select
-          aria-label={`${property.label}模式`}
-          data-testid={`property-${property.id}-mode`}
-          value={mixedMode ? '' : first.mode}
-          disabled={contentDriven}
-          onChange={(event) =>
-            changeMode(event.target.value as DimensionModeName)
-          }
-          className="min-w-0 flex-1 appearance-none bg-transparent text-[11px] text-[#333333] outline-none"
-        >
-          {mixedMode ? <option value="">混合</option> : null}
-          {DIMENSION_MODES.map((option) => (
-            <option
-              key={option.value}
-              value={option.value}
-              data-testid={`property-${property.id}-mode-${option.value}`}
-            >
-              {option.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <NumberDraftInput
-        label={property.label}
-        testId={`property-${property.id}`}
-        prefix={PROPERTY_PREFIXES[property.id]}
-        suffix={unitSuffix(property)}
-        value={mixedMode || mixedValue ? undefined : first.value}
-        placeholder={mixedMode || mixedValue ? '混合' : undefined}
-        min={0}
-        disabled={
-          disabledReason !== undefined || mixedMode || first.mode !== 'fixed'
-        }
-        showDefault={allDefault && !mixedMode && first.mode === 'fixed'}
-        observedKey={selectionKeyOf(contexts)}
-        committedKey={document}
-        onPreviewValue={(next) =>
-          previewStates((state) => propertyPatch(state.path, next))
-        }
-        onCommit={onCommit}
-        onCancel={onCancel}
-      />
-      <DisabledReason
-        testId={`property-${property.id}-disabled-reason`}
-        reason={disabledReason}
-      />
-    </div>
-  );
-}
-
-interface PaddingSide {
-  readonly index: 0 | 1 | 2 | 3;
-  readonly label: string;
-  readonly testId: string;
-}
-
-const PADDING_SIDES: readonly PaddingSide[] = [
-  { index: 0, label: '上内边距', testId: 'property-padding-top' },
-  { index: 1, label: '右内边距', testId: 'property-padding-right' },
-  { index: 2, label: '下内边距', testId: 'property-padding-bottom' },
-  { index: 3, label: '左内边距', testId: 'property-padding-left' },
-];
-
-/** Expands the scalar, two-value and four-value padding forms to four sides. */
-function paddingEntries(
-  padding: unknown,
-): [unknown, unknown, unknown, unknown] {
-  if (Array.isArray(padding)) {
-    const [top, right] = padding;
-    return padding.length === 2
-      ? [top, right, top, right]
-      : [top, right, padding[2], padding[3]];
-  }
-  return [padding, padding, padding, padding];
-}
-
-interface PaddingContextState {
-  readonly context: PropertyRuleContext;
-  readonly path: string;
-  readonly reason: string | undefined;
-  readonly raw: unknown;
-  readonly entries: [unknown, unknown, unknown, unknown];
-  readonly sides: [number, number, number, number];
-}
-
-/**
- * Uniform padding plus optional top, right, bottom and left editors. Editing
- * one side keeps the other declared sides, and each completed input is one
- * undo step.
- */
-function PaddingPropertyControl({
-  property,
-  document,
-  contexts,
-  onPreview,
-  onCommit,
-  onCancel,
-}: PropertyControlProps) {
-  const [expanded, setExpanded] = useState(false);
-  const states: PaddingContextState[] = contexts.map((context) => {
-    const path = resolvePropertyPath(property, context.element.type);
-    const raw = getPropertyValue(context.element, path);
-    const entries = paddingEntries(raw);
-    return {
-      context,
-      path,
-      reason: paddingDisabledReason(context.element),
-      raw,
-      entries,
-      sides: entries.map(
-        (entry) => resolvedNumber(entry, context.variables) ?? 0,
-      ) as [number, number, number, number],
-    };
-  });
-  const first = states[0];
-  if (first === undefined) {
-    return null;
-  }
-  const allSides = states.flatMap((state) => state.sides);
-  const uniform = allSides.every((side) => side === allSides[0])
-    ? allSides[0]
-    : undefined;
-  const internallyMixed = states.some(
-    (state) => !state.sides.every((side) => side === state.sides[0]),
-  );
-  const disabledReason = states
-    .map((state) => state.reason)
-    .find((reason) => reason !== undefined);
-  const allDefault = states.every((state) => state.raw === undefined);
-
-  const previewUniform = (value: number | undefined) => {
-    onPreview(
-      states.map((state) => ({
-        elementId: state.context.element.id,
-        patch: propertyPatch(state.path, value),
-      })),
-    );
-  };
-
-  const previewSide = (index: 0 | 1 | 2 | 3, value: number | undefined) => {
-    // Untouched sides keep their declared values, including variable refs.
-    onPreview(
-      states.map((state) => {
-        const next: unknown[] = state.entries.map((entry) => entry ?? 0);
-        next[index] = value ?? 0;
-        return {
-          elementId: state.context.element.id,
-          patch: propertyPatch(state.path, next),
-        };
-      }),
-    );
-  };
-
-  const sideValues = (index: 0 | 1 | 2 | 3): number | undefined => {
-    const values = states.map((state) => state.sides[index]);
-    const firstValue = values[0];
-    return values.every((value) => value === firstValue)
-      ? firstValue
-      : undefined;
-  };
-
-  return (
-    <div
-      className="col-span-2 flex min-w-0 flex-col gap-1"
-      data-testid="property-padding-field"
-    >
-      <div className="flex items-end gap-2">
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <NumberDraftInput
-            label={property.label}
-            testId="property-padding"
-            suffix={unitSuffix(property)}
-            value={uniform}
-            placeholder={
-              uniform === undefined && !internallyMixed ? '混合' : undefined
-            }
-            min={0}
-            disabled={disabledReason !== undefined}
-            showDefault={allDefault}
-            observedKey={selectionKeyOf(contexts)}
-            committedKey={document}
-            onPreviewValue={previewUniform}
-            onCommit={onCommit}
-            onCancel={onCancel}
-          />
-          {internallyMixed ? (
-            <span className="text-[10px] text-[#8A8C93]">各边不一致</span>
-          ) : null}
-        </div>
-        <button
-          type="button"
-          aria-label="分别设置四边内边距"
-          data-testid="property-padding-sides-toggle"
-          aria-expanded={expanded}
-          disabled={disabledReason !== undefined}
-          onClick={() => setExpanded(!expanded)}
-          className={SECTION_ACTION_CLASS}
-        >
-          <Settings size={14} />
-        </button>
-      </div>
-      {expanded && disabledReason === undefined ? (
-        <div className="grid grid-cols-2 gap-2">
-          {PADDING_SIDES.map(({ index, label, testId }) => (
-            <NumberDraftInput
-              key={label}
-              label={label}
-              testId={testId}
-              suffix={unitSuffix(property)}
-              value={sideValues(index)}
-              placeholder={sideValues(index) === undefined ? '混合' : undefined}
-              min={0}
-              observedKey={selectionKeyOf(contexts)}
-              committedKey={document}
-              onPreviewValue={(value) => previewSide(index, value)}
-              onCommit={onCommit}
-              onCancel={onCancel}
-            />
-          ))}
-        </div>
-      ) : null}
-      <DisabledReason
-        testId="property-padding-disabled-reason"
-        reason={disabledReason}
-      />
-    </div>
-  );
-}
-
 interface EnumSelectControlProps {
   property: PropertyDefinition;
   value: string;
   /** Whether the selected elements hold different values. */
   mixed: boolean;
   isDefault: boolean;
-  disabledReason?: string;
   onChange: (value: string) => void;
 }
 
@@ -1489,21 +772,17 @@ function EnumSelectControl({
   value,
   mixed,
   isDefault,
-  disabledReason,
   onChange,
 }: EnumSelectControlProps) {
   const labels = ENUM_LABELS[property.id] ?? {};
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <label
-        className={`${CONTROL_CLASS} ${disabledReason === undefined ? '' : 'opacity-60'}`}
-      >
+      <label className={CONTROL_CLASS}>
         <span className="shrink-0">{property.label}</span>
         <select
           aria-label={property.label}
           data-testid={`property-${property.id}`}
           value={value}
-          disabled={disabledReason !== undefined}
           onChange={(event) => onChange(event.target.value)}
           className="min-w-0 flex-1 appearance-none bg-transparent text-[11px] text-[#333333] outline-none"
         >
@@ -1532,10 +811,6 @@ function EnumSelectControl({
           </span>
         ) : null}
       </label>
-      <DisabledReason
-        testId={`property-${property.id}-disabled-reason`}
-        reason={disabledReason}
-      />
     </div>
   );
 }
@@ -1547,23 +822,13 @@ function EnumPropertyControl({
   onPreview,
   onCommit,
 }: PropertyControlProps) {
-  const states = resolveStringStates(property, contexts).map((state) => ({
-    ...state,
-    value: state.value ?? '',
-    disabledReason:
-      property.id === 'justify' || property.id === 'align'
-        ? alignmentDisabledReason(state.context)
-        : undefined,
-  }));
+  const states = resolveStringStates(property, contexts);
   const first = states[0];
   if (first === undefined) {
     return null;
   }
   const mixed = states.some((state) => state.value !== first.value);
   const isDefault = states.every((state) => state.raw === undefined);
-  const disabledReason = states
-    .map((state) => state.disabledReason)
-    .find((reason) => reason !== undefined);
   const displayValue = enumDisplayValue(property, first.value, mixed);
 
   return (
@@ -1572,7 +837,6 @@ function EnumPropertyControl({
       value={displayValue}
       mixed={mixed}
       isDefault={isDefault}
-      disabledReason={disabledReason}
       onChange={(next) => {
         onPreview(
           propertyPreviews(property, contexts, next === '' ? undefined : next),
@@ -1820,11 +1084,6 @@ function FillPropertyGroupControl({
 /** Chooses the control registered for a property's id or value kind. */
 function PropertyControl(props: PropertyControlProps) {
   switch (props.property.id) {
-    case 'width':
-    case 'height':
-      return <DimensionPropertyControl {...props} />;
-    case 'padding':
-      return <PaddingPropertyControl {...props} />;
     case 'textGrowth':
       return <TextGrowthPropertyControl {...props} />;
   }
@@ -2112,19 +1371,6 @@ function PropertyGroupSection({
   );
 }
 
-/** One selected element plus the layout facts its controls need. */
-export interface PropertyElementContext {
-  readonly element: DesignElement;
-  /** Direct frame parent, or `null` for a root element. */
-  readonly parent: FrameElement | null;
-  /** Whether the parent auto layout computes this element's x and y. */
-  readonly computed: boolean;
-  readonly layoutX: number;
-  readonly layoutY: number;
-  readonly resolvedWidth: number | undefined;
-  readonly resolvedHeight: number | undefined;
-}
-
 export interface PropertyFieldsProps extends FillAssetControlProps {
   document: DesignDocument;
   elements: readonly PropertyElementContext[];
@@ -2172,6 +1418,17 @@ export function PropertyFields({
       resolvedHeight,
     }),
   );
+  if (group.id === 'layout') {
+    return (
+      <LayoutSection
+        document={document}
+        contexts={contexts}
+        onPreview={onPreview}
+        onCommit={onCommit}
+        onCancel={onCancel}
+      />
+    );
+  }
   if (group.id === 'position') {
     return (
       <PositionSection

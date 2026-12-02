@@ -171,7 +171,7 @@ export const PROPERTY_CONFIG: readonly PropertyDefinition[] = [
   },
   {
     id: 'clip',
-    group: 'layout',
+    group: 'appearance',
     path: 'clip',
     label: '裁剪内容',
     valueKind: 'boolean',

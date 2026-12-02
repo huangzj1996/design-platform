@@ -1,4 +1,5 @@
 import { layoutDocument, type DesignLayout, type LayoutNode } from './layout';
+import { frameStretchAxis } from './layout-values';
 import type {
   DesignElement as LayoutElement,
   DesignVariables,
@@ -120,10 +121,6 @@ function projectElements(
       if (source.type === 'frame') {
         const layout = source.layout ?? 'horizontal';
         const alignment = source.alignItems ?? 'start';
-        let childStretchAxis: Axis | undefined;
-        if (alignment === 'stretch' && layout !== 'none') {
-          childStretchAxis = layout === 'horizontal' ? 'height' : 'width';
-        }
         const children: LayoutElement[] = [];
         target.push({
           ...sized,
@@ -139,7 +136,7 @@ function projectElements(
           pending.push({
             sources: source.children,
             target: children,
-            stretchAxis: childStretchAxis,
+            stretchAxis: frameStretchAxis(layout, alignment),
           });
         }
       } else if (source.type === 'icon') {

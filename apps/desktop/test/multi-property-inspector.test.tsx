@@ -503,6 +503,58 @@ describe('multi-selection property inspector', () => {
     expect(buttonByText('撤销').disabled).toBe(false);
   });
 
+  it('sets a selection with mixed width modes to fixed in one edit', async () => {
+    await startWithDocument('mixed-width-modes.json', {
+      version: 2,
+      children: [
+        { id: 'fixed', type: 'rectangle', width: 20.125, height: 10 },
+        {
+          id: 'parent',
+          type: 'frame',
+          x: 100,
+          layout: 'none',
+          width: 120.125,
+          height: 80,
+          children: [
+            {
+              id: 'fill',
+              type: 'rectangle',
+              width: 'fill_container',
+              height: 10,
+            },
+            {
+              id: 'hug',
+              type: 'frame',
+              width: 'fit_content',
+              height: 10,
+              children: [
+                { id: 'item', type: 'rectangle', width: 35, height: 10 },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    await selectLayers('fixed', 'fill', 'hug');
+    const fillWidth = propertyInput('填充宽度');
+    expect(fillWidth.indeterminate).toBe(true);
+    expect(fillWidth.disabled).toBe(false);
+
+    await act(async () => fillWidth.click());
+    expect(propertyInput('宽度').disabled).toBe(false);
+    expect(propertyInput('宽度').placeholder).toBe('混合');
+    expect(sceneNode('fixed').box.width).toBe(20.13);
+    expect(sceneNode('fill').box.width).toBe(120.13);
+    expect(sceneNode('hug').box.width).toBe(35);
+    await selectLayer('fixed');
+    expect(propertyInput('宽度').value).toBe('20.125');
+    await selectLayers('fixed', 'fill', 'hug');
+
+    await clickButton('撤销');
+    expect(propertyInput('填充宽度').indeterminate).toBe(true);
+    expect(propertyInput('适应内容宽度').indeterminate).toBe(true);
+  });
+
   it('shows common text typography and batches a field across texts', async () => {
     const filePath = await startWithDocument('text-multi.json', {
       version: 2,

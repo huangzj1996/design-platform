@@ -7,6 +7,7 @@ export {
   frameAlignItems,
   frameJustifyContent,
   frameLayouts,
+  frameStretchAxis,
 } from './layout-values';
 export {
   findLayoutNode,

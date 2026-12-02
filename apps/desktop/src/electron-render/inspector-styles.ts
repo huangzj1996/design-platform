@@ -13,3 +13,5 @@ export const COLOR_SWATCH_CLASS =
 export const DEFAULT_BADGE_CLASS =
   'shrink-0 rounded bg-[#EDEDED] px-1 text-[10px] text-[#777777]';
 export const UNIT_CLASS = 'shrink-0 font-mono text-[11px] text-[#777777]';
+export const DISABLED_REASON_CLASS = 'text-[10px] text-[#8A8C93]';
+export const INVALID_REASON_CLASS = 'text-[10px] text-destructive';

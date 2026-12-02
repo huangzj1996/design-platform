@@ -147,7 +147,7 @@ describe('property configuration', () => {
       nodeType: ALL_NODE_TYPES,
     });
     expect(propertyDefinitionById('clip')).toMatchObject({
-      group: 'layout',
+      group: 'appearance',
       valueKind: 'boolean',
       unit: undefined,
       nodeType: ALL_NODE_TYPES,
