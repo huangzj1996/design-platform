@@ -168,7 +168,7 @@ const autoLayoutDocument = {
       layout: 'vertical',
       width: 300,
       height: 200,
-      padding: [16, 16, 16, 16],
+      padding: [16, 12, 16, 12],
       gap: 8,
       children: [
         {
@@ -540,7 +540,9 @@ describe('config-driven property inspector', () => {
     for (const id of ['x', 'y', 'rotation', 'opacity', 'cornerRadius']) {
       expect(propertyControl(`property-${id}-default`)).not.toBeNull();
     }
-    expect(container.textContent).toContain('px');
+    for (const axis of ['X', 'Y']) {
+      expect(propertyInput(axis).closest('label')?.title).toBe(`${axis}（px）`);
+    }
     expect(container.textContent).toContain('°');
     expect(container.textContent).toContain('%');
     expect(buttonByText('撤销').disabled).toBe(true);
@@ -682,11 +684,19 @@ describe('config-driven property inspector', () => {
     await startWithDocument('auto-layout.json', autoLayoutDocument);
     await selectLayer('auto-item');
 
-    expect(propertyInput('X').disabled).toBe(true);
-    expect(propertyInput('Y').disabled).toBe(true);
-    expect(
-      propertyControl('property-x-disabled-reason')?.textContent,
-    ).toContain('自动布局');
+    for (const [axis, value] of [
+      ['X', '12'],
+      ['Y', '16'],
+    ]) {
+      const input = propertyInput(axis);
+      expect(input.disabled).toBe(true);
+      expect(input.value).toBe(value);
+      const description = input.getAttribute('aria-describedby');
+      expect(document.getElementById(description ?? '')?.textContent).toBe(
+        '由父级自动布局计算',
+      );
+    }
+    expect(propertyInput('旋转').disabled).toBe(false);
     expect(propertyInput('不透明度').disabled).toBe(false);
     expect(propertyInput('圆角').disabled).toBe(false);
   });

@@ -20,7 +20,14 @@ import {
   type PropertyGroupId,
   type PropertyUnit,
 } from '@design-ai/editor-core';
-import { ChevronDown, Settings } from 'lucide-react';
+import {
+  ChevronDown,
+  FlipHorizontal2,
+  FlipVertical2,
+  RotateCw,
+  RotateCwSquare,
+  Settings,
+} from 'lucide-react';
 import {
   useContext,
   useEffect,
@@ -32,6 +39,8 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import {
   COLOR_SWATCH_CLASS,
   CONTROL_CLASS,
@@ -60,10 +69,10 @@ const CHECKBOX_CLASS =
   'flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-[#E4E4E4] bg-[#F7F7F7] px-2 text-[11px] text-[#555555]';
 
 /** Display prefixes registered for special property ids. */
-const PROPERTY_PREFIXES: Readonly<Record<string, string>> = {
+const PROPERTY_PREFIXES: Readonly<Record<string, ReactNode>> = {
   x: 'X',
   y: 'Y',
-  rotation: 'R',
+  rotation: <RotateCw size={13} />,
   width: 'W',
   height: 'H',
 };
@@ -511,6 +520,8 @@ interface NumberDraftInputProps {
   value: number | undefined;
   prefix?: ReactNode;
   suffix?: string;
+  positionField?: 'coordinate' | 'rotation';
+  descriptionId?: string;
   min?: number;
   max?: number;
   step?: number | 'any';
@@ -539,6 +550,8 @@ function NumberDraftInput({
   value,
   prefix,
   suffix,
+  positionField,
+  descriptionId,
   min,
   max,
   step,
@@ -673,13 +686,21 @@ function NumberDraftInput({
 
   const displayValue =
     draft ?? (value === undefined ? '' : displayNumber(value));
+  const inlineDegrees = positionField === 'rotation';
+  const showSuffix =
+    suffix !== undefined && (!inlineDegrees || displayValue !== '');
 
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <label
-        className={`${CONTROL_CLASS} ${disabled ? 'opacity-60' : ''} ${
-          invalid ? 'border-destructive' : ''
-        }`}
+        title={positionField === 'coordinate' ? `${label}（px）` : undefined}
+        className={cn(
+          CONTROL_CLASS,
+          positionField &&
+            'border-transparent bg-muted text-[12px] text-[#A5A5AB]',
+          disabled && 'opacity-60',
+          invalid && 'border-destructive',
+        )}
       >
         {prefix === undefined ? null : (
           <span aria-hidden="true" className="shrink-0">
@@ -689,6 +710,10 @@ function NumberDraftInput({
         <input
           type="number"
           aria-label={label}
+          aria-describedby={descriptionId}
+          aria-description={
+            positionField === 'coordinate' ? '单位为像素' : undefined
+          }
           aria-invalid={invalid || undefined}
           data-testid={testId}
           min={min}
@@ -700,22 +725,36 @@ function NumberDraftInput({
           onChange={handleChange}
           onKeyDown={handleKeyDown}
           onBlur={handleBlur}
-          className={INPUT_CLASS}
+          className={cn(
+            INPUT_CLASS,
+            positionField && 'font-sans text-[12.5px] text-[#1C1C1F]',
+            inlineDegrees && 'flex-initial field-sizing-content',
+          )}
         />
         {showDefault ? (
           <span
             data-testid={`${testId}-default`}
             title="使用默认值"
-            className={DEFAULT_BADGE_CLASS}
+            className={cn(
+              DEFAULT_BADGE_CLASS,
+              inlineDegrees && 'order-last ml-auto',
+            )}
           >
             默认
           </span>
         ) : null}
-        {suffix === undefined ? null : (
-          <span aria-hidden="true" className={UNIT_CLASS}>
+        {showSuffix ? (
+          <span
+            aria-hidden="true"
+            className={
+              inlineDegrees
+                ? '-ml-1.5 shrink-0 text-[12.5px] text-[#1C1C1F]'
+                : UNIT_CLASS
+            }
+          >
             {suffix}
           </span>
-        )}
+        ) : null}
       </label>
       {invalid ? (
         <span
@@ -899,9 +938,11 @@ function unitSuffix(property: PropertyDefinition): string | undefined {
 
 /** Explains why a field cannot be edited; renders nothing when it can. */
 function DisabledReason({
+  id,
   testId,
   reason,
 }: {
+  id?: string;
   testId: string;
   reason: string | undefined;
 }) {
@@ -909,7 +950,7 @@ function DisabledReason({
     return null;
   }
   return (
-    <span data-testid={testId} className={DISABLED_REASON_CLASS}>
+    <span id={id} data-testid={testId} className={DISABLED_REASON_CLASS}>
       {reason}
     </span>
   );
@@ -924,9 +965,20 @@ function NumberPropertyControl({
   onCommit,
   onCancel,
 }: PropertyControlProps) {
+  const reasonId = useId();
   const rule = ruleFor(property);
   const display = resolveDisplay(property, rule, contexts);
   const scale = rule.scale ?? 1;
+  const positionField =
+    property.group === 'position'
+      ? property.id === 'rotation'
+        ? 'rotation'
+        : 'coordinate'
+      : undefined;
+  const descriptionId =
+    positionField === 'coordinate' && display.disabledReason !== undefined
+      ? reasonId
+      : undefined;
 
   return (
     <div className="flex min-w-0 flex-col gap-1">
@@ -934,7 +986,11 @@ function NumberPropertyControl({
         label={property.label}
         testId={`property-${property.id}`}
         prefix={PROPERTY_PREFIXES[property.id]}
-        suffix={unitSuffix(property)}
+        suffix={
+          positionField === 'coordinate' ? undefined : unitSuffix(property)
+        }
+        positionField={positionField}
+        descriptionId={descriptionId}
         value={display.mixed ? undefined : display.value}
         placeholder={display.mixed ? '混合' : undefined}
         min={rule.min}
@@ -958,6 +1014,7 @@ function NumberPropertyControl({
         onCancel={onCancel}
       />
       <DisabledReason
+        id={descriptionId}
         testId={`property-${property.id}-disabled-reason`}
         reason={display.disabledReason}
       />
@@ -1832,6 +1889,37 @@ function sectionTestId(groupId: PropertyGroupId): string {
     : `property-group-${groupId}`;
 }
 
+const TRANSFORM_TOOLS = [
+  { label: '快捷旋转', icon: RotateCwSquare },
+  { label: '水平翻转', icon: FlipHorizontal2 },
+  { label: '垂直翻转', icon: FlipVertical2 },
+];
+
+function PositionTransformTools() {
+  return (
+    <div
+      role="group"
+      aria-label="变换工具"
+      className="grid h-8 grid-cols-3 gap-0.5 rounded-lg bg-[#F1F1F2] p-[3px]"
+    >
+      {TRANSFORM_TOOLS.map(({ label, icon: Icon }) => (
+        <Button
+          key={label}
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          aria-label={label}
+          title={`${label}（暂不可用）`}
+          disabled
+          className="size-auto min-w-0 text-[#54545A] disabled:opacity-100 disabled:hover:bg-transparent"
+        >
+          <Icon className="size-3.5" aria-hidden="true" />
+        </Button>
+      ))}
+    </div>
+  );
+}
+
 function PropertyGroupSection({
   group,
   document,
@@ -1854,6 +1942,7 @@ function PropertyGroupSection({
     return null;
   }
   const selectionKey = selectionKeyOf(contexts);
+  const position = group.id === 'position';
   const removableStroke =
     group.id === 'shape' &&
     contexts.some((context) => context.element.stroke !== undefined);
@@ -1862,7 +1951,7 @@ function PropertyGroupSection({
     <section
       data-testid={sectionTestId(group.id)}
       data-property-group={group.id}
-      className={SECTION_CLASS}
+      className={cn(SECTION_CLASS, position && 'gap-2.5 p-3.5')}
     >
       <button
         type="button"
@@ -1870,21 +1959,33 @@ function PropertyGroupSection({
         aria-expanded={!collapsed}
         aria-controls={collapsed ? undefined : contentId}
         onClick={() => setCollapsed(!collapsed)}
-        className="flex h-[18px] w-full cursor-pointer items-center justify-between text-left"
+        className={cn(
+          'group flex h-[18px] w-full cursor-pointer items-center justify-between text-left',
+          position && 'h-[22px]',
+        )}
       >
-        <span className={TITLE_CLASS}>{group.label}</span>
+        <span
+          className={cn(TITLE_CLASS, position && 'text-[13px] text-[#1C1C1F]')}
+        >
+          {group.label}
+        </span>
         <ChevronDown
           aria-hidden="true"
           size={14}
-          className={
-            collapsed
-              ? '-rotate-90 text-[#777777] transition-transform'
-              : 'text-[#777777] transition-transform'
-          }
+          className={cn(
+            'text-[#777777] transition-transform',
+            collapsed && '-rotate-90',
+            position &&
+              !collapsed &&
+              'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100',
+          )}
         />
       </button>
       {collapsed ? null : (
-        <div id={contentId} className="grid grid-cols-2 gap-2">
+        <div
+          id={contentId}
+          className={cn('grid grid-cols-2 gap-2', position && 'gap-y-2.5')}
+        >
           {fields.map((property) => (
             <PropertyControl
               key={`${selectionKey}:${property.id}`}
@@ -1901,6 +2002,7 @@ function PropertyGroupSection({
               onChooseImage={onChooseImage}
             />
           ))}
+          {position ? <PositionTransformTools /> : null}
           {removableStroke ? (
             <button
               type="button"
