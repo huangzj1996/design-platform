@@ -191,6 +191,11 @@ function inspectorLabel(): string | null {
   return panel?.querySelector('[title]')?.getAttribute('title') ?? null;
 }
 
+function alignmentButtons(axis: string): HTMLButtonElement[] {
+  const group = container.querySelector(`[role="group"][aria-label="${axis}"]`);
+  return [...(group?.querySelectorAll('button') ?? [])];
+}
+
 function inspectorToggle(): HTMLButtonElement {
   const button = container.querySelector<HTMLButtonElement>(
     '[data-testid="inspector-toggle"]',
@@ -520,6 +525,108 @@ describe('canvas creation tools', () => {
       sides: 6,
     });
     expectPointerSelected('polygon');
+  });
+});
+
+describe('alignment in the property inspector', () => {
+  it('aligns to the padded parent content area, one axis and undo step at a time', async () => {
+    await renderApp();
+    await openDesign('alignment.json', {
+      version: 2,
+      children: [
+        {
+          id: 'frame',
+          type: 'frame',
+          layout: 'none',
+          width: 240,
+          height: 180,
+          padding: [10, 20, 30, 40],
+          children: [
+            {
+              id: 'item',
+              type: 'rectangle',
+              x: 13,
+              y: 17,
+              width: 40,
+              height: 30,
+            },
+          ],
+        },
+      ],
+    });
+    await selectLayer('item');
+
+    const expectPosition = (
+      x: number,
+      y: number,
+      boxX: number,
+      boxY: number,
+    ) => {
+      const node = findSceneNode(canvas.engine?.scene ?? null, 'item');
+      expect(node.element).toMatchObject({ x, y });
+      expect(node.box).toMatchObject({ x: boxX, y: boxY });
+      expect(
+        container.querySelector<HTMLInputElement>('input[aria-label="X"]')
+          ?.value,
+      ).toBe(String(x));
+      expect(
+        container.querySelector<HTMLInputElement>('input[aria-label="Y"]')
+          ?.value,
+      ).toBe(String(y));
+    };
+
+    const horizontal = alignmentButtons('水平对齐');
+    expect(
+      horizontal.map((button) => button.getAttribute('aria-label')),
+    ).toEqual(['左对齐', '水平居中', '右对齐']);
+    for (const [index, [x, boxX]] of [
+      [0, 40],
+      [70, 110],
+      [140, 180],
+    ].entries()) {
+      await act(async () => horizontal[index].click());
+      expectPosition(x, 17, boxX, 27);
+      await keyDown(document.body, 'z', true);
+      expectPosition(13, 17, 53, 27);
+    }
+
+    await selectLayer('frame');
+    await act(async () => canvas.engine?.tap('item'));
+    const vertical = alignmentButtons('垂直对齐');
+    expect(vertical.map((button) => button.getAttribute('aria-label'))).toEqual(
+      ['顶部对齐', '垂直居中', '底部对齐'],
+    );
+    for (const [index, [y, boxY]] of [
+      [0, 10],
+      [55, 65],
+      [110, 120],
+    ].entries()) {
+      await act(async () => vertical[index].click());
+      expectPosition(13, y, 53, boxY);
+      await keyDown(document.body, 'z', true);
+      expectPosition(13, 17, 53, 27);
+    }
+  });
+
+  it('disables both groups for root and auto-layout children and hides them for multi-selection', async () => {
+    await renderApp();
+    await openDesign('auto-layout.json', secondDocument);
+
+    for (const id of ['second-board', 'second-block']) {
+      await selectLayer(id);
+      for (const axis of ['水平对齐', '垂直对齐']) {
+        expect(alignmentButtons(axis).map((button) => button.disabled)).toEqual(
+          [true, true, true],
+        );
+      }
+    }
+
+    await act(async () =>
+      canvas.engine?.selectMany(['second-board', 'second-block']),
+    );
+    expect(
+      container.querySelector('[data-testid="alignment-section"]'),
+    ).toBeNull();
   });
 });
 

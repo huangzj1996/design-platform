@@ -13,12 +13,12 @@ import {
   type ElementPreview,
 } from '@design-ai/editor-core';
 import {
-  AlignCenterHorizontal,
-  AlignCenterVertical,
-  AlignEndHorizontal,
-  AlignEndVertical,
-  AlignStartHorizontal,
-  AlignStartVertical,
+  AlignHorizontalJustifyCenter,
+  AlignHorizontalJustifyEnd,
+  AlignHorizontalJustifyStart,
+  AlignVerticalJustifyCenter,
+  AlignVerticalJustifyEnd,
+  AlignVerticalJustifyStart,
   ChevronDown,
   Circle,
   DiamondPlus,
@@ -32,9 +32,11 @@ import {
   Square,
   Triangle,
   Type,
+  type LucideIcon,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useId, useMemo, useState } from 'react';
+import { cn } from '@/lib/utils';
 import { ELEMENT_TYPE_LABELS, selectionLabel } from './element-labels';
 import type { FillAssetControlProps } from './fill-control';
 import {
@@ -79,22 +81,41 @@ const CHILD_TYPES: readonly ElementType[] = [
   'frame',
 ];
 
-const ICON_BUTTON_CLASS =
-  'flex h-[30px] min-w-0 cursor-pointer items-center justify-center rounded-[5px] border border-[#E4E4E4] bg-[#F7F7F7] text-[#747D89] transition-colors enabled:hover:bg-[#ECECEE] disabled:cursor-not-allowed disabled:text-[#9CA3AF]';
 const DISABLED_ACTION_CLASS =
   'flex h-[30px] w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-lg bg-[#111111] text-[12px] font-medium text-white';
 
-const ALIGNMENT_BUTTONS: ReadonlyArray<{
-  alignment: ElementAlignment;
+const ALIGNMENT_GROUPS: ReadonlyArray<{
   label: string;
-  icon: typeof AlignStartHorizontal;
+  buttons: ReadonlyArray<{
+    alignment: ElementAlignment;
+    label: string;
+    icon: LucideIcon;
+  }>;
 }> = [
-  { alignment: 'left', label: '左对齐', icon: AlignStartHorizontal },
-  { alignment: 'center', label: '水平居中', icon: AlignCenterHorizontal },
-  { alignment: 'right', label: '右对齐', icon: AlignEndHorizontal },
-  { alignment: 'top', label: '顶部对齐', icon: AlignStartVertical },
-  { alignment: 'middle', label: '垂直居中', icon: AlignCenterVertical },
-  { alignment: 'bottom', label: '底部对齐', icon: AlignEndVertical },
+  {
+    label: '水平对齐',
+    buttons: [
+      { alignment: 'left', label: '左对齐', icon: AlignHorizontalJustifyStart },
+      {
+        alignment: 'center',
+        label: '水平居中',
+        icon: AlignHorizontalJustifyCenter,
+      },
+      { alignment: 'right', label: '右对齐', icon: AlignHorizontalJustifyEnd },
+    ],
+  },
+  {
+    label: '垂直对齐',
+    buttons: [
+      { alignment: 'top', label: '顶部对齐', icon: AlignVerticalJustifyStart },
+      {
+        alignment: 'middle',
+        label: '垂直居中',
+        icon: AlignVerticalJustifyCenter,
+      },
+      { alignment: 'bottom', label: '底部对齐', icon: AlignVerticalJustifyEnd },
+    ],
+  },
 ];
 
 interface TextFieldProps {
@@ -176,24 +197,39 @@ function AlignmentSection({
   onAlign: (alignment: ElementAlignment) => void;
 }) {
   return (
-    <Section title="对齐" testId="alignment-section">
-      <div className="grid grid-cols-6 gap-1.5">
-        {ALIGNMENT_BUTTONS.map(({ alignment, label, icon: Icon }) => (
-          <button
-            key={alignment}
-            type="button"
-            data-testid={`align-${alignment}`}
+    <section
+      data-testid="alignment-section"
+      className={cn(SECTION_CLASS, 'gap-2.5 p-3.5')}
+    >
+      <div className="flex h-[22px] items-center text-[13px] font-medium text-[#1C1C1F]">
+        对齐
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        {ALIGNMENT_GROUPS.map(({ label, buttons }) => (
+          <div
+            key={label}
+            role="group"
             aria-label={label}
-            title={label}
-            disabled={!enabled}
-            onClick={() => onAlign(alignment)}
-            className={ICON_BUTTON_CLASS}
+            className="grid h-[30px] grid-cols-3 gap-0.5 rounded-[7px] bg-[#F1F1F2] p-[3px]"
           >
-            <Icon size={15} strokeWidth={2} />
-          </button>
+            {buttons.map(({ alignment, label: buttonLabel, icon: Icon }) => (
+              <button
+                key={alignment}
+                type="button"
+                data-testid={`align-${alignment}`}
+                aria-label={buttonLabel}
+                title={buttonLabel}
+                disabled={!enabled}
+                onClick={() => onAlign(alignment)}
+                className="flex min-w-0 cursor-pointer items-center justify-center rounded-md text-[#54545A] enabled:hover:bg-[#E4E4E7] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Icon size={15} aria-hidden="true" />
+              </button>
+            ))}
+          </div>
         ))}
       </div>
-    </Section>
+    </section>
   );
 }
 
