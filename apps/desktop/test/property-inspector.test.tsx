@@ -1652,8 +1652,8 @@ describe('text typography inspector', () => {
     expect(propertyInput('行高').getAttribute('aria-description')).toContain(
       '倍',
     );
-    expect(propertyInput('字间距').disabled).toBe(true);
-    expect(textAlignmentButton('顶部对齐').disabled).toBe(true);
+    expect(propertyInput('字间距').disabled).toBe(false);
+    expect(textAlignmentButton('顶部对齐').disabled).toBe(false);
 
     await selectLayer('box');
     expect(propertyControl('property-group-text')).toBeNull();
@@ -1677,11 +1677,13 @@ describe('text typography inspector', () => {
     );
     expect(propertyInput('行高').value).toBe('');
     expect(propertyInput('行高').placeholder).toBe('Auto');
+    expect(propertyInput('字间距').value).toBe('0');
     expect(textAlignmentButton('左对齐').getAttribute('aria-pressed')).toBe(
       'true',
     );
 
     await click(textAlignmentButton('左对齐'));
+    await click(textAlignmentButton('顶部对齐'));
     expect(buttonByText('撤销').disabled).toBe(true);
 
     await requestClose();
@@ -1691,6 +1693,69 @@ describe('text typography inspector', () => {
       savedItem(saved) as { textStyle: Record<string, unknown> }
     ).textStyle;
     expect(textStyle).toEqual({ content: '默认' });
+  });
+
+  it('previews letter spacing and saves vertical alignment across reopening', async () => {
+    const filePath = await startWithDocument('text-spacing.json', {
+      version: 2,
+      children: [
+        {
+          id: 'auto',
+          type: 'text',
+          textStyle: { content: 'ABC', fontSize: 10 },
+        },
+        {
+          id: 'fixed',
+          type: 'text',
+          textStyle: {
+            content: 'ABC',
+            textGrowth: 'fixed-width-height',
+            width: 100,
+            height: 48,
+          },
+        },
+      ],
+    });
+    await selectLayer('auto');
+    await setInput('字间距', '2.5');
+    expect(sceneNode('auto').node).toMatchObject({ letterSpacing: 2.5 });
+    expect(sceneNode('auto').box.width).toBe(20);
+    expect(buttonByText('撤销').disabled).toBe(true);
+    await pressKey('字间距', 'Escape');
+    expect(sceneNode('auto').box.width).toBe(15);
+
+    await setInput('字间距', '-2');
+    await pressKey('字间距', 'Enter');
+    expect(sceneNode('auto').box.width).toBe(11);
+    await clickButton('撤销');
+    expect(propertyInput('字间距').value).toBe('0');
+    await clickButton('重做');
+    expect(propertyInput('字间距').value).toBe('-2');
+
+    await selectLayer('fixed');
+    await click(textAlignmentButton('垂直居中'));
+    expect(sceneNode('fixed').node).toMatchObject({ verticalAlign: 'middle' });
+    await click(textAlignmentButton('底部对齐'));
+    expect(sceneNode('fixed').node).toMatchObject({ verticalAlign: 'bottom' });
+    await clickButton('撤销');
+    expect(textAlignmentButton('垂直居中').getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    expect(sceneNode('fixed').box).toMatchObject({ width: 100, height: 48 });
+
+    await requestClose();
+    expect((await readSaved(filePath)).children).toMatchObject([
+      { id: 'auto', textStyle: { letterSpacing: -2 } },
+      { id: 'fixed', textStyle: { verticalAlign: 'middle', height: 48 } },
+    ]);
+    await openJson(filePath);
+    await clickButton('打开设计稿');
+    await selectLayer('fixed');
+    expect(textAlignmentButton('垂直居中').getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    await selectLayer('auto');
+    expect(propertyInput('字间距').value).toBe('-2');
   });
 
   it('previews typography edits and commits one undo step per field', async () => {

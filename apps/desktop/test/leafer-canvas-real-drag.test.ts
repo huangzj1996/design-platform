@@ -458,6 +458,43 @@ function layoutOf(state: EditorState, elementId: string) {
 }
 
 describe('real LeaferJS creation preview', () => {
+  it('places fixed-height text and its editor at the selected vertical alignment', async () => {
+    const { Text } = await import('leafer-ui');
+    const alignments = ['top', 'middle', 'bottom'] as const;
+    const { engine, leafer } = await createHarness(
+      ['middle'],
+      documentFrom({
+        version: 2,
+        variables: { spacing: { type: 'number', value: 4 } },
+        children: alignments.map((verticalAlign) => ({
+          id: verticalAlign,
+          type: 'text',
+          textStyle: {
+            content: 'AB',
+            fontSize: 10,
+            lineHeight: 2,
+            letterSpacing: '$spacing',
+            textGrowth: 'fixed-width-height',
+            width: 100,
+            height: 80,
+            verticalAlign,
+          },
+        })),
+      }),
+    );
+    for (const [index, alignment] of alignments.entries()) {
+      const leaf = findLeaf(leafer.children, alignment);
+      if (!(leaf instanceof Text)) throw new Error(`Expected text ${alignment}`);
+      expect(leaf.getBounds('content', 'inner').y).toBe(index * 30);
+      expect(leaf.textDrawData.rows[0]?.data?.map(({ x }) => x)).toEqual([0, 14]);
+    }
+
+    const input = document.createElement('textarea');
+    engine.setTextEditor?.({ input, target: { elementId: 'middle' } });
+    expect(input.style.letterSpacing).toBe('4px');
+    expect(input.style.paddingTop).toBe('30px');
+  });
+
   it('positions the new text input at the drag preview under zoom and pan', async () => {
     const harness = await createHarness();
     const { engine, leafer } = harness;
@@ -477,6 +514,34 @@ describe('real LeaferJS creation preview', () => {
     expect(input.style.transform).toBe(
       `matrix(1, 0, 0, 1, ${moved.x}, ${moved.y})`,
     );
+  });
+
+  it('allocates enough height for letter spacing at a wrap boundary', async () => {
+    const { Text } = await import('leafer-ui');
+    const { leafer } = await createHarness(
+      [],
+      documentFrom({
+        version: 2,
+        children: [
+          {
+            id: 'wrapped',
+            type: 'text',
+            textStyle: {
+              content: 'AB',
+              fontSize: 20,
+              lineHeight: 1,
+              letterSpacing: 2,
+              textGrowth: 'fixed-width',
+              width: 22,
+            },
+          },
+        ],
+      }),
+    );
+    const leaf = findLeaf(leafer.children, 'wrapped');
+    if (!(leaf instanceof Text)) throw new Error('Expected wrapped text');
+    expect(leaf.textDrawData.rows).toHaveLength(2);
+    expect(leaf.height).toBe(40);
   });
 
   it('keeps a 10-unit icon preview and its placement aligned under zoom and pan', async () => {

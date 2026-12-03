@@ -537,12 +537,16 @@ function textInput(
       type: 'percent' as const,
       value: resolvedNumber(style.lineHeight, variables) ?? DEFAULT_LINE_HEIGHT,
     },
+    letterSpacing: resolvedNumber(style.letterSpacing, variables) ?? 0,
     textAlign: style.textAlign,
     textWrap: growth === 'auto' ? ('none' as const) : ('break' as const),
     textOverflow: resolvedBoolean(element.clip, variables)
       ? ('hide' as const)
       : undefined,
-    verticalAlign: 'top' as const,
+    verticalAlign:
+      growth === 'fixed-width-height' && style.height !== 'fit_content'
+        ? (style.verticalAlign ?? 'top')
+        : ('top' as const),
   };
 }
 

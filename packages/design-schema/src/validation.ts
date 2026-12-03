@@ -240,7 +240,9 @@ function createElementSchema(variables?: Readonly<DesignVariables>) {
         'number',
       ]).optional(),
       lineHeight: bound(positiveNumberSchema, ['number']).optional(),
+      letterSpacing: number.optional(),
       textAlign: z.enum(['left', 'center', 'right', 'justify']).optional(),
+      verticalAlign: z.enum(['top', 'middle', 'bottom']).optional(),
     })
     .superRefine((style, context) => {
       const growth = style.textGrowth ?? 'auto';
@@ -592,7 +594,9 @@ function diagnosticsFromIssues(
       variableReferenceName(value) !== undefined &&
       ((parent.at(-1) === 'textStyle' &&
         isElementPath(parent.slice(0, -1)) &&
-        (last === 'textGrowth' || last === 'textAlign')) ||
+        (last === 'textGrowth' ||
+          last === 'textAlign' ||
+          last === 'verticalAlign')) ||
         (onElement &&
           (last === 'layout' ||
             last === 'justifyContent' ||

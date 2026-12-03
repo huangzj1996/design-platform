@@ -68,16 +68,18 @@ Frame 是唯一支持 `children` 的元素。子元素按声明顺序保存，`c
 
 `textStyle` 是必填对象，包含内容、排版和尺寸。
 
-| `textStyle` 字段  | 值与默认行为                                             |
-| ----------------- | -------------------------------------------------------- |
-| `content`         | 必填字符串或引用，允许空字符串                           |
-| `textGrowth`      | `auto`、`fixed-width`、`fixed-width-height`，默认 `auto` |
-| `width`、`height` | 数值、数值变量引用或尺寸模式。必填条件见下表             |
-| `fontFamily`      | 可选非空字符串或引用                                     |
-| `fontSize`        | 可选正数或引用                                           |
-| `fontWeight`      | 可选 1–1000 的整数或引用                                 |
-| `lineHeight`      | 可选正数或引用，表示字号的倍数                           |
-| `textAlign`       | `left`、`center`、`right`、`justify`，默认 `left`        |
+| `textStyle` 字段  | 值与默认行为                                                                  |
+| ----------------- | ----------------------------------------------------------------------------- |
+| `content`         | 必填字符串或引用，允许空字符串                                                |
+| `textGrowth`      | `auto`、`fixed-width`、`fixed-width-height`，默认 `auto`                      |
+| `width`、`height` | 数值、数值变量引用或尺寸模式。必填条件见下表                                  |
+| `fontFamily`      | 可选非空字符串或引用                                                          |
+| `fontSize`        | 可选正数或引用                                                                |
+| `fontWeight`      | 可选 1–1000 的整数或引用                                                      |
+| `lineHeight`      | 可选正数或引用，表示字号的倍数                                                |
+| `letterSpacing`   | 可选有限数值或数值变量引用，单位 px，默认 0，允许负值                         |
+| `textAlign`       | `left`、`center`、`right`、`justify`，默认 `left`                             |
+| `verticalAlign`   | `top`、`middle`、`bottom`，默认 `top`。有固定或填充高度的文字盒按该值对齐内容 |
 
 | `textGrowth`         | 尺寸与换行                                           |
 | -------------------- | ---------------------------------------------------- |

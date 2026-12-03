@@ -51,7 +51,9 @@ const TEXT_IDS = [
   'fontSize',
   'fontWeight',
   'lineHeight',
+  'letterSpacing',
   'textAlign',
+  'verticalAlign',
   'textGrowth',
 ];
 const ELLIPSE_IDS = ['startAngle', 'endAngle', 'innerRadius'];
@@ -354,6 +356,16 @@ describe('property configuration', () => {
       nodeType: ['text'],
       optional: true,
       enumValues: ['left', 'center', 'right', 'justify'],
+    });
+    expect(propertyDefinitionById('letterSpacing')).toMatchObject({
+      path: 'textStyle.letterSpacing',
+      valueKind: 'number',
+      unit: 'px',
+    });
+    expect(propertyDefinitionById('verticalAlign')).toMatchObject({
+      path: 'textStyle.verticalAlign',
+      valueKind: 'enum',
+      enumValues: ['top', 'middle', 'bottom'],
     });
     expect(propertyDefinitionById('textGrowth')).toMatchObject({
       group: 'text',

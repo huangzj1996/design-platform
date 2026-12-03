@@ -96,6 +96,48 @@ describe('v2 textStyle', () => {
     expect(row.children[1]?.textLines).toEqual(['back', 'pack', 'card']);
   });
 
+  it('uses letter spacing between characters for auto width and wrapping', () => {
+    const result = validateDesignDocumentV2({
+      version: 2,
+      variables: { tracking: { type: 'number', value: 2 } },
+      children: [
+        {
+          id: 'auto',
+          type: 'text',
+          textStyle: {
+            content: 'AAA',
+            fontSize: 10,
+            letterSpacing: '$tracking',
+          },
+        },
+        {
+          id: 'wrapped',
+          type: 'text',
+          textStyle: {
+            content: 'AAAAAA',
+            textGrowth: 'fixed-width',
+            width: 16,
+            fontSize: 10,
+            letterSpacing: '$tracking',
+          },
+        },
+        {
+          id: 'tight',
+          type: 'text',
+          textStyle: { content: 'AAA', fontSize: 10, letterSpacing: -2 },
+        },
+      ],
+    });
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+    const [auto, wrapped, tight] = layoutDesignDocumentV2(
+      result.document,
+    ).roots;
+    expect(auto.box.width).toBe(19);
+    expect(wrapped.textLines).toEqual(['AA', 'AA', 'AA']);
+    expect(wrapped.box.height).toBe(36);
+    expect(tight.box.width).toBe(11);
+  });
+
   it('preserves bound content and typography while resolving a fixed text box', () => {
     const input = {
       version: 2,
@@ -249,6 +291,8 @@ describe('v2 textStyle', () => {
   it.each([
     ['textGrowth', 'wrap'],
     ['textAlign', 'middle'],
+    ['verticalAlign', 'center'],
+    ['letterSpacing', '2px'],
     ['fontFamily', ''],
     ['fontSize', 0],
     ['fontWeight', 0],
@@ -286,6 +330,8 @@ describe('v2 textStyle', () => {
     ['width', '$label', 'variable_type_mismatch'],
     ['textGrowth', '$growth', 'variable_type_mismatch'],
     ['textAlign', '$alignment', 'variable_type_mismatch'],
+    ['verticalAlign', '$alignment', 'variable_type_mismatch'],
+    ['letterSpacing', '$label', 'variable_type_mismatch'],
   ])('diagnoses %s bound to %s at its use', (field, value, code) => {
     const input = {
       version: 2,

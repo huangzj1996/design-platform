@@ -230,7 +230,7 @@ function AlignmentButtons<Value extends string>({
   label: string;
   options: readonly { value: Value; label: string; icon: LucideIcon }[];
   value: Value | undefined;
-  onChange?: (value: Value) => void;
+  onChange: (value: Value) => void;
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
@@ -245,17 +245,12 @@ function AlignmentButtons<Value extends string>({
         className="flex h-8 gap-[3px] rounded-lg bg-[#F1F1F2] p-[3px]"
       >
         {options.map(({ value: choice, label: name, icon: Icon }) => (
-          <ControlTooltip
-            key={choice}
-            content={onChange ? name : `${name}（暂不可编辑）`}
-            disabledClassName="flex flex-1"
-          >
+          <ControlTooltip key={choice} content={name}>
             <button
               type="button"
               aria-label={name}
               aria-pressed={value === choice}
-              disabled={onChange === undefined}
-              onClick={() => onChange?.(choice)}
+              onClick={() => onChange(choice)}
               className="flex min-w-0 flex-1 items-center justify-center rounded-md text-[#75757C] enabled:cursor-pointer enabled:hover:bg-white/70 aria-pressed:bg-white aria-pressed:text-[#1C1C1F] aria-pressed:shadow-[0_1px_2px_#00000016,inset_0_0_0_1px_#E7E7EA]"
             >
               <Icon size={14} aria-hidden="true" />
@@ -278,7 +273,9 @@ function TextFields({
     null,
   );
   const styles = contexts.map(({ element }) => element.textStyle);
-  const numbers = (key: 'fontSize' | 'fontWeight' | 'lineHeight') =>
+  const numbers = (
+    key: 'fontSize' | 'fontWeight' | 'lineHeight' | 'letterSpacing',
+  ) =>
     contexts.map(({ element, variables }) =>
       resolvedNumber(element.textStyle[key], variables),
     );
@@ -300,8 +297,14 @@ function TextFields({
   const size = commonValue(numbers('fontSize').map((value) => value ?? 16));
   const lineHeights = numbers('lineHeight');
   const lineHeight = commonValue(lineHeights.map((value) => value ?? 1.2));
+  const letterSpacing = commonValue(
+    numbers('letterSpacing').map((value) => value ?? 0),
+  );
   const alignment = commonValue(
     styles.map((style) => style.textAlign ?? 'left'),
+  );
+  const verticalAlignment = commonValue(
+    styles.map((style) => style.verticalAlign ?? 'top'),
   );
   const preview = (patch: Partial<TextStyle>) => {
     onPreview(previewsFor(contexts, () => ({ textStyle: patch })));
@@ -435,24 +438,17 @@ function TextFields({
         </div>
         <div className="flex min-w-0 flex-col gap-1.5">
           <span className={COLUMN_LABEL_CLASS}>字间距</span>
-          <ControlTooltip content="字间距暂不可编辑">
-            <label
-              className={cn(FIELD_CLASS, 'cursor-not-allowed gap-1.5 px-[9px]')}
-            >
-              <MoveHorizontal
-                size={12}
-                className="shrink-0 text-[#A5A5AB]"
-                aria-hidden="true"
-              />
-              <input
-                aria-label="字间距"
-                aria-description="暂不可编辑"
-                value="0"
-                disabled
-                className={cn(INPUT_CLASS, 'cursor-not-allowed')}
-              />
-            </label>
-          </ControlTooltip>
+          <TextNumberField
+            {...numberDraftProps}
+            icon={MoveHorizontal}
+            label="字间距"
+            description="字间距（px）"
+            testId="property-letterSpacing"
+            value={letterSpacing}
+            placeholder={letterSpacing === undefined ? '混合' : undefined}
+            step="any"
+            onPreviewValue={(value) => preview({ letterSpacing: value })}
+          />
         </div>
       </div>
 
@@ -469,8 +465,13 @@ function TextFields({
         />
         <AlignmentButtons
           label="垂直"
-          value="top"
+          value={verticalAlignment}
           options={VERTICAL_ALIGNMENTS}
+          onChange={(value) => {
+            if (verticalAlignment !== value) {
+              commit({ verticalAlign: value === 'top' ? undefined : value });
+            }
+          }}
         />
       </div>
     </>

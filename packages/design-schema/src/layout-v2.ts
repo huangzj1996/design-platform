@@ -1,10 +1,16 @@
-import { layoutDocument, type DesignLayout, type LayoutNode } from './layout';
+import {
+  layoutDocument,
+  type DesignLayout,
+  type LayoutNode,
+  type TextMeasurementStyle,
+} from './layout';
 import { frameStretchAxis } from './layout-values';
 import type {
   DesignElement as LayoutElement,
   DesignVariables,
   Dimension,
   FrameElement,
+  TextElement as LayoutTextElement,
 } from './types';
 import type { DesignDocument, DesignElement } from './validation';
 import { resolveVariableValue } from './variables';
@@ -85,9 +91,10 @@ function projectElements(
           height,
           fontSize,
           lineHeight,
+          letterSpacing,
         } = source.textStyle;
         const text = resolveVariableValue(content, variables);
-        target.push({
+        const projected: LayoutTextElement & TextMeasurementStyle = {
           ...position,
           type: 'text',
           text: typeof text === 'string' ? text : content,
@@ -101,7 +108,9 @@ function projectElements(
               : undefined,
           fontSize: numericValue(fontSize, variables),
           lineHeight: numericValue(lineHeight, variables),
-        });
+          letterSpacing: numericValue(letterSpacing, variables),
+        };
+        target.push(projected);
         continue;
       }
 

@@ -60,18 +60,28 @@ function characterWidth(character: string, fontSize: number): number {
   return fontSize * 0.5;
 }
 
-function lineWidth(line: string, fontSize: number): number {
-  let width = 0;
+function lineWidth(
+  line: string,
+  fontSize: number,
+  letterSpacing: number,
+): number {
+  let position = 0;
+  let left = 0;
+  let right = 0;
   for (const character of line) {
-    width += characterWidth(character, fontSize);
+    const width = characterWidth(character, fontSize);
+    left = Math.min(left, position);
+    right = Math.max(right, position + width);
+    position += width + letterSpacing;
   }
-  return width;
+  return right - left;
 }
 
 function wrapParagraph(
   paragraph: string,
   maxWidth: number,
   fontSize: number,
+  letterSpacing: number,
 ): string[] {
   if (paragraph.length === 0) {
     return [''];
@@ -83,16 +93,18 @@ function wrapParagraph(
 
   while (cursor < characters.length) {
     let end = cursor;
-    let width = 0;
+    let advance = 0;
     let breakAt = -1;
 
     while (end < characters.length) {
       const character = characters[end] ?? '';
-      const nextWidth = width + characterWidth(character, fontSize);
-      if (nextWidth > maxWidth && end > cursor) {
+      // Leafer fits each glyph's advance, including its spacing, before wrapping.
+      const nextAdvance =
+        advance + characterWidth(character, fontSize) + letterSpacing;
+      if (nextAdvance > maxWidth && end > cursor) {
         break;
       }
-      width = nextWidth;
+      advance = nextAdvance;
       end += 1;
       if (character === ' ') {
         breakAt = end;
@@ -115,6 +127,7 @@ export interface TextMeasurementStyle {
   fontSize?: number;
   fontWeight?: number;
   lineHeight?: number;
+  letterSpacing?: number;
   textWrap?: TextWrap;
 }
 
@@ -243,12 +256,18 @@ function measureTextWithRounding(
   roundMetric: (value: number) => number,
 ): TextMeasurement {
   const { fontSize, lineHeight } = resolvedTextStyle(style);
+  const letterSpacing = style.letterSpacing ?? 0;
   const wraps = style.textWrap !== 'none' && maxWidth !== undefined;
   const lines: string[] = [];
 
   for (const paragraph of text.split('\n')) {
     if (wraps) {
-      for (const line of wrapParagraph(paragraph, maxWidth, fontSize)) {
+      for (const line of wrapParagraph(
+        paragraph,
+        maxWidth,
+        fontSize,
+        letterSpacing,
+      )) {
         lines.push(line);
       }
     } else {
@@ -257,7 +276,8 @@ function measureTextWithRounding(
   }
 
   const width = lines.reduce(
-    (maximum, line) => Math.max(maximum, lineWidth(line, fontSize)),
+    (maximum, line) =>
+      Math.max(maximum, lineWidth(line, fontSize, letterSpacing)),
     0,
   );
 

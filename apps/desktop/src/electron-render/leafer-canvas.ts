@@ -772,6 +772,11 @@ export async function createLeaferEngine(
             ? `${text.lineHeight}px`
             : String(text.lineHeight?.value ?? 1.2),
         textAlign: text.textAlign,
+        letterSpacing: `${text.letterSpacing}px`,
+        paddingTop:
+          text.verticalAlign === 'top'
+            ? ''
+            : `${Math.max(0, text.getBounds('content', 'inner').y)}px`,
         color:
           typeof fill === 'string'
             ? fill

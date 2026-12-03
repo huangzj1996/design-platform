@@ -566,6 +566,10 @@ describe('multi-selection property inspector', () => {
             fontSize: 12,
             fontFamily: 'Arial',
             textAlign: 'left',
+            letterSpacing: -1,
+            textGrowth: 'fixed-width-height',
+            width: 90,
+            height: 48,
           },
         },
         {
@@ -576,6 +580,11 @@ describe('multi-selection property inspector', () => {
             fontSize: 20,
             fontFamily: 'Inter',
             textAlign: 'right',
+            letterSpacing: 2,
+            verticalAlign: 'bottom',
+            textGrowth: 'fixed-width-height',
+            width: 90,
+            height: 48,
           },
         },
       ],
@@ -616,6 +625,37 @@ describe('multi-selection property inspector', () => {
     expect(propertyInput('字号').placeholder).toBe('混合');
     expect(sceneNode('label-a').node).toMatchObject({ fontSize: 12 });
     expect(sceneNode('label-b').node).toMatchObject({ fontSize: 20 });
+
+    expect(propertyInput('字间距').placeholder).toBe('混合');
+    await setInput('字间距', '1.5');
+    expect(sceneNode('label-a').node).toMatchObject({ letterSpacing: 1.5 });
+    expect(sceneNode('label-b').node).toMatchObject({ letterSpacing: 1.5 });
+    await pressKey('字间距', 'Enter');
+    await clickButton('撤销');
+    expect(propertyInput('字间距').placeholder).toBe('混合');
+    expect(sceneNode('label-a').node).toMatchObject({ letterSpacing: -1 });
+    expect(sceneNode('label-b').node).toMatchObject({ letterSpacing: 2 });
+
+    const vertical = propertyControl('property-group-text')!.querySelector(
+      '[aria-label="垂直对齐"]',
+    )!;
+    expect(vertical.getAttribute('aria-description')).toBe('混合');
+    const middle = vertical.querySelector<HTMLButtonElement>(
+      'button[aria-label="垂直居中"]',
+    )!;
+    await act(async () => middle.click());
+    expect(sceneNode('label-a').node).toMatchObject({
+      verticalAlign: 'middle',
+    });
+    expect(sceneNode('label-b').node).toMatchObject({
+      verticalAlign: 'middle',
+    });
+    await clickButton('撤销');
+    expect(vertical.getAttribute('aria-description')).toBe('混合');
+    expect(sceneNode('label-a').node).toMatchObject({ verticalAlign: 'top' });
+    expect(sceneNode('label-b').node).toMatchObject({
+      verticalAlign: 'bottom',
+    });
 
     await requestClose();
     const saved = await readSaved(filePath);
