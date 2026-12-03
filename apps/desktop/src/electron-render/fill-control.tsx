@@ -11,7 +11,6 @@ import {
   addSolidFillLayer,
   cloneFillLayers,
   fillStructure,
-  hexColorAlphaPercent,
   hexColorRgb,
   moveFillLayer,
   normalizeHexColor,
@@ -36,7 +35,6 @@ import {
   setShaderUniformType,
   setShaderUniformValue,
   shaderUniformTypeOfValue,
-  withHexColorAlpha,
   withHexColorRgb,
   type ElementPreview,
   type FillLayer,
@@ -48,21 +46,29 @@ import {
   type ShaderUniformType,
   type ShaderUniformValue,
 } from '@design-ai/editor-core';
-import { ArrowDown, ArrowUp, ImagePlus, Minus, Plus } from 'lucide-react';
+import { Eye, GripVertical, ImagePlus, Minus, Plus } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ControlTooltip } from '@/components/control-tooltip';
-import { elementLabel } from './element-labels';
 import {
-  CONTROL_CLASS,
-  DEFAULT_BADGE_CLASS,
-  INPUT_CLASS,
-  UNIT_CLASS,
-} from './inspector-styles';
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover';
+import { cn } from '@/lib/utils';
+import { elementLabel } from './element-labels';
+import { CONTROL_CLASS, INPUT_CLASS, UNIT_CLASS } from './inspector-styles';
 import { displayNumber } from './lib/format';
+import { SolidFillPicker } from './solid-fill-picker';
 import { useDraftInput, type DraftParseResult } from './use-draft-input';
 
-const ROW_CLASS =
-  'flex flex-col gap-1.5 rounded-lg border border-[#E9E9E9] bg-[#FAFAFA] p-2';
+const FILL_SECTION_CLASS =
+  'flex flex-col gap-0.5 border-b border-[#E9E9E9] py-3.5';
+const FILL_HEADER_CLASS =
+  'flex h-[22px] items-center justify-between px-3.5 text-[13px]/[16px] font-medium text-[#1C1C1F] not-last:mb-2';
+const FILL_FIELD_CLASS =
+  'flex h-[30px] min-w-0 items-center rounded-md bg-[#F4F4F5] px-1.5 text-[11.5px]/[14px] text-[#1C1C1F] focus-within:ring-1 focus-within:ring-ring';
+const FILL_ROW_ACTION_CLASS =
+  'flex shrink-0 items-center justify-center text-[#9A9AA0] group-hover/fill:text-[#3A3A40]';
 const ROW_HEADER_CLASS = 'flex items-center justify-between gap-1';
 const LAYER_KIND_CLASS = 'text-[11px] font-medium text-[#777777]';
 const ROW_CONTROLS_CLASS = 'flex min-w-0 items-center gap-1';
@@ -88,13 +94,6 @@ const IMAGE_FIT_LABELS: Readonly<Record<ImageFitMode, string>> = {
   cover: '裁剪填充',
   contain: '完整显示',
   stretch: '拉伸',
-};
-
-const LAYER_KIND_LABELS: Readonly<Record<FillLayer['type'], string>> = {
-  color: '纯色',
-  gradient: '渐变',
-  image: '图片',
-  shader: '着色器',
 };
 
 const GRADIENT_TYPE_LABELS: Readonly<Record<GradientType, string>> = {
@@ -458,6 +457,7 @@ interface FillHexFieldProps {
   mixed?: boolean;
   /** Committed element identity; a new object discards the local draft. */
   resetKey: unknown;
+  inline?: boolean;
   onPreview: (color: string) => void;
   onCommit: () => void;
   onCancel: () => void;
@@ -470,6 +470,7 @@ function FillHexField({
   color,
   mixed = false,
   resetKey,
+  inline = false,
   onPreview,
   onCommit,
   onCancel,
@@ -483,25 +484,31 @@ function FillHexField({
       onCancel,
     });
 
-  return (
-    <label
-      className={`${CONTROL_CLASS} min-w-0 flex-1 ${
-        invalid ? 'border-destructive' : ''
-      }`}
-    >
-      <input
-        type="text"
-        aria-label={label}
-        aria-invalid={invalid || undefined}
-        data-testid={testId}
-        placeholder={mixed ? '混合' : undefined}
-        value={draft ?? (mixed ? '' : color)}
-        spellCheck={false}
-        onChange={handleChange}
-        onKeyDown={handleKeyDown}
-        onBlur={handleBlur}
-        className={HEX_CLASS}
-      />
+  const shownColor = inline ? color.replace(/^#/, '') : color;
+  const input = (
+    <input
+      type="text"
+      aria-label={label}
+      aria-invalid={invalid || undefined}
+      data-testid={testId}
+      placeholder={mixed ? '混合' : undefined}
+      value={draft ?? (mixed ? '' : shownColor)}
+      spellCheck={false}
+      onChange={handleChange}
+      onKeyDown={handleKeyDown}
+      onBlur={handleBlur}
+      className={
+        inline
+          ? 'min-w-0 flex-1 bg-transparent uppercase outline-none aria-invalid:text-destructive'
+          : HEX_CLASS
+      }
+    />
+  );
+  return inline ? (
+    input
+  ) : (
+    <label className={cn(CONTROL_CLASS, invalid && 'border-destructive')}>
+      {input}
     </label>
   );
 }
@@ -705,11 +712,14 @@ function FillPercentField({
     });
 
   const shown = percent ?? fallbackPercent;
-  const showDefault = percent === undefined && draft === null && !mixed;
 
   return (
     <label
-      className={`${PERCENT_LABEL_CLASS} ${invalid ? 'border-destructive' : ''}`}
+      className={cn(
+        FILL_FIELD_CLASS,
+        'w-[54px] shrink-0 gap-0.5',
+        invalid && 'ring-1 ring-destructive',
+      )}
     >
       <input
         type="number"
@@ -724,14 +734,9 @@ function FillPercentField({
         onChange={handleChange}
         onKeyDown={handleKeyDown}
         onBlur={handleBlur}
-        className={PERCENT_INPUT_CLASS}
+        className="field-sizing-content min-w-0 max-w-full bg-transparent outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
       />
-      {showDefault ? (
-        <ControlTooltip content="使用默认值">
-          <span className={DEFAULT_BADGE_CLASS}>默认</span>
-        </ControlTooltip>
-      ) : null}
-      <span aria-hidden="true" className={UNIT_CLASS}>
+      <span aria-hidden="true" className="shrink-0 text-[10px] text-[#9A9AA0]">
         %
       </span>
     </label>
@@ -1605,6 +1610,11 @@ export function FillPropertyControl({
   const draftsRef = useRef<FillLayer[][] | null>(null);
   const elementsRef = useRef(elements);
   elementsRef.current = elements;
+  const draggedLayer = useRef<number | null>(null);
+  const pickerContent = useRef<HTMLDivElement>(null);
+  const pickerEditBase = useRef<{ layers: FillLayer[][] | null } | null>(null);
+  const typeFocusIndex = useRef<number | null>(null);
+  const [openPicker, setOpenPicker] = useState<number | null>(null);
   const [unifyOpen, setUnifyOpen] = useState(false);
   const [unifySourceId, setUnifySourceId] = useState<string | null>(null);
 
@@ -1618,6 +1628,7 @@ export function FillPropertyControl({
 
   useEffect(() => {
     draftsRef.current = null;
+    pickerEditBase.current = null;
     setDraftsState(null);
     setUnifyOpen(false);
     setUnifySourceId(null);
@@ -1701,6 +1712,20 @@ export function FillPropertyControl({
     onCancel();
   };
 
+  const cancelPickerEdit = () => {
+    const base = pickerEditBase.current;
+    if (base === null) return;
+    pickerEditBase.current = null;
+    if (base.layers === null) cancelFill();
+    else publish(base.layers);
+  };
+
+  const commitPickerEdit = () => {
+    if (pickerEditBase.current === null) return;
+    commitFill();
+    if (draftsRef.current === null) pickerEditBase.current = null;
+  };
+
   /** Transforms each element's current stack and leaves the edit pending. */
   const applyPreview = (transform: FillTransform) => {
     publish(elements.map((_, index) => transform(currentLayersAt(index))));
@@ -1724,7 +1749,16 @@ export function FillPropertyControl({
    * its history.
    */
   const changeLayerType = (storageIndex: number, type: FillLayer['type']) => {
+    pickerEditBase.current = null;
+    setOpenPicker(null);
     applyStructural((current) => setFillLayerType(current, storageIndex, type));
+  };
+
+  const reorderLayer = (from: number, to: number) => {
+    if (from === to || to < 0 || to >= layers.length) return;
+    pickerEditBase.current = null;
+    setOpenPicker(null);
+    applyStructural((current) => moveFillLayer(current, from, to));
   };
 
   /** Copies the chosen local image and commits the reference as one edit. */
@@ -1766,14 +1800,12 @@ export function FillPropertyControl({
       <div
         data-testid="fill-section"
         data-property-id="fill"
-        className="col-span-2 flex flex-col gap-2"
+        className={FILL_SECTION_CLASS}
       >
-        <div className={ROW_HEADER_CLASS}>
-          <span className={LAYER_KIND_CLASS}>填充</span>
-        </div>
+        <div className={FILL_HEADER_CLASS}>填充</div>
         <div
           data-testid="fill-structure-mixed"
-          className="flex flex-col gap-2 rounded-lg border border-[#E9E9E9] bg-[#FAFAFA] p-2 text-[11px] text-[#777777]"
+          className="mx-3.5 flex flex-col gap-2 text-[11px] text-[#777777]"
         >
           <span>填充结构不一致，显示为混合</span>
           <span className="text-[10px] text-[#8A8C93]">
@@ -1838,28 +1870,26 @@ export function FillPropertyControl({
     <div
       data-testid="fill-section"
       data-property-id="fill"
-      className="col-span-2 flex flex-col gap-2"
+      className={FILL_SECTION_CLASS}
     >
-      <div className={ROW_HEADER_CLASS}>
-        <span className={LAYER_KIND_CLASS}>填充</span>
+      <div className={FILL_HEADER_CLASS}>
+        <span>填充</span>
         <ControlTooltip content="添加填充">
           <button
             type="button"
             aria-label="添加填充"
             data-testid="fill-add"
-            onClick={() =>
-              applyStructural((current) => addSolidFillLayer(current))
-            }
-            className={ADD_BUTTON_CLASS}
+            onClick={() => {
+              pickerEditBase.current = null;
+              setOpenPicker(null);
+              applyStructural((current) => addSolidFillLayer(current));
+            }}
+            className="flex size-[15px] cursor-pointer items-center justify-center text-[#54545A]"
           >
-            <Plus size={13} />
+            <Plus size={15} />
           </button>
         </ControlTooltip>
       </div>
-
-      {displayLayers.length === 0 ? (
-        <span className="text-[11px] text-[#8A8C93]">无填充</span>
-      ) : null}
 
       {displayLayers.map(({ layer, storageIndex }, displayIndex) => {
         const number = displayIndex + 1;
@@ -1876,7 +1906,8 @@ export function FillPropertyControl({
         const color = firstValue(colors);
         const colorMixed = mixedValues(colors);
         /** Previews an edit of each element's own color at this layer. */
-        const previewColor = (colorFor: (current: string) => string) =>
+        const previewColor = (colorFor: (current: string) => string) => {
+          pickerEditBase.current ??= { layers: draftsRef.current };
           applyPreview((current) => {
             const currentLayer = current[storageIndex];
             if (currentLayer?.type !== 'color') {
@@ -1890,8 +1921,7 @@ export function FillPropertyControl({
               colorFor(currentColor),
             );
           });
-        const alphaPercents = colors.map(hexColorAlphaPercent);
-        const alphaMixed = mixedValues(alphaPercents);
+        };
         const opacities = sharedLayers.map((current) =>
           resolvedLayerOpacity(current, variables),
         );
@@ -1951,91 +1981,209 @@ export function FillPropertyControl({
           (current): current is GradientFillLayer =>
             current.type === 'gradient',
         );
-        const canMoveUp = storageIndex < layers.length - 1;
-        const canMoveDown = storageIndex > 0;
         return (
           <div
-            key={`${firstElementId}:${displayIndex}:${storageIndex}`}
+            key={`${firstElementId}:${storageIndex}`}
             data-testid={`fill-layer-${number}`}
-            className={ROW_CLASS}
+            data-fill-layer=""
+            onDragOver={(event) => {
+              if (draggedLayer.current === null) return;
+              event.preventDefault();
+              event.dataTransfer.dropEffect = 'move';
+            }}
+            onDrop={(event) => {
+              const source = draggedLayer.current;
+              if (source === null) return;
+              event.preventDefault();
+              event.stopPropagation();
+              draggedLayer.current = null;
+              reorderLayer(source, storageIndex);
+            }}
           >
-            <div className={ROW_HEADER_CLASS}>
-              <span className={LAYER_KIND_CLASS}>
-                {number}. {LAYER_KIND_LABELS[layer.type]}
-              </span>
-              <div className={ROW_CONTROLS_CLASS}>
-                <ControlTooltip content="上移">
-                  <button
-                    type="button"
-                    aria-label={`上移第 ${number} 层填充`}
-                    data-testid={`fill-move-up-${number}`}
-                    disabled={!canMoveUp}
-                    onClick={() =>
-                      applyStructural((current) =>
-                        moveFillLayer(current, storageIndex, storageIndex + 1),
+            <div className="group/fill relative flex h-[34px] items-center gap-1 px-3.5 hover:bg-[#EAF1FE]">
+              {layers.length > 1 ? (
+                <button
+                  type="button"
+                  aria-label={`排序第 ${number} 层填充`}
+                  aria-keyshortcuts="ArrowUp ArrowDown"
+                  data-testid={`fill-grip-${number}`}
+                  draggable
+                  onDragStart={(event) => {
+                    draggedLayer.current = storageIndex;
+                    event.dataTransfer.effectAllowed = 'move';
+                    event.dataTransfer.setData(
+                      'application/x-design-ai-fill',
+                      String(storageIndex),
+                    );
+                  }}
+                  onDragEnd={() => {
+                    draggedLayer.current = null;
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')
+                      return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const row =
+                      event.currentTarget.closest('[data-fill-layer]');
+                    const target =
+                      event.key === 'ArrowUp'
+                        ? row?.previousElementSibling
+                        : row?.nextElementSibling;
+                    target
+                      ?.querySelector<HTMLButtonElement>(
+                        'button[draggable="true"]',
                       )
-                    }
-                    className={ICON_BUTTON_CLASS}
-                  >
-                    <ArrowUp size={12} />
-                  </button>
-                </ControlTooltip>
-                <ControlTooltip content="下移">
-                  <button
-                    type="button"
-                    aria-label={`下移第 ${number} 层填充`}
-                    data-testid={`fill-move-down-${number}`}
-                    disabled={!canMoveDown}
-                    onClick={() =>
-                      applyStructural((current) =>
-                        moveFillLayer(current, storageIndex, storageIndex - 1),
-                      )
-                    }
-                    className={ICON_BUTTON_CLASS}
-                  >
-                    <ArrowDown size={12} />
-                  </button>
-                </ControlTooltip>
-                <ControlTooltip content="删除">
-                  <button
-                    type="button"
-                    aria-label={`删除第 ${number} 层填充`}
-                    data-testid={`fill-remove-${number}`}
-                    onClick={() =>
-                      applyStructural((current) =>
-                        removeFillLayer(current, storageIndex),
-                      )
-                    }
-                    className={ICON_BUTTON_CLASS}
-                  >
-                    <Minus size={12} />
-                  </button>
-                </ControlTooltip>
-              </div>
-            </div>
-
-            {layer.type === 'color' ||
-            layer.type === 'gradient' ||
-            layer.type === 'image' ||
-            layer.type === 'shader' ? (
-              <div className={ROW_CONTROLS_CLASS}>
-                <select
-                  aria-label={`第 ${number} 层填充类型`}
-                  data-testid={`fill-type-${number}`}
-                  value={layer.type}
-                  onChange={(event) =>
-                    changeLayerType(
+                      ?.focus();
+                    reorderLayer(
                       storageIndex,
-                      event.target.value as FillLayer['type'],
-                    )
-                  }
-                  className={SELECT_CLASS}
+                      storageIndex + (event.key === 'ArrowUp' ? 1 : -1),
+                    );
+                  }}
+                  className="absolute left-0.5 flex size-3 cursor-grab items-center justify-center text-[#8A8A90] opacity-0 group-hover/fill:opacity-100 focus-visible:opacity-100 active:cursor-grabbing"
                 >
-                  <option value="color">纯色</option>
-                  <option value="gradient">渐变</option>
-                  <option value="image">图片</option>
-                  <option value="shader">着色器</option>
-                </select>
+                  <GripVertical size={12} />
+                </button>
+              ) : null}
+              <div className={cn(FILL_FIELD_CLASS, 'flex-1 gap-[7px]')}>
+                {layer.type === 'color' ? (
+                  <>
+                    <Popover
+                      open={openPicker === storageIndex}
+                      onOpenChange={(open) => {
+                        if (!open && openPicker === storageIndex)
+                          cancelPickerEdit();
+                        setOpenPicker((current) =>
+                          open
+                            ? storageIndex
+                            : current === storageIndex
+                              ? null
+                              : current,
+                        );
+                      }}
+                    >
+                      <PopoverTrigger asChild>
+                        <button
+                          type="button"
+                          aria-label={`第 ${number} 层颜色`}
+                          data-testid={`fill-color-${number}`}
+                          className="size-[18px] shrink-0 cursor-pointer rounded-full shadow-[inset_0_0_0_1px_#0000001a]"
+                          style={{
+                            backgroundColor:
+                              normalizeHexColor(color) ?? '#000000',
+                          }}
+                        />
+                      </PopoverTrigger>
+                      <PopoverContent
+                        ref={pickerContent}
+                        data-testid="fill-picker"
+                        aria-label="取色器"
+                        side="left"
+                        align="start"
+                        sideOffset={20}
+                        collisionPadding={8}
+                        className="w-[272px] max-w-[var(--radix-popover-content-available-width)] max-h-[var(--radix-popover-content-available-height)] overflow-auto rounded-[14px] border-0 bg-white p-0 shadow-[0_6px_22px_#00000014] inset-ring inset-ring-[#ECECEE]"
+                        onOpenAutoFocus={(event) => {
+                          event.preventDefault();
+                          pickerContent.current?.focus();
+                        }}
+                        onEscapeKeyDown={cancelPickerEdit}
+                        onInteractOutside={() => {
+                          const focused = window.document.activeElement;
+                          if (
+                            focused instanceof HTMLInputElement &&
+                            pickerContent.current?.contains(focused)
+                          ) {
+                            focused.blur();
+                          }
+                        }}
+                      >
+                        <SolidFillPicker
+                          number={number}
+                          colors={colors}
+                          resetKey={resetKey}
+                          onTypeChange={(type) => {
+                            typeFocusIndex.current = storageIndex;
+                            changeLayerType(storageIndex, type);
+                          }}
+                          onPreview={previewColor}
+                          onCommit={commitPickerEdit}
+                          onCancel={cancelPickerEdit}
+                        />
+                      </PopoverContent>
+                    </Popover>
+                    <FillHexField
+                      label={`第 ${number} 层 HEX`}
+                      testId={`fill-hex-${number}`}
+                      color={color}
+                      mixed={colorMixed}
+                      resetKey={resetKey}
+                      inline
+                      onPreview={(next) =>
+                        applyPreview((current) =>
+                          setFillLayerColor(current, storageIndex, next),
+                        )
+                      }
+                      onCommit={commitFill}
+                      onCancel={cancelFill}
+                    />
+                  </>
+                ) : (
+                  <select
+                    ref={(select) => {
+                      if (
+                        select !== null &&
+                        typeFocusIndex.current === storageIndex
+                      ) {
+                        typeFocusIndex.current = null;
+                        select.focus();
+                      }
+                    }}
+                    aria-label={`第 ${number} 层填充类型`}
+                    data-testid={`fill-type-${number}`}
+                    value={layer.type}
+                    onChange={(event) =>
+                      changeLayerType(
+                        storageIndex,
+                        event.currentTarget.value as FillLayer['type'],
+                      )
+                    }
+                    className="min-w-0 flex-1 cursor-pointer bg-transparent outline-none"
+                  >
+                    <option value="color">纯色</option>
+                    <option value="gradient">渐变</option>
+                    <option value="image">图片</option>
+                    <option value="shader">着色器</option>
+                  </select>
+                )}
+              </div>
+              {opacityField}
+              <button
+                type="button"
+                aria-label={`第 ${number} 层填充显隐`}
+                disabled
+                className={cn(FILL_ROW_ACTION_CLASS, 'size-[15px]')}
+              >
+                <Eye size={15} />
+              </button>
+              <button
+                type="button"
+                aria-label={`删除第 ${number} 层填充`}
+                data-testid={`fill-remove-${number}`}
+                onClick={() => {
+                  pickerEditBase.current = null;
+                  setOpenPicker(null);
+                  applyStructural((current) =>
+                    removeFillLayer(current, storageIndex),
+                  );
+                }}
+                className={cn(FILL_ROW_ACTION_CLASS, 'size-3.5 cursor-pointer')}
+              >
+                <Minus size={14} />
+              </button>
+            </div>
+            {layer.type === 'color' ? null : (
+              <div className="flex flex-col gap-1.5 px-3.5">
                 {layer.type === 'gradient' ? (
                   <select
                     aria-label={`第 ${number} 层渐变类型`}
@@ -2059,192 +2207,140 @@ export function FillPropertyControl({
                     ))}
                   </select>
                 ) : null}
+                {layer.type === 'gradient' &&
+                gradientLayers[0] !== undefined ? (
+                  <>
+                    <GradientFillFields
+                      layer={gradientLayers[0]}
+                      layers={gradientLayers}
+                      number={number}
+                      storageIndex={storageIndex}
+                      variables={variables}
+                      resetKey={resetKey}
+                      onPreviewEdit={applyPreview}
+                      onCommit={commitFill}
+                      onCancel={cancelFill}
+                    />
+                  </>
+                ) : null}
+
+                {layer.type === 'image' ? (
+                  <>
+                    <div className={ROW_CONTROLS_CLASS}>
+                      <ResourceUrlField
+                        label={`第 ${number} 层图片地址`}
+                        testId={`fill-image-url-${number}`}
+                        url={imageUrl}
+                        mixed={imageUrlMixed}
+                        resetKey={resetKey}
+                        onPreview={(url) =>
+                          applyPreview((current) =>
+                            setFillLayerImageUrl(current, storageIndex, url),
+                          )
+                        }
+                        onCommit={commitFill}
+                        onCancel={cancelFill}
+                        onEmpty={onCancel}
+                      />
+                      <ControlTooltip content="选择本地图片">
+                        <button
+                          type="button"
+                          aria-label={`第 ${number} 层选择本地图片`}
+                          data-testid={`fill-image-choose-${number}`}
+                          onClick={() => void chooseLocalImage(storageIndex)}
+                          className={SMALL_BUTTON_CLASS}
+                        >
+                          <ImagePlus size={12} />
+                          本地图片
+                        </button>
+                      </ControlTooltip>
+                    </div>
+                    <div className={ROW_CONTROLS_CLASS}>
+                      <select
+                        aria-label={`第 ${number} 层图片适配`}
+                        data-testid={`fill-image-mode-${number}`}
+                        value={
+                          imageModeMixed
+                            ? ''
+                            : (imageModes[0] ?? DEFAULT_IMAGE_FIT_MODE)
+                        }
+                        onChange={(event) => {
+                          if (event.target.value === '') {
+                            return;
+                          }
+                          applyCommit((current) =>
+                            setFillLayerImageMode(
+                              current,
+                              storageIndex,
+                              event.target.value as ImageFitMode,
+                            ),
+                          );
+                        }}
+                        className={SELECT_CLASS}
+                      >
+                        {imageModeMixed ? <option value="">混合</option> : null}
+                        {IMAGE_FIT_MODES.map((mode) => (
+                          <option key={mode} value={mode}>
+                            {IMAGE_FIT_LABELS[mode]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    {imageError === undefined ? null : (
+                      <FillResourceError
+                        kind="image"
+                        number={number}
+                        message={imageError}
+                        onRetry={onRetryImage}
+                      />
+                    )}
+                  </>
+                ) : null}
+
+                {layer.type === 'shader' && shaderLayers[0] !== undefined ? (
+                  <>
+                    <div className={ROW_CONTROLS_CLASS}>
+                      <ResourceUrlField
+                        label={`第 ${number} 层着色器地址`}
+                        testId={`fill-shader-url-${number}`}
+                        url={shaderUrl}
+                        mixed={shaderUrlMixed}
+                        resetKey={resetKey}
+                        placeholder="填写着色器 GLSL 地址"
+                        onPreview={(url) =>
+                          applyPreview((current) =>
+                            setFillLayerShaderUrl(current, storageIndex, url),
+                          )
+                        }
+                        onCommit={commitFill}
+                        onCancel={cancelFill}
+                        onEmpty={onCancel}
+                      />
+                    </div>
+                    <ShaderFillFields
+                      layer={shaderLayers[0]}
+                      layers={shaderLayers}
+                      number={number}
+                      storageIndex={storageIndex}
+                      variables={variables}
+                      resetKey={resetKey}
+                      onPreviewEdit={applyPreview}
+                      onApplyEdit={applyCommit}
+                      onCommit={commitFill}
+                      onCancel={cancelFill}
+                    />
+                    {shaderError === undefined ? null : (
+                      <FillResourceError
+                        kind="shader"
+                        number={number}
+                        message={shaderError}
+                        onRetry={onRetryShader}
+                      />
+                    )}
+                  </>
+                ) : null}
               </div>
-            ) : null}
-
-            {layer.type === 'color' ? (
-              <>
-                <div className={ROW_CONTROLS_CLASS}>
-                  <FillColorPicker
-                    label={`第 ${number} 层颜色`}
-                    testId={`fill-color-${number}`}
-                    color={color}
-                    onPreview={(rgb) =>
-                      previewColor((current) => withHexColorRgb(current, rgb))
-                    }
-                    onCommit={commitFill}
-                  />
-                  <FillHexField
-                    label={`第 ${number} 层 HEX`}
-                    testId={`fill-hex-${number}`}
-                    color={color}
-                    mixed={colorMixed}
-                    resetKey={resetKey}
-                    onPreview={(next) =>
-                      applyPreview((current) =>
-                        setFillLayerColor(current, storageIndex, next),
-                      )
-                    }
-                    onCommit={commitFill}
-                    onCancel={cancelFill}
-                  />
-                </div>
-                <div className={ROW_CONTROLS_CLASS}>
-                  <FillPercentField
-                    label={`第 ${number} 层颜色透明度`}
-                    testId={`fill-color-alpha-${number}`}
-                    percent={firstValue(alphaPercents)}
-                    mixed={alphaMixed}
-                    resetKey={resetKey}
-                    fallbackPercent={100}
-                    onPreview={(percent) =>
-                      previewColor(
-                        (current) =>
-                          withHexColorAlpha(current, percent ?? 100) ?? current,
-                      )
-                    }
-                    onCommit={commitFill}
-                    onCancel={cancelFill}
-                  />
-                  {opacityField}
-                </div>
-              </>
-            ) : null}
-
-            {layer.type === 'gradient' && gradientLayers[0] !== undefined ? (
-              <>
-                <GradientFillFields
-                  layer={gradientLayers[0]}
-                  layers={gradientLayers}
-                  number={number}
-                  storageIndex={storageIndex}
-                  variables={variables}
-                  resetKey={resetKey}
-                  onPreviewEdit={applyPreview}
-                  onCommit={commitFill}
-                  onCancel={cancelFill}
-                />
-                <div className={ROW_CONTROLS_CLASS}>{opacityField}</div>
-              </>
-            ) : null}
-
-            {layer.type === 'image' ? (
-              <>
-                <div className={ROW_CONTROLS_CLASS}>
-                  <ResourceUrlField
-                    label={`第 ${number} 层图片地址`}
-                    testId={`fill-image-url-${number}`}
-                    url={imageUrl}
-                    mixed={imageUrlMixed}
-                    resetKey={resetKey}
-                    onPreview={(url) =>
-                      applyPreview((current) =>
-                        setFillLayerImageUrl(current, storageIndex, url),
-                      )
-                    }
-                    onCommit={commitFill}
-                    onCancel={cancelFill}
-                    onEmpty={onCancel}
-                  />
-                  <ControlTooltip content="选择本地图片">
-                    <button
-                      type="button"
-                      aria-label={`第 ${number} 层选择本地图片`}
-                      data-testid={`fill-image-choose-${number}`}
-                      onClick={() => void chooseLocalImage(storageIndex)}
-                      className={SMALL_BUTTON_CLASS}
-                    >
-                      <ImagePlus size={12} />
-                      本地图片
-                    </button>
-                  </ControlTooltip>
-                </div>
-                <div className={ROW_CONTROLS_CLASS}>
-                  <select
-                    aria-label={`第 ${number} 层图片适配`}
-                    data-testid={`fill-image-mode-${number}`}
-                    value={
-                      imageModeMixed
-                        ? ''
-                        : (imageModes[0] ?? DEFAULT_IMAGE_FIT_MODE)
-                    }
-                    onChange={(event) => {
-                      if (event.target.value === '') {
-                        return;
-                      }
-                      applyCommit((current) =>
-                        setFillLayerImageMode(
-                          current,
-                          storageIndex,
-                          event.target.value as ImageFitMode,
-                        ),
-                      );
-                    }}
-                    className={SELECT_CLASS}
-                  >
-                    {imageModeMixed ? <option value="">混合</option> : null}
-                    {IMAGE_FIT_MODES.map((mode) => (
-                      <option key={mode} value={mode}>
-                        {IMAGE_FIT_LABELS[mode]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                {imageError === undefined ? null : (
-                  <FillResourceError
-                    kind="image"
-                    number={number}
-                    message={imageError}
-                    onRetry={onRetryImage}
-                  />
-                )}
-                <div className={ROW_CONTROLS_CLASS}>{opacityField}</div>
-              </>
-            ) : null}
-
-            {layer.type === 'shader' && shaderLayers[0] !== undefined ? (
-              <>
-                <div className={ROW_CONTROLS_CLASS}>
-                  <ResourceUrlField
-                    label={`第 ${number} 层着色器地址`}
-                    testId={`fill-shader-url-${number}`}
-                    url={shaderUrl}
-                    mixed={shaderUrlMixed}
-                    resetKey={resetKey}
-                    placeholder="填写着色器 GLSL 地址"
-                    onPreview={(url) =>
-                      applyPreview((current) =>
-                        setFillLayerShaderUrl(current, storageIndex, url),
-                      )
-                    }
-                    onCommit={commitFill}
-                    onCancel={cancelFill}
-                    onEmpty={onCancel}
-                  />
-                </div>
-                <ShaderFillFields
-                  layer={shaderLayers[0]}
-                  layers={shaderLayers}
-                  number={number}
-                  storageIndex={storageIndex}
-                  variables={variables}
-                  resetKey={resetKey}
-                  onPreviewEdit={applyPreview}
-                  onApplyEdit={applyCommit}
-                  onCommit={commitFill}
-                  onCancel={cancelFill}
-                />
-                {shaderError === undefined ? null : (
-                  <FillResourceError
-                    kind="shader"
-                    number={number}
-                    message={shaderError}
-                    onRetry={onRetryShader}
-                  />
-                )}
-                <div className={ROW_CONTROLS_CLASS}>{opacityField}</div>
-              </>
-            ) : null}
+            )}
           </div>
         );
       })}

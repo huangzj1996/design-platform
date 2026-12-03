@@ -419,6 +419,49 @@ describe('multi-selection fill editing', () => {
       { type: 'linear', opacity: 0.7 },
     ]);
   });
+
+  it('edits a shared color channel and hue while preserving each fill’s other channels', async () => {
+    await startWithDocument('multi-fill-picker.json', mixedStructureDocument);
+    await selectLayers('shape-a', 'shape-b');
+    await click(propertyControl('fill-color-2')!);
+
+    const picker = document.body.querySelector('[data-testid="fill-picker"]');
+    const red = picker?.querySelector<HTMLInputElement>(
+      '[aria-label="红色通道"]',
+    );
+    const hue = picker?.querySelector<HTMLInputElement>('[aria-label="色相"]');
+    if (!red || !hue) throw new Error('Fill picker controls not found');
+    expect(red.placeholder).toBe('混合');
+
+    await setNativeValue(red, '0', 'input');
+    expect(sceneFill('shape-a')).toMatchObject(['#002233', { type: 'linear' }]);
+    expect(sceneFill('shape-b')).toMatchObject([
+      { type: 'solid', color: '#005566', opacity: 0.25 },
+      { type: 'linear' },
+    ]);
+    await act(async () => {
+      red.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+      );
+    });
+    await clickButton('撤销');
+
+    await setNativeValue(hue, '60', 'input');
+    expect(sceneFill('shape-a')).toMatchObject(['#331133', { type: 'linear' }]);
+    expect(sceneFill('shape-b')).toMatchObject([
+      { type: 'solid', color: '#664466', opacity: 0.25 },
+      { type: 'linear' },
+    ]);
+    await act(async () => {
+      hue.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await clickButton('撤销');
+    expect(sceneFill('shape-a')).toMatchObject(['#112233', { type: 'linear' }]);
+    expect(sceneFill('shape-b')).toMatchObject([
+      { type: 'solid', color: '#445566', opacity: 0.25 },
+      { type: 'linear' },
+    ]);
+  });
 });
 
 describe('multi-selection fill structure edits', () => {

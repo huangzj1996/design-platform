@@ -20,6 +20,7 @@ import {
   describe,
   expect,
   it,
+  vi,
 } from 'vitest';
 import type { ResolvedShaderUniforms } from '@design-ai/editor-core';
 import { App, type AppProps } from '../src/electron-render/App';
@@ -429,9 +430,13 @@ async function selectLayer(id: string): Promise<void> {
 }
 
 function propertyInput(label: string): HTMLInputElement {
-  const input = container.querySelector<HTMLInputElement>(
-    `[data-testid="property-panel"] [aria-label="${label}"]`,
-  );
+  const input =
+    container.querySelector<HTMLInputElement>(
+      `[data-testid="property-panel"] input[aria-label="${label}"]`,
+    ) ??
+    document.body.querySelector<HTMLInputElement>(
+      `[data-testid="fill-picker"] input[aria-label="${label}"]`,
+    );
   if (input === null) {
     throw new Error(`Property input "${label}" not found`);
   }
@@ -2360,31 +2365,13 @@ const multiFillDocument = {
   ],
 };
 
-function colorPicker(testId: string): HTMLInputElement {
-  const input = propertyControl(testId);
-  if (!(input instanceof HTMLInputElement)) {
-    throw new Error(`Color picker "${testId}" not found`);
-  }
-  return input;
-}
-
-async function setColorPicker(
-  testId: string,
-  value: string,
-  events: readonly ('input' | 'change')[] = ['input', 'change'],
-): Promise<void> {
-  const input = colorPicker(testId);
-  await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(
-      Object.getPrototypeOf(input) as object,
-      'value',
-    )?.set;
-    for (const type of events) {
-      setter?.call(input, value);
-      input.dispatchEvent(new Event(type, { bubbles: true }));
-    }
-  });
-  await settle(3);
+async function switchSolidFillType(label: '渐变' | '图片' | '着色器') {
+  await click(propertyControl('fill-color-1')!);
+  const tab = document.body.querySelector(
+    '[data-testid="fill-picker"] button[aria-label="' + label + '"]',
+  );
+  if (tab === null) throw new Error('Fill type "' + label + '" not found');
+  await click(tab);
 }
 
 function sceneFill(id: string): unknown {
@@ -2402,10 +2389,9 @@ describe('multi-layer solid fills', () => {
 
     // The panel lists the visually top-most layer first, while the document
     // and the canvas keep the bottom-to-top order.
-    expect(propertyInput('第 1 层 HEX').value).toBe('#dbeafe');
-    expect(propertyInput('第 2 层 HEX').value).toBe('#112233');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#dbeafe'.slice(1));
+    expect(propertyInput('第 2 层 HEX').value).toBe('112233');
     expect(propertyInput('第 1 层不透明度').value).toBe('50');
-    expect(propertyInput('第 1 层颜色透明度').value).toBe('100');
     expect(propertyInput('第 2 层不透明度').value).toBe('100');
     expect(sceneFill('shape')).toEqual([
       '#112233',
@@ -2431,9 +2417,9 @@ describe('multi-layer solid fills', () => {
 
     await click(propertyControl('fill-add')!);
 
-    expect(propertyInput('第 1 层 HEX').value).toBe('#f3f4f6');
-    expect(propertyInput('第 2 层 HEX').value).toBe('#dbeafe');
-    expect(propertyInput('第 3 层 HEX').value).toBe('#112233');
+    expect(propertyInput('第 1 层 HEX').value).toBe('f3f4f6');
+    expect(propertyInput('第 2 层 HEX').value).toBe('#dbeafe'.slice(1));
+    expect(propertyInput('第 3 层 HEX').value).toBe('112233');
     expect(sceneFill('shape')).toEqual([
       '#112233',
       { type: 'solid', color: '#dbeafe', opacity: 0.5 },
@@ -2442,14 +2428,14 @@ describe('multi-layer solid fills', () => {
     expect(buttonByText('撤销').disabled).toBe(false);
 
     await clickButton('撤销');
-    expect(propertyInput('第 1 层 HEX').value).toBe('#dbeafe');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#dbeafe'.slice(1));
     expect(sceneFill('shape')).toEqual([
       '#112233',
       { type: 'solid', color: '#dbeafe', opacity: 0.5 },
     ]);
 
     await clickButton('重做');
-    expect(propertyInput('第 1 层 HEX').value).toBe('#f3f4f6');
+    expect(propertyInput('第 1 层 HEX').value).toBe('f3f4f6');
 
     await requestClose();
     const saved = await readSaved(filePath);
@@ -2462,8 +2448,8 @@ describe('multi-layer solid fills', () => {
     });
 
     await pageReload(filePath, 'shape');
-    expect(propertyInput('第 1 层 HEX').value).toBe('#f3f4f6');
-    expect(propertyInput('第 3 层 HEX').value).toBe('#112233');
+    expect(propertyInput('第 1 层 HEX').value).toBe('f3f4f6');
+    expect(propertyInput('第 3 层 HEX').value).toBe('112233');
   });
 
   it('previews a HEX color and commits it as one undo step', async () => {
@@ -2481,28 +2467,76 @@ describe('multi-layer solid fills', () => {
     expect(buttonByText('撤销').disabled).toBe(false);
 
     await clickButton('撤销');
-    expect(propertyInput('第 1 层 HEX').value).toBe('#dbeafe');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#dbeafe'.slice(1));
     expect(sceneFill('shape')).toEqual([
       '#112233',
       { type: 'solid', color: '#dbeafe', opacity: 0.5 },
     ]);
   });
 
-  it('previews while picking a color and commits when the picker closes', async () => {
-    await startWithDocument('fill-picker.json', multiFillDocument);
+  it('opens the solid picker and commits one channel edit as one undo step', async () => {
+    const filePath = await startWithDocument(
+      'fill-picker.json',
+      multiFillDocument,
+    );
     await selectLayer('shape');
+    await click(propertyControl('fill-color-1')!);
 
-    await setColorPicker('fill-color-1', '#00ff00', ['input']);
+    expect(
+      document.body.querySelector('[data-testid="fill-picker"]'),
+    ).not.toBeNull();
+    await setInput('红色通道', '0');
     expect(sceneFill('shape')).toEqual([
       '#112233',
-      { type: 'solid', color: '#00ff00', opacity: 0.5 },
+      { type: 'solid', color: '#00eafe', opacity: 0.5 },
     ]);
     expect(buttonByText('撤销').disabled).toBe(true);
 
-    await setColorPicker('fill-color-1', '#00ff00', ['change']);
+    await pressKey('红色通道', 'Enter');
     expect(buttonByText('撤销').disabled).toBe(false);
+    const format = document.body.querySelector<HTMLSelectElement>(
+      '[data-testid="fill-picker"] select[aria-label="颜色格式"]',
+    );
+    expect(format?.value).toBe('RGBA');
+    await setNativeValue(format!, 'HEX', 'change');
+    expect(propertyInput('HEX 颜色').value).toBe('#00eafe');
 
     await clickButton('撤销');
+    expect(sceneFill('shape')).toEqual([
+      '#112233',
+      { type: 'solid', color: '#dbeafe', opacity: 0.5 },
+    ]);
+    await clickButton('重做');
+    await requestClose();
+    expect(savedItem(await readSaved(filePath))).toMatchObject({
+      fill: [
+        { type: 'color', color: '#112233' },
+        { type: 'color', color: '#00eafe', opacity: 0.5 },
+      ],
+    });
+  });
+
+  it('closes the solid picker without discarding another fill’s resource draft', async () => {
+    await startWithDocument('fill-picker-cancel.json', multiFillDocument);
+    await selectLayer('shape');
+    await switchSolidFillType('图片');
+    await click(propertyControl('fill-color-2')!);
+    const picker = document.body.querySelector('[data-testid="fill-picker"]');
+    expect(picker).not.toBeNull();
+    await act(async () => {
+      picker!.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Escape',
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+
+    expect(
+      document.body.querySelector('[data-testid="fill-picker"]'),
+    ).toBeNull();
+    expect(propertyInput('第 1 层图片地址').value).toBe('');
     expect(sceneFill('shape')).toEqual([
       '#112233',
       { type: 'solid', color: '#dbeafe', opacity: 0.5 },
@@ -2524,9 +2558,19 @@ describe('multi-layer solid fills', () => {
     });
     await selectLayer('shape');
 
-    await setInput('第 1 层颜色透明度', '50');
+    await click(propertyControl('fill-color-1')!);
+    const alpha = propertyInput('第 1 层颜色透明度');
+    await setNativeValue(alpha, '50', 'input');
     expect(sceneFill('shape')).toBe('#dbeafe80');
-    await pressKey('第 1 层颜色透明度', 'Enter');
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    await act(async () => {
+      alpha.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await clickButton('撤销');
+    expect(sceneFill('shape')).toBe('#dbeafe');
+    await clickButton('重做');
+    expect(sceneFill('shape')).toBe('#dbeafe80');
     await setInput('第 1 层不透明度', '40');
     await pressKey('第 1 层不透明度', 'Enter');
 
@@ -2543,7 +2587,8 @@ describe('multi-layer solid fills', () => {
     });
 
     await pageReload(filePath, 'shape');
-    expect(propertyInput('第 1 层 HEX').value).toBe('#dbeafe80');
+    expect(propertyInput('第 1 层 HEX').value).toBe('dbeafe80');
+    await click(propertyControl('fill-color-1')!);
     expect(propertyInput('第 1 层颜色透明度').value).toBe('50');
     expect(propertyInput('第 1 层不透明度').value).toBe('40');
     expect(sceneFill('shape')).toEqual({
@@ -2560,16 +2605,34 @@ describe('multi-layer solid fills', () => {
     );
     await selectLayer('shape');
 
-    await click(propertyControl('fill-move-down-1')!);
-    expect(propertyInput('第 1 层 HEX').value).toBe('#112233');
-    expect(propertyInput('第 2 层 HEX').value).toBe('#dbeafe');
+    const grip = propertyControl('fill-grip-1')!;
+    const target = propertyControl('fill-layer-2')!;
+    const dataTransfer = {
+      effectAllowed: 'none',
+      dropEffect: 'none',
+      setData: vi.fn(),
+    };
+    await act(async () => {
+      for (const [element, type] of [
+        [grip, 'dragstart'],
+        [target, 'dragover'],
+        [target, 'drop'],
+      ] as const) {
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
+        element.dispatchEvent(event);
+      }
+    });
+    await settle(3);
+    expect(propertyInput('第 1 层 HEX').value).toBe('112233');
+    expect(propertyInput('第 2 层 HEX').value).toBe('#dbeafe'.slice(1));
     expect(sceneFill('shape')).toEqual([
       { type: 'solid', color: '#dbeafe', opacity: 0.5 },
       '#112233',
     ]);
 
     await clickButton('撤销');
-    expect(propertyInput('第 1 层 HEX').value).toBe('#dbeafe');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#dbeafe'.slice(1));
     expect(sceneFill('shape')).toEqual([
       '#112233',
       { type: 'solid', color: '#dbeafe', opacity: 0.5 },
@@ -2586,8 +2649,8 @@ describe('multi-layer solid fills', () => {
     });
 
     await pageReload(filePath, 'shape');
-    expect(propertyInput('第 1 层 HEX').value).toBe('#112233');
-    expect(propertyInput('第 2 层 HEX').value).toBe('#dbeafe');
+    expect(propertyInput('第 1 层 HEX').value).toBe('112233');
+    expect(propertyInput('第 2 层 HEX').value).toBe('#dbeafe'.slice(1));
   });
 
   it('deletes one layer and keeps the remaining order', async () => {
@@ -2596,12 +2659,12 @@ describe('multi-layer solid fills', () => {
 
     await click(propertyControl('fill-remove-1')!);
     expect(propertyControl('fill-layer-2')).toBeNull();
-    expect(propertyInput('第 1 层 HEX').value).toBe('#112233');
+    expect(propertyInput('第 1 层 HEX').value).toBe('112233');
     expect(sceneFill('shape')).toBe('#112233');
 
     await clickButton('撤销');
-    expect(propertyInput('第 1 层 HEX').value).toBe('#dbeafe');
-    expect(propertyInput('第 2 层 HEX').value).toBe('#112233');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#dbeafe'.slice(1));
+    expect(propertyInput('第 2 层 HEX').value).toBe('112233');
     expect(sceneFill('shape')).toEqual([
       '#112233',
       { type: 'solid', color: '#dbeafe', opacity: 0.5 },
@@ -2619,7 +2682,7 @@ describe('multi-layer solid fills', () => {
     ]);
 
     await pressKey('第 1 层 HEX', 'Escape');
-    expect(propertyInput('第 1 层 HEX').value).toBe('#dbeafe');
+    expect(propertyInput('第 1 层 HEX').value).toBe('#dbeafe'.slice(1));
     expect(sceneFill('shape')).toEqual([
       '#112233',
       { type: 'solid', color: '#dbeafe', opacity: 0.5 },
@@ -2627,9 +2690,9 @@ describe('multi-layer solid fills', () => {
     expect(buttonByText('撤销').disabled).toBe(true);
 
     await click(propertyControl('fill-add')!);
-    expect(propertyInput('第 1 层 HEX').value).toBe('#f3f4f6');
-    expect(propertyInput('第 2 层 HEX').value).toBe('#dbeafe');
-    expect(propertyInput('第 3 层 HEX').value).toBe('#112233');
+    expect(propertyInput('第 1 层 HEX').value).toBe('f3f4f6');
+    expect(propertyInput('第 2 层 HEX').value).toBe('#dbeafe'.slice(1));
+    expect(propertyInput('第 3 层 HEX').value).toBe('112233');
   });
 
   it('keeps an invalid HEX out of the preview, history and saved file', async () => {
@@ -2655,7 +2718,7 @@ describe('multi-layer solid fills', () => {
     );
 
     await blur('第 1 层 HEX');
-    expect(propertyInput('第 1 层 HEX').value).toBe('#112233');
+    expect(propertyInput('第 1 层 HEX').value).toBe('112233');
     await requestClose();
 
     const saved = await readSaved(filePath);
@@ -2685,7 +2748,7 @@ describe('multi-layer solid fills', () => {
     expect(buttonByText('撤销').disabled).toBe(false);
 
     await clickButton('撤销');
-    expect(propertyInput('第 1 层 HEX').value).toBe('#112233');
+    expect(propertyInput('第 1 层 HEX').value).toBe('112233');
     expect(sceneFill('shape')).toBe('#112233');
 
     await click(propertyControl('fill-remove-1')!);
@@ -2877,9 +2940,9 @@ describe('gradient fills', () => {
     });
     await selectLayer('shape');
 
-    expect(propertySelect('第 1 层填充类型').value).toBe('color');
+    expect(propertyControl('fill-color-1')).not.toBeNull();
     expect(propertyControl('fill-gradient-type-1')).toBeNull();
-    await selectOption('第 1 层填充类型', 'gradient');
+    await switchSolidFillType('渐变');
 
     expect(propertySelect('第 1 层渐变类型').value).toBe('linear');
     expect(propertyInput('第 1 层不透明度').value).toBe('40');
@@ -2891,7 +2954,7 @@ describe('gradient fills', () => {
     });
 
     await clickButton('撤销');
-    expect(propertySelect('第 1 层填充类型').value).toBe('color');
+    expect(propertyControl('fill-color-1')).not.toBeNull();
     expect(propertyControl('fill-gradient-type-1')).toBeNull();
     expect(sceneFill('shape')).toEqual({
       type: 'solid',
@@ -3169,7 +3232,7 @@ describe('image fills', () => {
     );
     await selectLayer('shape');
 
-    await selectOption('第 1 层填充类型', 'image');
+    await switchSolidFillType('图片');
     expect(propertyInput('第 1 层图片地址').value).toBe('');
     expect(propertySelect('第 1 层图片适配').value).toBe('cover');
     // The uncommitted draft leaves the canvas, history and file untouched.
@@ -3194,7 +3257,7 @@ describe('image fills', () => {
 
     // One undo restores the original solid layer; the copied asset stays.
     await clickButton('撤销');
-    expect(propertySelect('第 1 层填充类型').value).toBe('color');
+    expect(propertyControl('fill-color-1')).not.toBeNull();
     expect(sceneFill('shape')).toEqual({
       type: 'solid',
       color: '#112233',
@@ -3242,7 +3305,7 @@ describe('image fills', () => {
     );
     await selectLayer('shape');
 
-    await selectOption('第 1 层填充类型', 'image');
+    await switchSolidFillType('图片');
     await setInput('第 1 层图片地址', 'https://example.com/photo.png');
     await pressKey('第 1 层图片地址', 'Enter');
     expect(sceneFill('shape')).toEqual({
@@ -3340,7 +3403,7 @@ describe('image fills', () => {
     );
     await selectLayer('shape');
 
-    await selectOption('第 1 层填充类型', 'image');
+    await switchSolidFillType('图片');
     // Editing a draft field completes nothing while the image has no resource.
     await setInput('第 1 层不透明度', '50');
     await pressKey('第 1 层不透明度', 'Enter');
@@ -3356,8 +3419,8 @@ describe('image fills', () => {
 
     expect(propertyControl('fill-image-url-1')).toBeNull();
     expect(propertyControl('fill-image-url-2')).toBeNull();
-    expect(propertyInput('第 1 层 HEX').value).toBe('#f3f4f6');
-    expect(propertyInput('第 2 层 HEX').value).toBe('#112233');
+    expect(propertyInput('第 1 层 HEX').value).toBe('f3f4f6');
+    expect(propertyInput('第 2 层 HEX').value).toBe('112233');
     expect(sceneFill('shape')).toEqual([
       { type: 'solid', color: '#112233', opacity: 0.4 },
       '#f3f4f6',
@@ -3433,7 +3496,7 @@ describe('shader fills', () => {
     );
     await selectLayer('shape');
 
-    await selectOption('第 1 层填充类型', 'shader');
+    await switchSolidFillType('着色器');
     expect(propertyInput('第 1 层着色器地址').value).toBe('');
     expect(propertyControl('fill-shader-url-1')).not.toBeNull();
     // The uncommitted draft leaves the canvas, history and file untouched.
@@ -3453,7 +3516,7 @@ describe('shader fills', () => {
 
     // One undo restores the original solid layer, including its opacity.
     await clickButton('撤销');
-    expect(propertySelect('第 1 层填充类型').value).toBe('color');
+    expect(propertyControl('fill-color-1')).not.toBeNull();
     expect(sceneFill('shape')).toEqual({
       type: 'solid',
       color: '#112233',
@@ -3738,7 +3801,7 @@ describe('shader fills', () => {
     );
     await selectLayer('shape');
 
-    await selectOption('第 1 层填充类型', 'shader');
+    await switchSolidFillType('着色器');
     await setInput('第 1 层不透明度', '50');
     await pressKey('第 1 层不透明度', 'Enter');
     expect(propertyControl('fill-shader-url-1')).not.toBeNull();
@@ -3751,7 +3814,7 @@ describe('shader fills', () => {
     await click(propertyControl('fill-add')!);
     await settle(10);
     expect(propertyControl('fill-shader-url-1')).toBeNull();
-    expect(propertyInput('第 1 层 HEX').value).toBe('#f3f4f6');
+    expect(propertyInput('第 1 层 HEX').value).toBe('f3f4f6');
     expect(sceneFill('shape')).toEqual([
       { type: 'solid', color: '#112233', opacity: 0.4 },
       '#f3f4f6',

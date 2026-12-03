@@ -891,69 +891,82 @@ function PropertyGroupSection({
     return null;
   }
   const selectionKey = selectionKeyOf(contexts);
+  const fill = fields.find((property) => property.id === 'fill');
+  const controlProps = {
+    document,
+    contexts,
+    onPreview,
+    onCommit,
+    onCancel,
+    imageErrors,
+    shaderErrors,
+    onRetryImage,
+    onRetryShader,
+    onChooseImage,
+  };
   const removableStroke =
     group.id === 'shape' &&
     contexts.some((context) => context.element.stroke !== undefined);
 
   return (
-    <section
-      data-testid={`property-group-${group.id}`}
-      data-property-group={group.id}
-      className={SECTION_CLASS}
-    >
-      <button
-        type="button"
-        data-testid={`property-group-${group.id}-toggle`}
-        aria-expanded={!collapsed}
-        aria-controls={collapsed ? undefined : contentId}
-        onClick={() => setCollapsed(!collapsed)}
-        className="flex h-[18px] w-full cursor-pointer items-center justify-between text-left"
-      >
-        <span className={TITLE_CLASS}>{group.label}</span>
-        <ChevronDown
-          aria-hidden="true"
-          size={14}
-          className={
-            collapsed
-              ? '-rotate-90 text-[#777777] transition-transform'
-              : 'text-[#777777] transition-transform'
-          }
-        />
-      </button>
-      {collapsed ? null : (
-        <div id={contentId} className="grid grid-cols-2 gap-2">
-          {fields.map((property) => (
-            <PropertyControl
-              key={`${selectionKey}:${property.id}`}
-              property={property}
-              document={document}
-              contexts={contexts}
-              onPreview={onPreview}
-              onCommit={onCommit}
-              onCancel={onCancel}
-              imageErrors={imageErrors}
-              shaderErrors={shaderErrors}
-              onRetryImage={onRetryImage}
-              onRetryShader={onRetryShader}
-              onChooseImage={onChooseImage}
-            />
-          ))}
-          {removableStroke ? (
-            <button
-              type="button"
-              data-testid="stroke-remove"
-              onClick={() => {
-                onPreview(previewsFor(contexts, () => ({ stroke: undefined })));
-                onCommit();
-              }}
-              className="col-span-2 cursor-pointer self-start rounded px-1 py-0.5 text-[11px] text-[#777777] hover:bg-[#ECECEE]"
-            >
-              移除描边
-            </button>
-          ) : null}
-        </div>
+    <>
+      {fill === undefined ? null : (
+        <PropertyControl key={selectionKey} property={fill} {...controlProps} />
       )}
-    </section>
+      <section
+        data-testid={`property-group-${group.id}`}
+        data-property-group={group.id}
+        className={SECTION_CLASS}
+      >
+        <button
+          type="button"
+          data-testid={`property-group-${group.id}-toggle`}
+          aria-expanded={!collapsed}
+          aria-controls={collapsed ? undefined : contentId}
+          onClick={() => setCollapsed(!collapsed)}
+          className="flex h-[18px] w-full cursor-pointer items-center justify-between text-left"
+        >
+          <span className={TITLE_CLASS}>{group.label}</span>
+          <ChevronDown
+            aria-hidden="true"
+            size={14}
+            className={
+              collapsed
+                ? '-rotate-90 text-[#777777] transition-transform'
+                : 'text-[#777777] transition-transform'
+            }
+          />
+        </button>
+        {collapsed ? null : (
+          <div id={contentId} className="grid grid-cols-2 gap-2">
+            {fields
+              .filter((property) => property !== fill)
+              .map((property) => (
+                <PropertyControl
+                  key={`${selectionKey}:${property.id}`}
+                  property={property}
+                  {...controlProps}
+                />
+              ))}
+            {removableStroke ? (
+              <button
+                type="button"
+                data-testid="stroke-remove"
+                onClick={() => {
+                  onPreview(
+                    previewsFor(contexts, () => ({ stroke: undefined })),
+                  );
+                  onCommit();
+                }}
+                className="col-span-2 cursor-pointer self-start rounded px-1 py-0.5 text-[11px] text-[#777777] hover:bg-[#ECECEE]"
+              >
+                移除描边
+              </button>
+            ) : null}
+          </div>
+        )}
+      </section>
+    </>
   );
 }
 
