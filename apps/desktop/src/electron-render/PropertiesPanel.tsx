@@ -36,19 +36,20 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useId, useMemo, useState } from 'react';
+import { lazy, Suspense, useId, useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { ELEMENT_TYPE_LABELS, selectionLabel } from './element-labels';
 import type { FillAssetControlProps } from './fill-control';
 import {
   CONTROL_CLASS,
-  INPUT_CLASS,
   SECTION_ACTION_CLASS,
   SECTION_CLASS,
   TITLE_CLASS,
 } from './inspector-styles';
 import { InspectorScrollArea } from './InspectorScrollArea';
 import { PropertyFields } from './property-fields';
+
+const IconSection = lazy(() => import('./icon-section'));
 
 interface InspectorFieldsProps extends FillAssetControlProps {
   document: DesignDocument;
@@ -70,8 +71,6 @@ interface PropertiesPanelProps extends InspectorFieldsProps {
   expanded: boolean;
   onToggle: () => void;
 }
-
-type IconElement = Extract<DesignElement, { type: 'icon' }>;
 
 const CHILD_TYPES: readonly ElementType[] = [
   'text',
@@ -119,27 +118,6 @@ const ALIGNMENT_GROUPS: ReadonlyArray<{
   },
 ];
 
-interface TextFieldProps {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-}
-
-function TextField({ label, value, onChange }: TextFieldProps) {
-  return (
-    <label className={CONTROL_CLASS}>
-      <span className="shrink-0">{label}</span>
-      <input
-        type="text"
-        aria-label={label}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className={INPUT_CLASS}
-      />
-    </label>
-  );
-}
-
 function Section({
   title,
   testId,
@@ -185,11 +163,6 @@ function ElementTypeIcon({ element }: { element: DesignElement }) {
   }
 }
 
-interface ElementFieldsProps<T extends DesignElement> {
-  element: T;
-  onUpdate: (patch: ElementPatch) => void;
-}
-
 function AlignmentSection({
   enabled,
   onAlign,
@@ -231,23 +204,6 @@ function AlignmentSection({
         ))}
       </div>
     </section>
-  );
-}
-
-function IconFields({ element, onUpdate }: ElementFieldsProps<IconElement>) {
-  return (
-    <Section title="图标" testId="icon-section">
-      <TextField
-        label="图标库"
-        value={element.library}
-        onChange={(value) => onUpdate({ library: value })}
-      />
-      <TextField
-        label="图标名称"
-        value={element.icon}
-        onChange={(value) => onUpdate({ icon: value })}
-      />
-    </Section>
   );
 }
 
@@ -466,7 +422,13 @@ function InspectorFields({
           ))}
 
           {element.type === 'icon' ? (
-            <IconFields element={element} onUpdate={onUpdate} />
+            <Suspense fallback={null}>
+              <IconSection
+                element={element}
+                variables={document.variables}
+                onUpdate={onUpdate}
+              />
+            </Suspense>
           ) : null}
 
           <DisabledSections />

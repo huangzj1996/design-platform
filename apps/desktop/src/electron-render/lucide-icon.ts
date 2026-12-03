@@ -1,6 +1,11 @@
 import { toIconKey, type IconPaint } from '@design-ai/editor-core/leafer';
 
 export type IconPath = IconPaint;
+export const LUCIDE_LIBRARY = 'lucide';
+
+export function isLucideLibrary(library: string): boolean {
+  return library.trim().toLowerCase() === LUCIDE_LIBRARY;
+}
 
 type IconAttributes = Record<string, string | number>;
 type IconNode = [
@@ -194,7 +199,7 @@ export function loadLucideIconPaths(
   library: string,
   icon: string,
 ): Promise<IconPath[] | null> {
-  if (library.trim().toLowerCase() !== 'lucide') {
+  if (!isLucideLibrary(library)) {
     return Promise.resolve(null);
   }
 

@@ -9,7 +9,6 @@ import {
   ArrowDownToLine,
   ArrowUpToLine,
   Baseline,
-  ChevronDown,
   FoldVertical,
   MoveHorizontal,
   TextAlignCenter,
@@ -18,9 +17,11 @@ import {
   TextAlignStart,
   type LucideIcon,
 } from 'lucide-react';
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useState } from 'react';
 import { ControlTooltip } from '@/components/control-tooltip';
 import { cn } from '@/lib/utils';
+import { InspectorSelect } from './inspector-select';
+import { COMPACT_FIELD_CLASS } from './inspector-styles';
 import { useNumberDraft, type NumberDraftOptions } from './number-draft';
 import {
   previewsFor,
@@ -60,8 +61,10 @@ const VERTICAL_ALIGNMENTS = [
   { value: 'bottom', label: '底部对齐', icon: ArrowDownToLine },
 ] as const;
 
-const FIELD_CLASS =
-  'flex h-8 min-w-0 items-center rounded-lg bg-muted text-[12px]/[15px] text-[#1C1C1F] focus-within:ring-1 focus-within:ring-ring focus-within:ring-inset';
+const FOCUS_RING_CLASS =
+  'focus-within:ring-1 focus-within:ring-ring focus-within:ring-inset';
+const FIELD_CLASS = cn(COMPACT_FIELD_CLASS, FOCUS_RING_CLASS);
+const SELECT_CLASS = cn(FOCUS_RING_CLASS, '[&>select]:outline-none');
 const INPUT_CLASS =
   'w-full min-w-0 bg-transparent p-0 outline-none placeholder:text-[#75757C]';
 const COLUMN_LABEL_CLASS = 'text-[11px]/[13px] text-[#8C8C91]';
@@ -81,44 +84,6 @@ function isTextContext(context: PropertyRuleContext): context is TextContext {
 function commonValue<T>(values: readonly T[]) {
   const value = values[0];
   return values.every((candidate) => candidate === value) ? value : undefined;
-}
-
-function TextSelect({
-  label,
-  testId,
-  value,
-  onChange,
-  children,
-}: {
-  label: string;
-  testId: string;
-  value: string | undefined;
-  onChange: (value: string) => void;
-  children: ReactNode;
-}) {
-  return (
-    <div className={cn(FIELD_CLASS, 'relative')}>
-      <select
-        aria-label={label}
-        data-testid={testId}
-        value={value ?? 'mixed'}
-        onChange={(event) => onChange(event.currentTarget.value)}
-        className="size-full min-w-0 cursor-pointer appearance-none truncate rounded-lg bg-transparent pr-8 pl-2.5 outline-none"
-      >
-        {value === undefined ? (
-          <option value="mixed" disabled>
-            混合
-          </option>
-        ) : null}
-        {children}
-      </select>
-      <ChevronDown
-        aria-hidden="true"
-        size={14}
-        className="pointer-events-none absolute right-2.5 text-[#9A9AA0]"
-      />
-    </div>
-  );
 }
 
 function TextNumberField({
@@ -335,7 +300,8 @@ function TextFields({
           onFinish={() => setCustomField(null)}
         />
       ) : (
-        <TextSelect
+        <InspectorSelect
+          className={SELECT_CLASS}
           label="字体"
           testId="property-fontFamily"
           value={font === DEFAULT_FONT ? '' : font}
@@ -356,7 +322,7 @@ function TextFields({
             </option>
           ))}
           <option value={customFontChoice}>自定义…</option>
-        </TextSelect>
+        </InspectorSelect>
       )}
 
       <div className="grid grid-cols-2 gap-2">
@@ -376,7 +342,8 @@ function TextFields({
             onFinish={() => setCustomField(null)}
           />
         ) : (
-          <TextSelect
+          <InspectorSelect
+            className={SELECT_CLASS}
             label="字重"
             testId="property-fontWeight"
             value={defaultWeight ? 'default' : weight?.toString()}
@@ -401,7 +368,7 @@ function TextFields({
               {defaultWeight ? '常规' : '默认（常规）'}
             </option>
             <option value="custom">自定义…</option>
-          </TextSelect>
+          </InspectorSelect>
         )}
         <TextNumberField
           {...numberDraftProps}

@@ -1972,6 +1972,114 @@ describe('text typography inspector', () => {
   });
 });
 
+describe('icon inspector', () => {
+  async function reopenIcon(filePath: string): Promise<void> {
+    await act(async () => root.unmount());
+    await openJson(filePath);
+    await renderApp();
+    await clickButton('打开设计稿');
+    await selectLayer('icon');
+  }
+
+  it('edits the selected icon and preserves the saved choice across reopening', async () => {
+    const filePath = await startWithDocument('icon.json', {
+      version: 2,
+      variables: {
+        'icon-name': { type: 'string', value: 'Heart' },
+        'icon-library': { type: 'string', value: 'lucide' },
+      },
+      children: [
+        {
+          id: 'icon',
+          type: 'icon',
+          library: '$icon-library',
+          icon: '$icon-name',
+          width: 24,
+          height: 24,
+        },
+        { id: 'shape', type: 'rectangle', width: 40, height: 40 },
+      ],
+    });
+    await selectLayer('icon');
+    expect(propertySelect('图标名称').value).toBe('Heart');
+    expect(propertySelect('图标库').value).toBe('lucide');
+
+    await selectOption('图标名称', 'arrow-right');
+    expect(sceneNode('icon').icon?.icon).toBe('arrow-right');
+    await expect
+      .poll(async () => {
+        await settle(1);
+        return sceneNode('icon').node.children?.map(
+          (child) => (child as { path?: string }).path,
+        );
+      })
+      .toEqual(['M5 12h14', 'm12 5 7 7-7 7']);
+
+    await clickButton('撤销');
+    expect(propertySelect('图标名称').value).toBe('Heart');
+    expect(sceneNode('icon').element).toMatchObject({ icon: '$icon-name' });
+    await clickButton('重做');
+    expect(propertySelect('图标名称').value).toBe('arrow-right');
+
+    await selectLayer('shape');
+    expect(propertyControl('icon-section')).toBeNull();
+    await requestClose();
+    expect(savedItem(await readSaved(filePath))).toMatchObject({
+      library: '$icon-library',
+      icon: 'arrow-right',
+    });
+
+    await reopenIcon(filePath);
+    expect(propertySelect('图标名称').value).toBe('arrow-right');
+    expect(propertySelect('图标库').value).toBe('lucide');
+  });
+
+  it('replaces an unavailable icon when switching its library in one undo step', async () => {
+    const filePath = await startWithDocument('icon-library.json', {
+      version: 2,
+      children: [
+        {
+          id: 'icon',
+          type: 'icon',
+          library: 'other',
+          icon: 'old-icon',
+          width: 24,
+          height: 24,
+        },
+      ],
+    });
+    await selectLayer('icon');
+    expect(propertySelect('图标名称').value).toBe('old-icon');
+    expect(propertySelect('图标名称').disabled).toBe(true);
+    expect(propertySelect('图标库').value).toBe('other');
+
+    await selectOption('图标库', 'lucide');
+    expect(propertySelect('图标名称').value).toBe('star');
+    expect(propertySelect('图标名称').disabled).toBe(false);
+    await expect
+      .poll(async () => {
+        await settle(1);
+        return sceneNode('icon').node.children?.map((child) => child.tag);
+      })
+      .toEqual(['Path']);
+
+    await clickButton('撤销');
+    expect(propertySelect('图标库').value).toBe('other');
+    expect(propertySelect('图标名称').value).toBe('old-icon');
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    await clickButton('重做');
+    await requestClose();
+    expect(savedItem(await readSaved(filePath))).toMatchObject({
+      library: 'lucide',
+      icon: 'star',
+    });
+    await reopenIcon(filePath);
+    expect(propertySelect('图标库').value).toBe('lucide');
+    expect(propertySelect('图标名称').value).toBe('star');
+  });
+});
+
 const multiFillDocument = {
   version: 2,
   children: [
