@@ -1994,17 +1994,15 @@ describe('icon inspector', () => {
   function iconSelect(label: string): HTMLButtonElement {
     const trigger = propertyControl(
       'icon-section',
-    )?.querySelector<HTMLButtonElement>(
-      `button[role="combobox"][aria-label="${label}"]`,
-    );
+    )?.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
     if (!trigger) {
       throw new Error(`Icon select "${label}" not found`);
     }
     return trigger;
   }
 
-  async function selectIconOption(label: string, value: string): Promise<void> {
-    const trigger = iconSelect(label);
+  async function selectIconLibrary(value: string): Promise<void> {
+    const trigger = iconSelect('图标库');
     const keyDown = (key: string) =>
       new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
     await act(async () => {
@@ -2060,7 +2058,43 @@ describe('icon inspector', () => {
     expect(iconSelect('图标名称').textContent).toBe('Heart');
     expect(iconSelect('图标库').textContent).toBe('lucide');
 
-    await selectIconOption('图标名称', 'arrow-right');
+    const trigger = iconSelect('图标名称');
+    await click(trigger);
+    const picker = document.querySelector<HTMLElement>(
+      '[role="dialog"][aria-label="选择图标"]',
+    )!;
+    const search = picker.querySelector<HTMLInputElement>(
+      'input[aria-label="按名称筛选图标"]',
+    )!;
+    const total = picker.querySelector('[role="status"]')!;
+    expect(document.activeElement).toBe(search);
+    expect(total.textContent).toMatch(/^共 [\d,]+ 个$/);
+    const originalTotal = total.textContent?.slice(2);
+    expect(
+      picker
+        .querySelector('button[aria-label="heart"]')
+        ?.getAttribute('aria-pressed'),
+    ).toBe('true');
+
+    await setNativeValue(search, '不存在的图标', 'input');
+    expect(picker.textContent).toContain('没有匹配的图标');
+    expect(total.textContent).toBe(`0 / ${originalTotal}`);
+
+    await setNativeValue(search, '  ARROW RIGHT  ', 'input');
+    expect(picker.querySelector('button[aria-label="heart"]')).toBeNull();
+    const preview = picker.querySelector<HTMLButtonElement>(
+      'button[aria-label="arrow-right"]',
+    )!;
+    expect(preview.getAttribute('aria-pressed')).toBe('false');
+    await expect
+      .poll(async () => {
+        await settle(1);
+        return preview.querySelector('svg path')?.getAttribute('d');
+      })
+      .toBe('M5 12h14');
+    await click(preview);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(trigger.textContent).toBe('arrow-right');
     expect(sceneNode('icon').icon?.icon).toBe('arrow-right');
     await expect
       .poll(async () => {
@@ -2088,6 +2122,12 @@ describe('icon inspector', () => {
     await reopenIcon(filePath);
     expect(iconSelect('图标名称').textContent).toBe('arrow-right');
     expect(iconSelect('图标库').textContent).toBe('lucide');
+    await click(iconSelect('图标名称'));
+    expect(
+      document
+        .querySelector('button[aria-label="arrow-right"]')
+        ?.getAttribute('aria-pressed'),
+    ).toBe('true');
   });
 
   it('replaces an unavailable icon when switching its library in one undo step', async () => {
@@ -2109,7 +2149,7 @@ describe('icon inspector', () => {
     expect(iconSelect('图标名称').disabled).toBe(true);
     expect(iconSelect('图标库').textContent).toBe('other');
 
-    await selectIconOption('图标库', 'lucide');
+    await selectIconLibrary('lucide');
     expect(iconSelect('图标名称').textContent).toBe('star');
     expect(iconSelect('图标名称').disabled).toBe(false);
     await expect

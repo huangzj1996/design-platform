@@ -6,7 +6,6 @@ import {
 import type { ElementPatch } from '@design-ai/editor-core';
 import { toIconKey } from '@design-ai/editor-core/leafer';
 import { iconNames as lucideIconNames } from 'lucide-react/dynamic';
-import { useState } from 'react';
 import {
   Select,
   SelectContent,
@@ -15,14 +14,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { IconPicker } from './icon-picker';
 import { isLucideLibrary, LUCIDE_LIBRARY } from './lucide-icon';
 
 const iconNames = new Set<string>(lucideIconNames);
-const iconOptions = lucideIconNames.map((name) => (
-  <SelectItem key={name} value={name}>
-    {name}
-  </SelectItem>
-));
 
 export default function IconSection({
   element,
@@ -33,8 +28,6 @@ export default function IconSection({
   variables: DesignDocument['variables'];
   onUpdate: (patch: ElementPatch) => void;
 }) {
-  // Radix keeps closed content mounted. Mount the Lucide catalog only when needed.
-  const [nameMenuOpen, setNameMenuOpen] = useState(false);
   const resolvedName = resolveVariableValue(element.icon, variables);
   const resolvedLibrary = resolveVariableValue(element.library, variables);
   const name = typeof resolvedName === 'string' ? resolvedName : element.icon;
@@ -50,36 +43,12 @@ export default function IconSection({
       <h2 className="flex h-[18px] items-center text-[13px]/[16px] font-medium text-[#1C1C1F]">
         图标
       </h2>
-      <Select
+      <IconPicker
+        key={element.id}
         value={name}
         disabled={!isLucide}
-        open={nameMenuOpen}
-        onOpenChange={setNameMenuOpen}
-        onValueChange={(icon) => onUpdate({ icon })}
-      >
-        <SelectTrigger
-          aria-label="图标名称"
-          variant="inspector"
-          className="w-full"
-        >
-          <SelectValue>
-            <span className="truncate">{name}</span>
-          </SelectValue>
-        </SelectTrigger>
-        <SelectContent
-          position="popper"
-          className="w-(--radix-select-trigger-width)"
-        >
-          <SelectGroup>
-            {name !== '' && !iconNames.has(name) ? (
-              <SelectItem value={name} disabled>
-                {name}
-              </SelectItem>
-            ) : null}
-            {nameMenuOpen ? iconOptions : null}
-          </SelectGroup>
-        </SelectContent>
-      </Select>
+        onSelect={(icon) => onUpdate({ icon })}
+      />
       <Select
         value={library}
         onValueChange={(value) =>
