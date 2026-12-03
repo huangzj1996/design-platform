@@ -19,6 +19,7 @@ import {
   type LayoutBox,
   type LayoutNode,
 } from '@design-ai/design-schema';
+import { elementOrientation } from '../document/transform';
 import {
   DEFAULT_IMAGE_FIT_MODE,
   resolveShaderUniforms,
@@ -493,7 +494,7 @@ function baseNodeInput(
     width: box.width,
     height: box.height,
     opacity: resolvedNumber(element.opacity, variables) ?? 1,
-    rotation: resolvedNumber(element.rotation, variables) ?? 0,
+    ...elementOrientation(element, variables),
     origin: 'center' as const,
     hitFill: 'all' as const,
     // Clipping is a shared layout declaration, so every adapted node carries

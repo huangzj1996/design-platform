@@ -13,6 +13,14 @@ import {
   createDefaultElement,
   updateElement,
 } from '../document/edit';
+import {
+  composeOrientations,
+  elementOrientation,
+  IDENTITY_ORIENTATION,
+  invertOrientation,
+  withElementOrientation,
+  type ElementOrientation,
+} from '../document/transform';
 
 type FrameElement = Extract<DesignElement, { type: 'frame' }>;
 type ElementLayout = LayoutNode<DesignElement>;
@@ -22,7 +30,7 @@ interface FrameScope {
   parent: FrameElement | null;
   children: readonly ElementLayout[];
   transform: Matrix;
-  rotation: number;
+  orientation: ElementOrientation;
 }
 
 // Round-off from viewport and rotation transforms must not exclude touching edges.
@@ -32,20 +40,22 @@ function boxCenter({ x, y, width, height }: LayoutBox) {
   return { x: x + width / 2, y: y + height / 2 };
 }
 
-function rotationOf(element: DesignElement, variables: Variables): number {
-  const rotation = resolveVariableValue(element.rotation, variables);
-  return typeof rotation === 'number' ? rotation % 360 : 0;
-}
-
 function elementTransform(
   { x, y, width, height }: LayoutBox,
-  rotation: number,
+  orientation: ElementOrientation,
   parent: Matrix,
 ): Matrix {
   const transform = new Matrix();
   // Match the Leafer scene's center origin and compose with its parent.
   transform.setLayout(
-    { x, y, rotation, scaleX: 1, scaleY: 1, skewX: 0, skewY: 0 },
+    {
+      x,
+      y,
+      ...orientation,
+      rotation: orientation.rotation % 360,
+      skewX: 0,
+      skewY: 0,
+    },
     { x: width / 2, y: height / 2 },
   );
   transform.multiplyParent(parent);
@@ -64,8 +74,8 @@ function findScope(
     if (element.type !== 'frame') {
       continue;
     }
-    const rotation = rotationOf(element, variables);
-    const transform = elementTransform(box, rotation, scope.transform);
+    const local = elementOrientation(element, variables);
+    const transform = elementTransform(box, local, scope.transform);
     const borderBox = new Bounds(0, 0, box.width, box.height);
     // A frame that is itself fully contained belongs in the capture list.
     if (captureBounds.includes(borderBox, transform)) {
@@ -78,7 +88,7 @@ function findScope(
           parent: element,
           children,
           transform,
-          rotation: (scope.rotation + rotation) % 360,
+          orientation: composeOrientations(scope.orientation, local),
         },
         drawn,
         captureBounds,
@@ -102,17 +112,20 @@ function positionInFrame(
   const position = {
     x: resolveVariableValue(element.x, variables) === x ? element.x : x,
     y: resolveVariableValue(element.y, variables) === y ? element.y : y,
-    ...(scope.rotation === 0
-      ? {}
-      : { rotation: (rotationOf(element, variables) + scope.rotation) % 360 }),
   };
+  const local = elementOrientation(element, variables);
+  const oriented = withElementOrientation(
+    element,
+    local,
+    composeOrientations(scope.orientation, local),
+  );
 
   // Parent-dependent sizes may change when the child moves into a free frame.
   // Retain their laid-out sizes when the new parent would size them differently.
-  if (element.type === 'text') {
-    const style = element.textStyle;
+  if (oriented.type === 'text') {
+    const style = oriented.textStyle;
     return {
-      ...element,
+      ...oriented,
       ...position,
       textStyle: {
         ...style,
@@ -129,13 +142,13 @@ function positionInFrame(
   const layout = scope.parent?.layout ?? 'horizontal';
   const stretch = scope.parent?.alignItems === 'stretch' && layout !== 'none';
   const freezeWidth =
-    (element.width === 'fill_container' && box.width !== bounds.width) ||
-    (element.width === undefined && stretch && layout === 'vertical');
+    (oriented.width === 'fill_container' && box.width !== bounds.width) ||
+    (oriented.width === undefined && stretch && layout === 'vertical');
   const freezeHeight =
-    (element.height === 'fill_container' && box.height !== bounds.height) ||
-    (element.height === undefined && stretch && layout === 'horizontal');
+    (oriented.height === 'fill_container' && box.height !== bounds.height) ||
+    (oriented.height === undefined && stretch && layout === 'horizontal');
   return {
-    ...element,
+    ...oriented,
     ...position,
     ...(freezeWidth ? { width: box.width } : {}),
     ...(freezeHeight ? { height: box.height } : {}),
@@ -156,7 +169,7 @@ export function drawFrame(
       parent: null,
       children: layoutDesignDocument(document).roots,
       transform: new Matrix(),
-      rotation: 0,
+      orientation: IDENTITY_ORIENTATION,
     },
     drawn,
     captureBounds,
@@ -168,7 +181,7 @@ export function drawFrame(
     const { box, element } = child;
     const transform = elementTransform(
       box,
-      rotationOf(element, variables),
+      elementOrientation(element, variables),
       scope.transform,
     );
     if (
@@ -181,7 +194,7 @@ export function drawFrame(
     }
   }
 
-  const frame: FrameElement = {
+  let frame: FrameElement = {
     id,
     type: 'frame',
     ...bounds,
@@ -200,9 +213,11 @@ export function drawFrame(
     const [top, , , left] = resolvedPadding(scope.parent.padding, variables);
     frame.x = center.x - bounds.width / 2 - left;
     frame.y = center.y - bounds.height / 2 - top;
-    if (scope.rotation !== 0) {
-      frame.rotation = -scope.rotation;
-    }
+    frame = withElementOrientation(
+      frame,
+      IDENTITY_ORIENTATION,
+      invertOrientation(scope.orientation),
+    );
   }
 
   const siblings: DesignElement[] = [];

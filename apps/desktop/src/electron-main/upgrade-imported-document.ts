@@ -58,20 +58,6 @@ function strokeOf(element: LegacyDesignElement) {
   };
 }
 
-/**
- * v2 has no visibility flag; a hidden v1 element keeps its layout but paints
- * at 0 opacity. The visibility flag may be a boolean variable reference.
- */
-function opacityOf(
-  element: LegacyDesignElement,
-  variables: LegacyVariables,
-): number | undefined {
-  if (resolveVariableValue(element.visible, variables) === false) {
-    return 0;
-  }
-  return element.opacity;
-}
-
 type DimensionValue = NonNullable<CurrentFrame['width']>;
 
 function dimension(
@@ -90,12 +76,13 @@ function commonFields(
   element: LegacyDesignElement,
   variables: LegacyVariables,
 ) {
-  const opacity = opacityOf(element, variables);
+  const enabled = resolveVariableValue(element.visible, variables);
   const fill = fillOf(element);
   const stroke = strokeOf(element);
   return {
     id: element.id,
-    ...(opacity === undefined ? {} : { opacity }),
+    ...(enabled === false ? { enabled } : {}),
+    ...(element.opacity === undefined ? {} : { opacity: element.opacity }),
     ...(element.x === undefined ? {} : { x: element.x }),
     ...(element.y === undefined ? {} : { y: element.y }),
     ...(element.rotation === undefined ? {} : { rotation: element.rotation }),

@@ -1,5 +1,6 @@
 import { Folder, House, LoaderCircle, Plus, X } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { ControlTooltip } from '@/components/control-tooltip';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { HOME_TAB_ID, type ProjectTab } from './workspace';
@@ -67,19 +68,20 @@ function TabButton({
         ) : null}
       </button>
       {onClose === undefined ? null : (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          className="pointer-events-none mr-1 rounded-full opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100 hover:bg-[#E1E2E5] focus-visible:pointer-events-auto focus-visible:opacity-100"
-          aria-label={`关闭 ${label}`}
-          title={`关闭 ${label}`}
-          data-testid="tab-close"
-          disabled={disabled}
-          onClick={onClose}
-        >
-          <X />
-        </Button>
+        <ControlTooltip content={`关闭 ${label}`}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            className="pointer-events-none mr-1 rounded-full opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100 hover:bg-[#E1E2E5] focus-visible:pointer-events-auto focus-visible:opacity-100"
+            aria-label={`关闭 ${label}`}
+            data-testid="tab-close"
+            disabled={disabled}
+            onClick={onClose}
+          >
+            <X />
+          </Button>
+        </ControlTooltip>
       )}
     </div>
   );
@@ -131,23 +133,24 @@ export function TabBar({
         aria-hidden="true"
         className="mx-1 h-4 w-px shrink-0 bg-[#E7E8EA]"
       />
-      <Button
-        type="button"
-        aria-label="新建设计稿"
-        title="新建设计稿"
-        data-testid="tab-create"
-        disabled={busy}
-        onClick={onCreate}
-        variant="ghost"
-        size="xs"
-        className="cursor-pointer rounded-lg text-[#9A9AA2] disabled:cursor-progress"
-      >
-        {busy ? (
-          <LoaderCircle className="size-3.5 animate-spin" />
-        ) : (
-          <Plus className="size-3.5" strokeWidth={2} />
-        )}
-      </Button>
+      <ControlTooltip content="新建设计稿">
+        <Button
+          type="button"
+          aria-label="新建设计稿"
+          data-testid="tab-create"
+          disabled={busy}
+          onClick={onCreate}
+          variant="ghost"
+          size="xs"
+          className="cursor-pointer rounded-lg text-[#9A9AA2] disabled:cursor-progress"
+        >
+          {busy ? (
+            <LoaderCircle className="size-3.5 animate-spin" />
+          ) : (
+            <Plus className="size-3.5" strokeWidth={2} />
+          )}
+        </Button>
+      </ControlTooltip>
     </nav>
   );
 }

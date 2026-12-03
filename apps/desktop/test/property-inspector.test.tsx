@@ -180,9 +180,12 @@ const autoLayoutDocument = {
         {
           id: 'auto-item',
           type: 'rectangle',
+          x: 100,
+          y: 200,
           width: 80,
           height: 40,
         },
+        { id: 'auto-next', type: 'rectangle', width: 20, height: 20 },
       ],
     },
   ],
@@ -680,8 +683,21 @@ describe('config-driven property inspector', () => {
       '默认',
     );
     for (const axis of ['X', 'Y']) {
-      expect(propertyInput(axis).closest('label')?.title).toBe(`${axis}（px）`);
+      const field = propertyInput(axis);
+      await act(async () => field.focus());
+      expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(
+        `${axis}（px）`,
+      );
+      await act(async () => field.blur());
     }
+    const addEffect = propertyControl('effects-add') as HTMLButtonElement;
+    expect(addEffect.disabled).toBe(true);
+    const effectTrigger = addEffect.parentElement!;
+    await act(async () => effectTrigger.focus());
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(
+      '添加效果（暂不可用）',
+    );
+    await act(async () => effectTrigger.blur());
     expect(propertyControl('position-section')?.textContent).toContain('0°');
     expect(buttonByText('撤销').disabled).toBe(true);
 
@@ -817,8 +833,11 @@ describe('config-driven property inspector', () => {
     expect(propertyInput('X').value).toBe('10');
   });
 
-  it('disables auto-layout coordinates and explains why', async () => {
-    await startWithDocument('auto-layout.json', autoLayoutDocument);
+  it('edits auto-layout coordinates and restores them across undo and reopening', async () => {
+    const filePath = await startWithDocument(
+      'auto-layout.json',
+      autoLayoutDocument,
+    );
     await selectLayer('auto-item');
 
     for (const [axis, value] of [
@@ -826,16 +845,54 @@ describe('config-driven property inspector', () => {
       ['Y', '16'],
     ]) {
       const input = propertyInput(axis);
-      expect(input.disabled).toBe(true);
+      expect(input.disabled).toBe(false);
       expect(input.value).toBe(value);
-      const description = input.getAttribute('aria-describedby');
-      expect(document.getElementById(description ?? '')?.textContent).toBe(
-        '由父级自动布局计算',
-      );
+      expect(
+        propertyControl(`property-${axis.toLowerCase()}-disabled-reason`),
+      ).toBeNull();
     }
-    expect(propertyInput('旋转').disabled).toBe(false);
-    expect(propertyInput('不透明度').disabled).toBe(false);
-    expect(propertyInput('圆角').disabled).toBe(false);
+
+    await setInput('X', '12');
+    await pressKey('X', 'Enter');
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    await setInput('X', '-5');
+    expect(sceneNode('auto-item').box).toMatchObject({ x: -5, y: 16 });
+    expect(sceneNode('auto-next').box).toMatchObject({ x: 12, y: 64 });
+    await pressKey('X', 'Enter');
+    await setInput('Y', '30');
+    expect(sceneNode('auto-item').box).toMatchObject({ x: -5, y: 30 });
+    await pressKey('Y', 'Escape');
+    expect(sceneNode('auto-item').box).toMatchObject({ x: -5, y: 16 });
+    await setInput('Y', '30');
+    await pressKey('Y', 'Enter');
+    await clickButton('撤销');
+    expect(propertyInput('Y').value).toBe('16');
+    await clickButton('重做');
+    expect(propertyInput('Y').value).toBe('30');
+
+    await setInput('Y', '');
+    await pressKey('Y', 'Enter');
+    expect(sceneNode('auto-item').box).toMatchObject({ x: -5, y: 16 });
+    await clickButton('撤销');
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(saved.children).toMatchObject([
+      {
+        children: [
+          { id: 'auto-item', x: 100, y: 200, layoutOffset: { x: -17, y: 14 } },
+          { id: 'auto-next' },
+        ],
+      },
+    ]);
+
+    await openJson(filePath);
+    await clickButton('打开设计稿');
+    await selectLayer('auto-item');
+    expect(propertyInput('X').value).toBe('-5');
+    expect(propertyInput('Y').value).toBe('30');
+    expect(sceneNode('auto-item').box).toMatchObject({ x: -5, y: 30 });
   });
 
   it('commits a pending draft before switching selection', async () => {
@@ -1152,8 +1209,14 @@ describe('layout inspector', () => {
     expect(propertyControl('property-group-layout')).not.toBeNull();
     expect(propertyInput('宽度').value).toBe('80');
     expect(propertyInput('高度').value).toBe('40');
-    expect(propertyInput('填充宽度').checked).toBe(false);
-    expect(propertyInput('填充宽度').disabled).toBe(true);
+    for (const label of ['填充宽度', '填充高度']) {
+      expect(propertyInput(label).disabled).toBe(false);
+      await click(propertyInput(label));
+      expect(propertyInput(label).checked).toBe(false);
+    }
+    expect(sceneNode('item').box).toMatchObject({ width: 80, height: 40 });
+    expect(buttonByText('撤销').disabled).toBe(true);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
     expect(propertyInput('宽度').disabled).toBe(false);
     expect(propertyInput('高度').disabled).toBe(false);
 
@@ -1214,6 +1277,9 @@ describe('layout inspector', () => {
     await click(propertyInput('适应内容宽度'));
     expect(sceneNode('hug').box.width).toBe(30);
     expect(buttonByText('撤销').disabled).toBe(false);
+    await click(propertyInput('填充宽度'));
+    expect(propertyInput('填充宽度').checked).toBe(false);
+    expect(propertyInput('适应内容宽度').checked).toBe(true);
 
     await click(propertyControl('property-layout-none')!);
     expect(propertyInput('宽度').value).toBe('30');
@@ -1273,7 +1339,7 @@ describe('layout inspector', () => {
     await selectLayer('auto-title');
     expect(propertyInput('宽度').disabled).toBe(true);
     expect(propertyInput('高度').disabled).toBe(true);
-    expect(propertyInput('填充宽度').disabled).toBe(true);
+    expect(propertyInput('填充宽度').disabled).toBe(false);
     expect(propertyControl('property-width-disabled-reason')).toBeNull();
     expect(propertyControl('property-height-disabled-reason')).toBeNull();
 
@@ -1297,6 +1363,60 @@ describe('layout inspector', () => {
     await selectLayer('fixed-title');
     expect(propertyInput('宽度').value).toBe('140');
     expect(sceneNode('fixed-title').box.width).toBe(140);
+  });
+
+  it('switches a nested text between fill and fit independently on each axis', async () => {
+    await startWithDocument('text-fill-modes.json', {
+      version: 2,
+      children: [
+        {
+          id: 'parent',
+          type: 'frame',
+          layout: 'none',
+          width: 120,
+          height: 80,
+          children: [
+            { id: 'title', type: 'text', textStyle: { content: '标题' } },
+          ],
+        },
+      ],
+    });
+    await selectLayer('title');
+    const intrinsicSize = sceneNode('title').box;
+    expect(propertyInput('填充宽度').disabled).toBe(false);
+    expect(propertyInput('填充高度').disabled).toBe(false);
+
+    await click(propertyInput('填充宽度'));
+    expect(propertyInput('填充宽度').checked).toBe(true);
+    expect(propertyInput('适应内容宽度').checked).toBe(false);
+    expect(propertyInput('适应内容高度').checked).toBe(true);
+    expect(sceneNode('title').box.width).toBe(120);
+    await clickButton('撤销');
+
+    await click(propertyInput('填充高度'));
+    expect(propertyInput('填充高度').checked).toBe(true);
+    expect(propertyInput('适应内容高度').checked).toBe(false);
+    expect(propertyInput('适应内容宽度').checked).toBe(true);
+    expect(sceneNode('title').box).toMatchObject({
+      width: intrinsicSize.width,
+      height: 80,
+    });
+
+    await click(propertyInput('填充宽度'));
+    expect(sceneNode('title').box).toMatchObject({ width: 120, height: 80 });
+    expect(propertyControl('property-width-disabled-reason')).toBeNull();
+    expect(propertyControl('property-height-disabled-reason')).toBeNull();
+    expect(propertyInput('宽度').disabled).toBe(true);
+    expect(propertyInput('高度').disabled).toBe(true);
+    await click(propertyInput('适应内容宽度'));
+    expect(propertyInput('填充宽度').checked).toBe(false);
+    expect(propertyInput('适应内容宽度').checked).toBe(true);
+    expect(propertyInput('填充高度').checked).toBe(true);
+
+    await click(propertyInput('适应内容高度'));
+    expect(propertyInput('填充高度').checked).toBe(false);
+    expect(propertyInput('适应内容高度').checked).toBe(true);
+    expect(sceneNode('title').box).toEqual(intrinsicSize);
   });
 
   it('rearranges the same frame through all three layout directions and undoes the change', async () => {
@@ -1527,9 +1647,7 @@ describe('layout inspector', () => {
 
     expect(propertyInput('填充宽度').checked).toBe(true);
     expect(propertyInput('宽度').disabled).toBe(true);
-    expect(
-      propertyControl('property-width-disabled-reason')?.textContent,
-    ).toContain('父级自动布局');
+    expect(propertyControl('property-width-disabled-reason')).toBeNull();
     expect(propertyInput('填充宽度').disabled).toBe(false);
     expect(sceneNode('auto-fill').box.width).toBe(240);
 
@@ -1540,10 +1658,19 @@ describe('layout inspector', () => {
     expect(propertyInput('填充宽度').checked).toBe(true);
   });
 
-  it('edits uniform and per-side padding without losing other sides', async () => {
+  it('shows paired padding by default and edits each pair or side independently', async () => {
     const filePath = await startWithDocument('padding.json', layoutDocument);
     await selectLayer('board');
 
+    const toggle = propertyControl('property-padding-sides-toggle')!;
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(propertyControl('property-padding-top')).toBeNull();
+    expect(propertyInput('上下内边距').placeholder).toBe('混合');
+    expect(propertyInput('左右内边距').placeholder).toBe('混合');
+
+    await click(toggle);
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    expect(propertyControl('property-padding-vertical')).toBeNull();
     expect(propertyInput('上内边距').value).toBe('10');
     expect(propertyInput('右内边距').value).toBe('20');
     expect(propertyInput('下内边距').value).toBe('30');
@@ -1570,28 +1697,39 @@ describe('layout inspector', () => {
     await openJson(filePath);
     await clickButton('打开设计稿');
     await selectLayer('board');
-    expect(propertyInput('上内边距').value).toBe('12');
-    expect(propertyInput('右内边距').value).toBe('20');
-    expect(propertyInput('下内边距').value).toBe('30');
-    expect(propertyInput('左内边距').value).toBe('40');
 
-    await click(propertyControl('property-padding-sides-toggle')!);
-    expect(propertyInput('内边距').placeholder).toBe('混合');
-    await setInput('内边距', '5');
-    await pressKey('内边距', 'Enter');
+    expect(propertyControl('property-padding-top')).toBeNull();
+    await setInput('上下内边距', '5');
+    await pressKey('上下内边距', 'Enter');
+    expect(propertyInput('左右内边距').placeholder).toBe('混合');
+    expect(sceneNode('auto-item').box).toMatchObject({ x: 40, y: 5 });
+
+    await setInput('左右内边距', '7');
+    await pressKey('左右内边距', 'Enter');
     await click(propertyControl('property-padding-sides-toggle')!);
     expect(propertyInput('上内边距').value).toBe('5');
-    expect(propertyInput('左内边距').value).toBe('5');
-    expect(sceneNode('auto-item').box).toMatchObject({ x: 5, y: 5 });
+    expect(propertyInput('右内边距').value).toBe('7');
+    expect(propertyInput('下内边距').value).toBe('5');
+    expect(propertyInput('左内边距').value).toBe('7');
+    expect(sceneNode('auto-item').box).toMatchObject({ x: 7, y: 5 });
+
+    await click(propertyControl('property-padding-sides-toggle')!);
+    expect(propertyInput('上下内边距').value).toBe('5');
+    expect(propertyInput('左右内边距').value).toBe('7');
+    await clickButton('撤销');
+    expect(propertyInput('上下内边距').value).toBe('5');
+    expect(propertyInput('左右内边距').placeholder).toBe('混合');
+    expect(sceneNode('auto-item').box).toMatchObject({ x: 40, y: 5 });
+    await clickButton('重做');
 
     await requestClose();
-    const uniform = await readSaved(filePath);
+    const paired = await readSaved(filePath);
     expect(
-      (uniform.children as Array<Record<string, unknown>>)[0],
-    ).toMatchObject({ id: 'board', padding: 5 });
+      (paired.children as Array<Record<string, unknown>>)[0],
+    ).toMatchObject({ id: 'board', padding: [5, 7, 5, 7] });
   });
 
-  it('keeps variable-bound padding sides when another side changes', async () => {
+  it('keeps variable-bound padding when editing a different axis or side', async () => {
     const filePath = await startWithDocument('bound-padding.json', {
       version: 2,
       variables: { inset: { type: 'number', value: 24 } },
@@ -1602,25 +1740,32 @@ describe('layout inspector', () => {
           layout: 'vertical',
           width: 100,
           height: 100,
-          padding: ['$inset', 10, 20, 30],
+          padding: ['$inset', 10],
           children: [{ id: 'child', type: 'rectangle', width: 10, height: 10 }],
         },
       ],
     });
     await selectLayer('board');
+    expect(propertyInput('上下内边距').value).toBe('24');
+    expect(propertyInput('左右内边距').value).toBe('10');
+    await setInput('左右内边距', '15');
+    await pressKey('左右内边距', 'Enter');
+
+    await click(propertyControl('property-padding-sides-toggle')!);
     expect(propertyInput('上内边距').value).toBe('24');
-    expect(propertyInput('右内边距').value).toBe('10');
+    expect(propertyInput('右内边距').value).toBe('15');
+    expect(propertyInput('下内边距').value).toBe('24');
     await setInput('下内边距', '15');
     await pressKey('下内边距', 'Enter');
 
     expect(propertyInput('上内边距').value).toBe('24');
-    expect(propertyInput('右内边距').value).toBe('10');
-    expect(sceneNode('child').box).toMatchObject({ x: 30, y: 24 });
+    expect(propertyInput('右内边距').value).toBe('15');
+    expect(sceneNode('child').box).toMatchObject({ x: 15, y: 24 });
 
     await requestClose();
     const saved = await readSaved(filePath);
     expect((saved.children as Array<Record<string, unknown>>)[0]).toMatchObject(
-      { id: 'board', padding: ['$inset', 10, 15, 30] },
+      { id: 'board', padding: ['$inset', 15, 15, 15] },
     );
   });
 });

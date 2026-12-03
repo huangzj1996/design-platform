@@ -17,6 +17,7 @@ import {
   type ElementAlignment,
   type ElementPatch,
   type ElementPreview,
+  type ElementTransform,
 } from '@design-ai/editor-core';
 import { drawFrame } from '@design-ai/editor-core/leafer';
 import { CircleUser, Play } from 'lucide-react';
@@ -30,6 +31,7 @@ import type {
   CreateDesignFileResult,
   DesignAiApi,
   DeleteDesignFileResult,
+  ExportPageDescriptionResult,
   LoadImageAssetsInput,
   LoadImageAssetsResult,
   LoadShaderAssetsInput,
@@ -69,7 +71,10 @@ import {
   selectElement,
   selectionIdOf,
   selectionIdsOf,
+  setLayerCollapsed,
   toggleInspectorExpanded,
+  toggleLayerVisibility,
+  transformSelectionInState,
   undoInState,
   type EditorState,
   type PendingAction,
@@ -126,6 +131,9 @@ export interface AppProps {
   saveDesignFile?: (
     input: SaveDesignFileInput,
   ) => Promise<SaveDesignFileResult>;
+  exportPageDescription?: (
+    input: SaveDesignFileInput,
+  ) => Promise<ExportPageDescriptionResult>;
   renameDesignFile?: (
     input: RenameDesignFileInput,
   ) => Promise<RenameDesignFileResult>;
@@ -178,6 +186,12 @@ async function saveThroughBridge(
   input: SaveDesignFileInput,
 ): Promise<SaveDesignFileResult> {
   return requireDesignAi('保存').saveDesignFile(input);
+}
+
+async function exportThroughBridge(
+  input: SaveDesignFileInput,
+): Promise<ExportPageDescriptionResult> {
+  return requireDesignAi('导出').exportPageDescription(input);
 }
 
 async function renameThroughBridge(
@@ -291,6 +305,7 @@ function AppContent({
   openDesignFileAt = openAtThroughBridge,
   createDesignFile = createThroughBridge,
   saveDesignFile = saveThroughBridge,
+  exportPageDescription = exportThroughBridge,
   renameDesignFile = renameThroughBridge,
   deleteDesignFile = deleteThroughBridge,
   chooseImageAsset = chooseImageThroughBridge,
@@ -309,6 +324,10 @@ function AppContent({
   );
   /** Correction prompt for an invalid property draft, shown across tabs. */
   const [inputNotice, setInputNotice] = useState<string | null>(null);
+  const [exportNotice, setExportNotice] = useState<{
+    message: string;
+    failed: boolean;
+  } | null>(null);
   const invalidDraftsRef = useRef(new Map<string, string>());
   // Draft changes live in the ref so action handlers see them synchronously;
   // this revision only makes the open-draft state visible to render.
@@ -347,11 +366,12 @@ function AppContent({
   }, []);
   const [opening, setOpening] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [managing, setManaging] = useState(false);
   const [closingProject, setClosingProject] = useState(false);
   const managingRef = useRef(false);
   const closingProjectRef = useRef(false);
-  const busy = opening || creating || managing || closingProject;
+  const busy = opening || creating || exporting || managing || closingProject;
 
   const activeProject = activeProjectOf(workspace);
   const editorState = activeProject?.state ?? initialEditorState;
@@ -566,6 +586,41 @@ function AppContent({
       commitOpenPreview();
     }
     await flush();
+  };
+
+  const handleExport = async () => {
+    if (draftRegistry.promptFirstInvalid()) {
+      return;
+    }
+    commitOpenPreview();
+    const state = editorStateRef.current;
+    const document = documentOf(state);
+    if (document === null) {
+      return;
+    }
+    setExporting(true);
+    setExportNotice(null);
+    try {
+      const result = await exportPageDescription({
+        document,
+        filePath: state.filePath,
+      });
+      setExportNotice(
+        result.status === 'exported'
+          ? { message: `已导出页面 JSON 到 ${result.filePath}`, failed: false }
+          : {
+              message: result.errors[0]?.message ?? '无法导出页面 JSON',
+              failed: true,
+            },
+      );
+    } catch (error) {
+      setExportNotice({
+        message: `无法导出页面 JSON：${errorMessage(error)}`,
+        failed: true,
+      });
+    } finally {
+      setExporting(false);
+    }
   };
 
   /** Reads a known design file and applies its result to the workspace. */
@@ -970,6 +1025,12 @@ function AppContent({
     });
   };
 
+  const handleTransform = (operation: ElementTransform) => {
+    updateActiveEditor((current) =>
+      transformSelectionInState(current, operation),
+    );
+  };
+
   const handleCreateElement = (creation: CanvasCreation) => {
     const { type, bounds } = creation;
     updateActiveEditor((current) => {
@@ -1102,6 +1163,21 @@ function AppContent({
   return (
     <PropertyDraftContext.Provider value={draftRegistry}>
       <div className="flex h-full flex-col overflow-hidden bg-[#F6F6F6] text-[#1A1A1A]">
+        {exportNotice === null ? null : (
+          <div
+            role={exportNotice.failed ? 'alert' : 'status'}
+            className="flex items-center justify-between gap-2 px-5 pt-3 text-xs"
+          >
+            <p className="break-all">{exportNotice.message}</p>
+            <button
+              type="button"
+              onClick={() => setExportNotice(null)}
+              className="cursor-pointer"
+            >
+              关闭
+            </button>
+          </div>
+        )}
         {inputNotice === null ? null : (
           <section
             className="diagnostics input-notice"
@@ -1204,6 +1280,7 @@ function AppContent({
               onRetryShader={retryShaders}
               onChooseImage={handleChooseImage}
               selectionIds={selectionIdsOf(editorState)}
+              collapsedLayerIds={editorState.collapsedLayerIds}
               inspectorExpanded={inspectorExpandedOf(editorState)}
               tabBar={tabBar}
               documentName={documentName(
@@ -1215,6 +1292,7 @@ function AppContent({
               busy={busy}
               onOpen={handleOpen}
               onCreate={handleCreate}
+              onExport={handleExport}
               onSelect={handleSelect}
               onSelectMany={handleSelectMany}
               onToggleInspector={handleToggleInspector}
@@ -1226,8 +1304,19 @@ function AppContent({
               onCommitProperty={handleCommitProperty}
               onCancelProperty={handleCancelProperty}
               onAlign={handleAlign}
+              onTransform={handleTransform}
               onAddChild={handleAddChild}
               onRename={handleRename}
+              onSetLayerCollapsed={(id, collapsed) =>
+                updateActiveEditor((current) =>
+                  setLayerCollapsed(current, id, collapsed),
+                )
+              }
+              onToggleLayerVisibility={(id) =>
+                updateActiveEditor((current) =>
+                  toggleLayerVisibility(commitPreviewInState(current), id),
+                )
+              }
               onPlaceElement={handlePlaceElement}
               onDelete={handleDelete}
               canUndo={canUndoOf(editorState)}

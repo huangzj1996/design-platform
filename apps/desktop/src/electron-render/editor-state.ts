@@ -5,12 +5,15 @@ import {
 } from '@design-ai/design-schema';
 import {
   createEditorSession,
+  findElement,
+  updateElement,
   type CanvasPlacement,
   type EditorCommand,
   type EditorSession,
   type EditorSnapshot,
   type ElementPosition,
   type ElementPreview,
+  type ElementTransform,
 } from '@design-ai/editor-core';
 import { errorMessage } from './error-message';
 import type { LayerDropPlacement } from './layer-drop';
@@ -48,6 +51,8 @@ export interface EditorState {
   session: EditorSession | null;
   /** Latest published session snapshot, mirrored into React state. */
   snapshot: EditorSnapshot | null;
+  /** Branches collapsed in this tab's layer tree. */
+  collapsedLayerIds: ReadonlySet<string>;
   /** Save target of a native document; `null` for an unsaved import. */
   filePath: string | null;
   /** Pencil source of an imported draft, shown until the draft is saved. */
@@ -68,6 +73,7 @@ export interface EditorState {
 export const initialEditorState: EditorState = {
   session: null,
   snapshot: null,
+  collapsedLayerIds: new Set(),
   filePath: null,
   sourcePath: null,
   diagnostics: [],
@@ -140,6 +146,7 @@ function withDocument(
     ...state,
     session,
     snapshot: session.getSnapshot(),
+    collapsedLayerIds: new Set(),
     sourcePath: null,
     diagnostics: [],
     warnings: [],
@@ -347,7 +354,7 @@ export function placeElementInState(
   state: EditorState,
   placement: LayerDropPlacement,
 ): EditorState {
-  return applyDocumentCommand(
+  const next = applyDocumentCommand(
     state,
     {
       type: 'place-element',
@@ -358,6 +365,53 @@ export function placeElementInState(
       preserveCanvasPosition: placement.preserveCanvasPosition,
     },
     MOVE_FAILURE_TITLE,
+  );
+  if (
+    documentOf(next) !== documentOf(state) &&
+    placement.parentId !== null &&
+    placement.beforeId === undefined &&
+    placement.afterId === undefined
+  ) {
+    return setLayerCollapsed(next, placement.parentId, false);
+  }
+  return next;
+}
+
+export function setLayerCollapsed(
+  state: EditorState,
+  id: string,
+  collapsed: boolean,
+): EditorState {
+  if (state.collapsedLayerIds.has(id) === collapsed) {
+    return state;
+  }
+  const collapsedLayerIds = new Set(state.collapsedLayerIds);
+  if (collapsed) {
+    collapsedLayerIds.add(id);
+  } else {
+    collapsedLayerIds.delete(id);
+  }
+  return { ...state, collapsedLayerIds };
+}
+
+export function toggleLayerVisibility(
+  state: EditorState,
+  id: string,
+): EditorState {
+  const document = documentOf(state);
+  const element = document === null ? undefined : findElement(document, id);
+  if (document === null || element === undefined) {
+    return state;
+  }
+  return applyDocumentCommand(
+    state,
+    {
+      type: 'replace-document',
+      document: updateElement(document, id, {
+        enabled: element.enabled === false,
+      }),
+    },
+    PROPERTY_FAILURE_TITLE,
   );
 }
 
@@ -436,6 +490,18 @@ export function commitPreviewInState(state: EditorState): EditorState {
   return applyDocumentCommand(
     state,
     { type: 'commit-preview' },
+    PROPERTY_FAILURE_TITLE,
+  );
+}
+
+/** Applies one position tool to the current selection as a single edit. */
+export function transformSelectionInState(
+  state: EditorState,
+  operation: ElementTransform,
+): EditorState {
+  return applyDocumentCommand(
+    commitPreviewInState(state),
+    { type: 'transform-selection', operation },
     PROPERTY_FAILURE_TITLE,
   );
 }

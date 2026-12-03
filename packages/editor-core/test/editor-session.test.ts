@@ -1,5 +1,10 @@
-import { validateDesignDocument } from '@design-ai/design-schema';
+import {
+  exportVisibleDesignDocument,
+  layoutDesignDocument,
+  validateDesignDocument,
+} from '@design-ai/design-schema';
 import { describe, expect, it, vi } from 'vitest';
+import { updateElement } from '../src/document/edit';
 import type { ElementPosition } from '../src/document/move';
 import {
   createEditorSession,
@@ -15,6 +20,64 @@ function documentFrom(input: unknown) {
   }
   return result.document;
 }
+
+it('preserves a lost fit size across hidden edits, export, undo and reopening', () => {
+  const design = documentFrom({
+    version: 2,
+    children: [
+      {
+        id: 'frame',
+        type: 'frame',
+        layout: 'horizontal',
+        width: 100,
+        height: 'fit_content',
+        children: [
+          { id: 'fixed', type: 'rectangle', width: 20, height: 40 },
+          {
+            id: 'fill',
+            type: 'rectangle',
+            width: 20,
+            height: 'fill_container',
+          },
+        ],
+      },
+    ],
+  });
+  const session = createEditorSession(design);
+  const patch = (fields: Record<string, unknown>) => {
+    const current = session.getSnapshot().document;
+    session.dispatch({
+      type: 'replace-document',
+      document: updateElement(current, 'fixed', fields),
+    });
+    return session.getSnapshot().document;
+  };
+
+  const hidden = patch({ enabled: false });
+  expect(hidden.layoutFallbacks).toEqual({ frame: { height: 40 } });
+  const edited = patch({ height: 80 });
+  const reopened = documentFrom(JSON.parse(JSON.stringify(edited)));
+  const root = layoutDesignDocument(reopened).roots[0];
+  expect(root.box.height).toBe(40);
+  expect(
+    root.children.map(({ element, box }) => [element.id, box.x, box.height]),
+  ).toEqual([['fill', 0, 40]]);
+  const page = exportVisibleDesignDocument(reopened);
+  expect(page.children[0]).toMatchObject({
+    height: 40,
+    children: [{ id: 'fill' }],
+  });
+  expect(page).not.toHaveProperty('layoutFallbacks');
+  expect(validateDesignDocument(page).ok).toBe(true);
+
+  const shown = patch({ enabled: true });
+  expect(shown.layoutFallbacks).toBeUndefined();
+  expect(layoutDesignDocument(shown).roots[0].box.height).toBe(80);
+  session.dispatch({ type: 'undo' });
+  expect(
+    layoutDesignDocument(session.getSnapshot().document).roots[0].box.height,
+  ).toBe(40);
+});
 
 const document = documentFrom({
   version: 2,

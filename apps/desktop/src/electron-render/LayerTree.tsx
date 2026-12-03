@@ -1,7 +1,10 @@
 import type { DesignDocument, DesignElement } from '@design-ai/design-schema';
 import {
   ChevronDown,
+  ChevronRight,
   Circle,
+  Eye,
+  EyeOff,
   Frame,
   Sparkles,
   Square,
@@ -9,6 +12,13 @@ import {
   Type,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { ControlTooltip } from '@/components/control-tooltip';
+import { Button } from '@/components/ui/button';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
 import { ELEMENT_TYPE_LABELS, elementLabel } from './element-labels';
 import type { LayerDropPlacement, LayerDropZone } from './layer-drop';
@@ -35,22 +45,14 @@ function ElementTypeIcon({ element }: { element: DesignElement }) {
 
 interface LayerRowIconsProps {
   element: DesignElement;
-  hasChildren: boolean;
   selected: boolean;
 }
 
-/** The disclosure and type icons shared by the display and editing rows. */
-function LayerRowIcons({ element, hasChildren, selected }: LayerRowIconsProps) {
+/** Indentation and type icon shared by the display and editing rows. */
+function LayerRowIcons({ element, selected }: LayerRowIconsProps) {
   return (
     <>
-      <span
-        className={cn(
-          'flex w-3.5 shrink-0 items-center justify-center',
-          selected ? 'text-inherit' : 'text-[#94A3B8]',
-        )}
-      >
-        {hasChildren ? <ChevronDown size={14} /> : null}
-      </span>
+      <span className="w-3.5 shrink-0" aria-hidden="true" />
       <span
         className={cn(
           'flex shrink-0 items-center',
@@ -67,10 +69,14 @@ interface LayerTreeItemProps {
   element: DesignElement;
   depth: number;
   selectionIds: readonly string[];
+  collapsedLayerIds: ReadonlySet<string>;
+  ancestorHidden: boolean;
   draggingId: string | null;
   dropZone: LayerDropZone | null;
   dropZoneById: ReadonlyMap<string, LayerDropZone>;
   onRename: (id: string, name: string) => void;
+  onSetLayerCollapsed: (id: string, collapsed: boolean) => void;
+  onToggleLayerVisibility: (id: string) => void;
   onDragStart: (
     event: React.PointerEvent<HTMLElement>,
     element: DesignElement,
@@ -82,16 +88,25 @@ function LayerTreeItem({
   element,
   depth,
   selectionIds,
+  collapsedLayerIds,
+  ancestorHidden,
   draggingId,
   dropZone,
   dropZoneById,
   onRename,
+  onSetLayerCollapsed,
+  onToggleLayerVisibility,
   onDragStart,
   onRowClick,
 }: LayerTreeItemProps) {
   const selected = selectionIds.includes(element.id);
   const label = elementLabel(element);
   const children = element.type === 'frame' ? (element.children ?? []) : [];
+  const collapsed = collapsedLayerIds.has(element.id);
+  const enabled = element.enabled !== false;
+  const hidden = ancestorHidden || !enabled;
+  const DisclosureIcon = collapsed ? ChevronRight : ChevronDown;
+  const VisibilityIcon = enabled ? Eye : EyeOff;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   /** Whether this edit already committed or cancelled, so blur cannot repeat. */
@@ -127,12 +142,23 @@ function LayerTreeItem({
     paddingLeft: `${8 + depth * 12}px`,
     paddingRight: 32,
   };
-  const selectedRowClasses =
-    'rounded-lg bg-layer-selected text-layer-selected-foreground';
-  const idleRowClasses = 'rounded-lg text-[#1F2937]';
+  const selectedRowClasses = cn(
+    'rounded-lg bg-layer-selected',
+    ancestorHidden ? 'text-muted-foreground' : 'text-layer-selected-foreground',
+  );
+  const idleRowClasses = cn(
+    'rounded-lg',
+    hidden ? 'text-muted-foreground' : 'text-[#1F2937]',
+  );
   const insideDropClasses = 'bg-[#EFF6FF] ring-2 ring-inset ring-[#4592FF]';
+  const rowActionClasses = cn(
+    'absolute inset-y-0 h-full cursor-pointer rounded-sm',
+    selected && !ancestorHidden
+      ? 'text-layer-selected-foreground hover:bg-transparent hover:text-layer-selected-foreground'
+      : 'text-muted-foreground',
+  );
 
-  return (
+  const item = (
     <li
       data-layer-id={element.id}
       data-selected={selected ? 'true' : 'false'}
@@ -159,11 +185,7 @@ function LayerTreeItem({
             )}
             style={rowStyle}
           >
-            <LayerRowIcons
-              element={element}
-              hasChildren={children.length > 0}
-              selected={selected}
-            />
+            <LayerRowIcons element={element} selected={selected} />
             <input
               autoFocus
               data-testid="layer-name-input"
@@ -191,64 +213,102 @@ function LayerTreeItem({
             />
           </div>
         ) : (
-          <button
-            type="button"
-            className={cn(
-              // touch-none keeps a touch or pen press from turning into a
-              // native pan that would cancel the drag.
-              'layer-row group flex h-7 w-full cursor-pointer touch-none items-center gap-1.5 text-left text-[12px] transition-colors',
-              selected
-                ? selectedRowClasses
-                : cn(idleRowClasses, 'group-hover/layer:bg-layer-hover'),
-              dropZone === 'inside' && insideDropClasses,
-            )}
-            style={rowStyle}
-            onClick={(event) =>
-              onRowClick(element.id, isAdditiveSelection(event))
-            }
-            onPointerDown={(event) => onDragStart(event, element)}
-            aria-pressed={selected}
-            title={ELEMENT_TYPE_LABELS[element.type]}
-          >
-            <LayerRowIcons
-              element={element}
-              hasChildren={children.length > 0}
-              selected={selected}
-            />
-            <span
-              className="layer-label truncate"
-              onDoubleClick={(event) => {
-                event.stopPropagation();
-                startEditing();
-              }}
+          <ControlTooltip content={ELEMENT_TYPE_LABELS[element.type]}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className={cn(
+                // touch-none keeps a touch or pen press from turning into a
+                // native pan that would cancel the drag.
+                'layer-row group flex h-7 w-full cursor-pointer touch-none justify-start gap-1.5 text-left text-[12px] font-normal hover:bg-transparent hover:text-inherit',
+                selected
+                  ? selectedRowClasses
+                  : cn(idleRowClasses, 'group-hover/layer:bg-layer-hover'),
+                ancestorHidden && 'hover:text-muted-foreground',
+                dropZone === 'inside' && insideDropClasses,
+              )}
+              style={rowStyle}
+              onClick={(event) =>
+                onRowClick(element.id, isAdditiveSelection(event))
+              }
+              onPointerDown={(event) => onDragStart(event, element)}
+              aria-pressed={selected}
+              aria-description={ancestorHidden ? '父级画框已隐藏' : undefined}
             >
-              {label}
-            </span>
-          </button>
+              <LayerRowIcons element={element} selected={selected} />
+              <span
+                className="layer-label truncate"
+                onDoubleClick={(event) => {
+                  event.stopPropagation();
+                  startEditing();
+                }}
+              >
+                {label}
+              </span>
+            </Button>
+          </ControlTooltip>
+        )}
+        {children.length > 0 ? (
+          <CollapsibleTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className={cn(rowActionClasses, 'w-3.5')}
+              style={{ left: rowStyle.paddingLeft }}
+              aria-label={`${collapsed ? '展开' : '折叠'} ${label}`}
+            >
+              <DisclosureIcon data-icon="inline-start" aria-hidden="true" />
+            </Button>
+          </CollapsibleTrigger>
+        ) : null}
+        {ancestorHidden ? null : (
+          <ControlTooltip content={enabled ? '隐藏图层' : '显示图层'}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className={cn(
+                rowActionClasses,
+                'right-1.5 w-6 opacity-0 transition group-hover/layer:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100',
+              )}
+              aria-label={`${enabled ? '隐藏' : '显示'} ${label}`}
+              onClick={() => onToggleLayerVisibility(element.id)}
+            >
+              <VisibilityIcon data-icon="inline-start" aria-hidden="true" />
+            </Button>
+          </ControlTooltip>
         )}
       </div>
       {children.length > 0 ? (
-        <ul
-          className={cn(
-            'layer-children',
-            selected && 'rounded-lg bg-layer-descendants',
-          )}
-        >
-          {children.map((child) => (
-            <LayerTreeItem
-              key={child.id}
-              element={child}
-              depth={depth + 1}
-              selectionIds={selectionIds}
-              draggingId={draggingId}
-              dropZone={dropZoneById.get(child.id) ?? null}
-              dropZoneById={dropZoneById}
-              onRename={onRename}
-              onDragStart={onDragStart}
-              onRowClick={onRowClick}
-            />
-          ))}
-        </ul>
+        <CollapsibleContent asChild>
+          <ul
+            className={cn(
+              'layer-children',
+              selected && 'rounded-lg bg-layer-descendants',
+            )}
+          >
+            {children.map((child) => (
+              <LayerTreeItem
+                key={child.id}
+                element={child}
+                depth={depth + 1}
+                selectionIds={selectionIds}
+                collapsedLayerIds={collapsedLayerIds}
+                ancestorHidden={hidden}
+                draggingId={draggingId}
+                dropZone={dropZoneById.get(child.id) ?? null}
+                dropZoneById={dropZoneById}
+                onRename={onRename}
+                onSetLayerCollapsed={onSetLayerCollapsed}
+                onToggleLayerVisibility={onToggleLayerVisibility}
+                onDragStart={onDragStart}
+                onRowClick={onRowClick}
+              />
+            ))}
+          </ul>
+        </CollapsibleContent>
       ) : null}
       {dropZone === 'after' ? (
         <span
@@ -258,13 +318,27 @@ function LayerTreeItem({
       ) : null}
     </li>
   );
+  return children.length > 0 ? (
+    <Collapsible
+      asChild
+      open={!collapsed}
+      onOpenChange={(open) => onSetLayerCollapsed(element.id, !open)}
+    >
+      {item}
+    </Collapsible>
+  ) : (
+    item
+  );
 }
 
 export interface LayerTreeProps {
   document: DesignDocument | null;
   selectionIds: readonly string[];
+  collapsedLayerIds: ReadonlySet<string>;
   onSelect: (id: string, additive?: boolean) => void;
   onRename: (id: string, name: string) => void;
+  onSetLayerCollapsed: (id: string, collapsed: boolean) => void;
+  onToggleLayerVisibility: (id: string) => void;
   /** Commits one panel placement as a single edit. */
   onPlaceElement: (placement: LayerDropPlacement) => void;
 }
@@ -272,8 +346,11 @@ export interface LayerTreeProps {
 export function LayerTree({
   document,
   selectionIds,
+  collapsedLayerIds,
   onSelect,
   onRename,
+  onSetLayerCollapsed,
+  onToggleLayerVisibility,
   onPlaceElement,
 }: LayerTreeProps) {
   const elements = document?.children ?? [];
@@ -315,10 +392,14 @@ export function LayerTree({
               element={element}
               depth={0}
               selectionIds={selectionIds}
+              collapsedLayerIds={collapsedLayerIds}
+              ancestorHidden={false}
               draggingId={draggingId}
               dropZone={dropZoneById.get(element.id) ?? null}
               dropZoneById={dropZoneById}
               onRename={onRename}
+              onSetLayerCollapsed={onSetLayerCollapsed}
+              onToggleLayerVisibility={onToggleLayerVisibility}
               onDragStart={(event, element) => begin(event, element.id)}
               onRowClick={handleRowClick}
             />

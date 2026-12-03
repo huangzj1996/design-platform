@@ -14,6 +14,7 @@ import {
   resolveProjectDirectory,
 } from './create-design-file';
 import { readDesignFile } from './read-design-file';
+import { exportPageDescription } from './export-page-description';
 import { DesignFileSaver } from './save-design-file';
 import { SessionStore } from './session-store';
 import {
@@ -30,6 +31,7 @@ import {
   CREATE_DESIGN_FILE_CHANNEL,
   DELETE_DESIGN_FILE_CHANNEL,
   DesktopDiagnosticCodes,
+  EXPORT_PAGE_DESCRIPTION_CHANNEL,
   LOAD_IMAGE_ASSETS_CHANNEL,
   LOAD_SESSION_CHANNEL,
   LOAD_SHADER_ASSETS_CHANNEL,
@@ -216,6 +218,10 @@ const registerDesignFileHandlers = (projectDirectory: string) => {
     confirmedCloseWindows.add(browserWindow);
     browserWindow.close();
   });
+
+  ipcMain.handle(EXPORT_PAGE_DESCRIPTION_CHANNEL, (_event, input: unknown) =>
+    exportPageDescription(input, projectDirectory),
+  );
 
   ipcMain.handle(RENAME_DESIGN_FILE_CHANNEL, (_event, input: unknown) =>
     renameDesignFile(input),

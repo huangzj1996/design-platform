@@ -12,6 +12,7 @@ import {
   it,
   vi,
 } from 'vitest';
+import { TooltipProvider } from '../src/electron-render/components/ui/tooltip';
 import { initialEditorState } from '../src/electron-render/editor-state';
 import { TabBar } from '../src/electron-render/TabBar';
 import type { ProjectTab } from '../src/electron-render/workspace';
@@ -60,15 +61,17 @@ beforeEach(async () => {
   root = createRoot(container);
   await act(async () => {
     root.render(
-      <TabBar
-        activeTabId="project-1"
-        projects={projects}
-        busy={false}
-        onSelectHome={onSelectHome}
-        onSelectProject={onSelectProject}
-        onCloseProject={onCloseProject}
-        onCreate={onCreate}
-      />,
+      <TooltipProvider delayDuration={0}>
+        <TabBar
+          activeTabId="project-1"
+          projects={projects}
+          busy={false}
+          onSelectHome={onSelectHome}
+          onSelectProject={onSelectProject}
+          onCloseProject={onCloseProject}
+          onCreate={onCreate}
+        />
+      </TooltipProvider>,
     );
   });
 });
@@ -91,6 +94,35 @@ function closeButton(label: string): HTMLButtonElement {
 }
 
 describe('tab close affordance', () => {
+  it('shows a tooltip on hover and dismisses it with Escape', async () => {
+    const trigger = container.querySelector('[data-testid="tab-create"]')!;
+    await act(async () => {
+      trigger.dispatchEvent(
+        new PointerEvent('pointermove', {
+          bubbles: true,
+          pointerType: 'mouse',
+        }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(
+      '新建设计稿',
+    );
+    await act(async () => {
+      trigger.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Escape',
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
   it('hides each close control until its own tab is hovered or focused', () => {
     for (const label of ['A.json', 'B.json']) {
       const close = closeButton(label);

@@ -7,6 +7,7 @@ export {
   type FrameAlignmentCell,
 } from './document/alignment';
 export {
+  DEFAULT_ICON_SIZE,
   DEFAULT_STROKE_COLOR,
   addElement,
   createBlankDocument,
@@ -39,6 +40,7 @@ export {
   type ElementPlacement,
   type ElementPosition,
 } from './document/move';
+export type { ElementTransform } from './document/transform';
 export {
   PencilDiagnosticCodes,
   type PencilDiagnosticCode,

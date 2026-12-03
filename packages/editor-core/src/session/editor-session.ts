@@ -22,6 +22,11 @@ import {
   type ElementPlacement,
   type ElementPosition,
 } from '../document/move';
+import {
+  transformElements,
+  type ElementTransform,
+} from '../document/transform';
+
 type FrameElement = Extract<DesignElement, { type: 'frame' }>;
 
 /** How many design document snapshots one session keeps for undo. */
@@ -51,6 +56,7 @@ export type EditorCommand =
   | { type: 'select'; elementIds: readonly string[] }
   | { type: 'set-inspector-expanded'; expanded: boolean }
   | { type: 'replace-document'; document: DesignDocument }
+  | { type: 'transform-selection'; operation: ElementTransform }
   | {
       type: 'move-element';
       elementId: string;
@@ -598,6 +604,14 @@ export function createEditorSession(document: DesignDocument): EditorSession {
           return setInspectorExpanded(command.expanded);
         case 'replace-document':
           return replaceDocument(command.document);
+        case 'transform-selection':
+          return commitDocument(
+            transformElements(
+              snapshot.document,
+              snapshot.selectedElementIds,
+              command.operation,
+            ),
+          );
         case 'move-element':
           return moveElementCommand(command);
         case 'move-element-to':

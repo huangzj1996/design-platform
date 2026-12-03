@@ -4,6 +4,7 @@ import {
   type ElementAlignment,
   type ElementPatch,
   type ElementPreview,
+  type ElementTransform,
 } from '@design-ai/editor-core';
 import { CircleUser, Menu, PanelLeft, Play } from 'lucide-react';
 import {
@@ -15,6 +16,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
+import { ControlTooltip } from '@/components/control-tooltip';
 import { Canvas } from './Canvas';
 import {
   DEFAULT_CANVAS_VIEWPORT,
@@ -68,16 +70,17 @@ interface SidebarToggleProps {
 
 function SidebarToggle({ open, onToggle }: SidebarToggleProps) {
   return (
-    <button
-      type="button"
-      aria-label="切换图层面板"
-      aria-pressed={open}
-      title="切换图层面板"
-      onClick={onToggle}
-      className={SIDEBAR_TOGGLE_CLASS}
-    >
-      <PanelLeft size={16} strokeWidth={2} />
-    </button>
+    <ControlTooltip content="切换图层面板">
+      <button
+        type="button"
+        aria-label="切换图层面板"
+        aria-pressed={open}
+        onClick={onToggle}
+        className={SIDEBAR_TOGGLE_CLASS}
+      >
+        <PanelLeft size={16} strokeWidth={2} />
+      </button>
+    </ControlTooltip>
   );
 }
 
@@ -117,6 +120,7 @@ export interface EditorProps {
   onChooseImage: () => Promise<string | undefined>;
   /** Selected element ids in selection order. */
   selectionIds: readonly string[];
+  collapsedLayerIds: ReadonlySet<string>;
   /** The active tab's inspector expansion, owned by its session snapshot. */
   inspectorExpanded: boolean;
   /** The shared top tab bar, rendered in the editor window chrome. */
@@ -126,6 +130,7 @@ export interface EditorProps {
   busy: boolean;
   onOpen: () => void;
   onCreate: () => void;
+  onExport: () => void;
   onSelect: (id: string | null, additive?: boolean) => void;
   onSelectMany: (ids: readonly string[], additive: boolean) => void;
   onToggleInspector: () => void;
@@ -141,9 +146,12 @@ export interface EditorProps {
   /** Discards the property preview. */
   onCancelProperty: () => void;
   onAlign: (alignment: ElementAlignment) => void;
+  onTransform: (operation: ElementTransform) => void;
   onAddChild: (type: ElementType) => void;
   /** Commits an inline layer rename as one edit. */
   onRename: (id: string, name: string) => void;
+  onSetLayerCollapsed: (id: string, collapsed: boolean) => void;
+  onToggleLayerVisibility: (id: string) => void;
   /** Commits one layer panel placement as one edit. */
   onPlaceElement: (placement: LayerDropPlacement) => void;
   onDelete: () => void;
@@ -175,6 +183,7 @@ export function Editor({
   onRetryShader,
   onChooseImage,
   selectionIds,
+  collapsedLayerIds,
   inspectorExpanded,
   tabBar,
   documentName,
@@ -182,6 +191,7 @@ export function Editor({
   busy,
   onOpen,
   onCreate,
+  onExport,
   onSelect,
   onSelectMany,
   onToggleInspector,
@@ -193,8 +203,11 @@ export function Editor({
   onCommitProperty,
   onCancelProperty,
   onAlign,
+  onTransform,
   onAddChild,
   onRename,
+  onSetLayerCollapsed,
+  onToggleLayerVisibility,
   onPlaceElement,
   onDelete,
   canUndo,
@@ -548,22 +561,22 @@ export function Editor({
                   }
                 }}
               >
-                <summary
-                  aria-label="更多操作"
-                  title="更多操作"
-                  data-testid="file-actions-toggle"
-                  className={`${SIDEBAR_TOGGLE_CLASS} list-none [&::-webkit-details-marker]:hidden`}
-                >
-                  <Menu size={16} strokeWidth={2} />
-                </summary>
+                <ControlTooltip content="更多操作">
+                  <summary
+                    aria-label="更多操作"
+                    data-testid="file-actions-toggle"
+                    className={`${SIDEBAR_TOGGLE_CLASS} list-none [&::-webkit-details-marker]:hidden`}
+                  >
+                    <Menu size={16} strokeWidth={2} />
+                  </summary>
+                </ControlTooltip>
                 <div className="absolute top-full left-0 mt-1 flex w-52 flex-col gap-1 rounded-xl border border-[#ECECEE] bg-white p-2 shadow-[0_4px_18px_#00000014]">
                   <div className="flex items-center justify-between gap-2 px-2 py-1">
-                    <span
-                      className="truncate text-xs font-medium"
-                      title={documentName}
-                    >
-                      {documentName}
-                    </span>
+                    <ControlTooltip content={documentName}>
+                      <span className="truncate text-xs font-medium">
+                        {documentName}
+                      </span>
+                    </ControlTooltip>
                     {saveStatus === null ? null : (
                       <span
                         data-testid="save-status"
@@ -588,6 +601,14 @@ export function Editor({
                     className={`${FILE_MENU_ITEM_CLASS} disabled:cursor-progress disabled:opacity-60`}
                   >
                     新建设计稿
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => runFileAction(onExport)}
+                    disabled={busy || document === null}
+                    className={`${FILE_MENU_ITEM_CLASS} disabled:cursor-not-allowed disabled:opacity-40`}
+                  >
+                    导出页面 JSON
                   </button>
                   <button
                     type="button"
@@ -659,8 +680,11 @@ export function Editor({
                     <LayerTree
                       document={document}
                       selectionIds={selectionIds}
+                      collapsedLayerIds={collapsedLayerIds}
                       onSelect={onSelect}
                       onRename={onRename}
+                      onSetLayerCollapsed={onSetLayerCollapsed}
+                      onToggleLayerVisibility={onToggleLayerVisibility}
                       onPlaceElement={onPlaceElement}
                     />
                   </div>
@@ -732,34 +756,38 @@ export function Editor({
                   : 'right-[calc(2rem+var(--inspector-width))]'
               }`}
             >
-              <button
-                type="button"
-                aria-label="缩小"
-                title="缩小"
-                data-testid="zoom-out"
-                disabled={viewport.scale <= ZOOM_LEVELS[0]}
-                onClick={() => zoomBy(-1)}
-                className="cursor-pointer text-[24px] leading-none font-light text-[#666971] transition-colors hover:text-[#1A1A1A] disabled:cursor-not-allowed disabled:text-[#C2C3C9]"
-              >
-                −
-              </button>
+              <ControlTooltip content="缩小">
+                <button
+                  type="button"
+                  aria-label="缩小"
+                  data-testid="zoom-out"
+                  disabled={viewport.scale <= ZOOM_LEVELS[0]}
+                  onClick={() => zoomBy(-1)}
+                  className="cursor-pointer text-[24px] leading-none font-light text-[#666971] transition-colors hover:text-[#1A1A1A] disabled:cursor-not-allowed disabled:text-[#C2C3C9]"
+                >
+                  −
+                </button>
+              </ControlTooltip>
               <span
                 data-testid="zoom-percentage"
                 className="text-[14px] font-medium text-[#575A62]"
               >
                 {zoomPercent}%
               </span>
-              <button
-                type="button"
-                aria-label="放大"
-                title="放大"
-                data-testid="zoom-in"
-                disabled={viewport.scale >= ZOOM_LEVELS[ZOOM_LEVELS.length - 1]}
-                onClick={() => zoomBy(1)}
-                className="cursor-pointer text-[20px] leading-none font-normal text-[#666971] transition-colors hover:text-[#1A1A1A] disabled:cursor-not-allowed disabled:text-[#C2C3C9]"
-              >
-                +
-              </button>
+              <ControlTooltip content="放大">
+                <button
+                  type="button"
+                  aria-label="放大"
+                  data-testid="zoom-in"
+                  disabled={
+                    viewport.scale >= ZOOM_LEVELS[ZOOM_LEVELS.length - 1]
+                  }
+                  onClick={() => zoomBy(1)}
+                  className="cursor-pointer text-[20px] leading-none font-normal text-[#666971] transition-colors hover:text-[#1A1A1A] disabled:cursor-not-allowed disabled:text-[#C2C3C9]"
+                >
+                  +
+                </button>
+              </ControlTooltip>
             </div>
 
             {selectedElements.length === 0 ? null : (
@@ -781,6 +809,7 @@ export function Editor({
                 onCommitProperty={onCommitProperty}
                 onCancelProperty={onCancelProperty}
                 onAlign={onAlign}
+                onTransform={onTransform}
                 onAddChild={onAddChild}
                 onDelete={onDelete}
                 imageErrors={imageErrors}

@@ -10,6 +10,7 @@ import {
   Type,
 } from 'lucide-react';
 import { useState, type MouseEventHandler, type ReactNode } from 'react';
+import { ControlTooltip } from '@/components/control-tooltip';
 import type { CanvasCreationTool } from './canvas-engine';
 
 export type CanvasTool = 'pointer' | 'hand' | CanvasCreationTool;
@@ -42,17 +43,18 @@ function ToolButton({
   children,
 }: ToolButtonProps) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      aria-pressed={active}
-      title={label}
-      data-testid={testId}
-      onClick={onClick}
-      className={`${RAIL_BUTTON} ${active ? ACTIVE_BUTTON : ''}`}
-    >
-      {children}
-    </button>
+    <ControlTooltip content={label}>
+      <button
+        type="button"
+        aria-label={label}
+        aria-pressed={active}
+        data-testid={testId}
+        onClick={onClick}
+        className={`${RAIL_BUTTON} ${active ? ACTIVE_BUTTON : ''}`}
+      >
+        {children}
+      </button>
+    </ControlTooltip>
   );
 }
 
@@ -141,22 +143,23 @@ export function CanvasToolbar({
           >
             <ShapeIcon size={16} strokeWidth={2} />
           </ToolButton>
-          <button
-            type="button"
-            aria-label="形状菜单"
-            aria-expanded={menuOpen}
-            aria-haspopup="menu"
-            title="形状菜单"
-            data-testid="tool-expand"
-            onClick={() => setMenuOpen((open) => !open)}
-            className="flex h-4 w-full cursor-pointer items-center justify-center rounded-md text-[#242424] transition-colors hover:bg-[#F7F8FA]"
-          >
-            <ChevronDown
-              size={14}
-              strokeWidth={2}
-              className={`transition-transform ${menuOpen ? 'rotate-180' : ''}`}
-            />
-          </button>
+          <ControlTooltip content="形状菜单">
+            <button
+              type="button"
+              aria-label="形状菜单"
+              aria-expanded={menuOpen}
+              aria-haspopup="menu"
+              data-testid="tool-expand"
+              onClick={() => setMenuOpen((open) => !open)}
+              className="flex h-4 w-full cursor-pointer items-center justify-center rounded-md text-[#242424] transition-colors hover:bg-[#F7F8FA]"
+            >
+              <ChevronDown
+                size={14}
+                strokeWidth={2}
+                className={`transition-transform ${menuOpen ? 'rotate-180' : ''}`}
+              />
+            </button>
+          </ControlTooltip>
           <ToolButton
             active={tool === 'text'}
             label="文字工具"

@@ -16,13 +16,14 @@ import {
 } from 'vitest';
 import { App } from '../src/electron-render/App';
 import { readDesignFile } from '../src/electron-main/read-design-file';
+import { exportPageDescription } from '../src/electron-main/export-page-description';
 import { DesignFileSaver } from '../src/electron-main/save-design-file';
 import type {
   OpenDesignFileResult,
   SaveDesignFileInput,
   SaveDesignFileResult,
 } from '../src/electron-preload/contract';
-import { TestCanvasRegistry } from './test-canvas-engine';
+import { hasSceneNode, TestCanvasRegistry } from './test-canvas-engine';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -126,6 +127,9 @@ async function renderApp(): Promise<void> {
       <App
         openDesignFile={() => openDesignFile()}
         saveDesignFile={(input) => saveDesignFile(input)}
+        exportPageDescription={(input) =>
+          exportPageDescription(input, directory)
+        }
         subscribeCloseRequest={(listener) => {
           closeListeners.add(listener);
           return () => closeListeners.delete(listener);
@@ -484,5 +488,87 @@ describe('layer rename', () => {
     await clickButton('撤销');
     expect(layerLabel('alpha').textContent).toBe('甲');
     expect(buttonByText('撤销').disabled).toBe(true);
+  });
+});
+
+describe('layer tree controls', () => {
+  async function layerAction(id: string, action: string): Promise<void> {
+    const button = layerItem(id).querySelector<HTMLButtonElement>(
+      `:scope > div > button[aria-label^="${action} "]`,
+    );
+    expect(button?.hasAttribute('data-variant')).toBe(true);
+    await act(async () => button?.click());
+    await settle();
+  }
+
+  it('keeps a selected child in a collapsed branch without changing the canvas', async () => {
+    await startWithDocument('collapse.json', renameDocument);
+    await layerAction('board', '折叠');
+    expect(container.querySelector('[data-layer-id="chip"]')).toBeNull();
+    expect(hasSceneNode(canvas.engine?.scene ?? null, 'chip')).toBe(true);
+
+    await act(async () => canvas.engine?.tap('chip'));
+    expect(canvas.engine?.selection?.id).toBe('chip');
+    expect(container.querySelector('[data-layer-id="chip"]')).toBeNull();
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    await layerAction('board', '展开');
+    expect(layerItem('chip').getAttribute('data-selected')).toBe('true');
+  });
+
+  it('keeps hidden layers editable and undoable and saves them only in the design', async () => {
+    const filePath = await startWithDocument('visibility.json', renameDocument);
+    await selectLayer('chip');
+    await layerAction('chip', '隐藏');
+    expect(layerItem('chip').getAttribute('data-selected')).toBe('true');
+    expect(canvas.engine?.selection).toBeNull();
+    await layerAction('board', '隐藏');
+    expect(hasSceneNode(canvas.engine?.scene ?? null, 'board')).toBe(false);
+    expect(
+      layerItem('chip')
+        .querySelector('.layer-row')
+        ?.classList.contains('text-muted-foreground'),
+    ).toBe(true);
+    expect(
+      layerItem('chip').querySelector('button[aria-label^="显示 "]'),
+    ).toBeNull();
+    await clickButton('撤销');
+    expect(hasSceneNode(canvas.engine?.scene ?? null, 'board')).toBe(true);
+    expect(hasSceneNode(canvas.engine?.scene ?? null, 'chip')).toBe(false);
+    expect(
+      layerItem('chip').querySelector('button[aria-label^="显示 "]'),
+    ).not.toBeNull();
+    await clickButton('撤销');
+    expect(hasSceneNode(canvas.engine?.scene ?? null, 'chip')).toBe(true);
+    await clickButton('重做');
+
+    const x = container.querySelector<HTMLInputElement>(
+      '[data-testid="property-panel"] [aria-label="X"]',
+    );
+    if (x === null) {
+      throw new Error('Hidden layer is missing its X input');
+    }
+    await typeInto(x, '25');
+    await pressKey(x, 'Enter');
+
+    await clickButton('导出页面 JSON');
+    const page = await readSaved(path.join(directory, 'visibility.page.json'));
+    expect(findSaved(page.children, 'chip')).toBeUndefined();
+    expect(findSaved(page.children, 'board')).toBeDefined();
+
+    await requestClose();
+    const saved = await readSaved(filePath);
+    expect(findSaved(saved.children, 'chip')).toMatchObject({
+      enabled: false,
+      x: 25,
+    });
+
+    await act(async () => root.unmount());
+    await openJson(filePath);
+    await renderApp();
+    await clickButton('打开设计稿');
+    expect(hasSceneNode(canvas.engine?.scene ?? null, 'chip')).toBe(false);
+    await layerAction('chip', '显示');
+    expect(hasSceneNode(canvas.engine?.scene ?? null, 'chip')).toBe(true);
   });
 });

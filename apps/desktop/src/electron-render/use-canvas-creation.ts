@@ -1,5 +1,6 @@
 import type { LayoutBox } from '@design-ai/design-schema';
 import {
+  DEFAULT_ICON_SIZE,
   createDefaultElement,
   type ElementPosition,
 } from '@design-ai/editor-core';
@@ -12,7 +13,6 @@ import {
 } from 'react';
 import type { CanvasCreationTool, CanvasEngine } from './canvas-engine';
 
-const ICON_SIZE = 10;
 const DRAG_THRESHOLD = 3;
 
 type CanvasPointerEvent = ReactPointerEvent<HTMLDivElement>;
@@ -27,10 +27,10 @@ interface CreationGesture {
 
 function iconBounds(point: ElementPosition): LayoutBox {
   return {
-    x: point.x - ICON_SIZE / 2,
-    y: point.y - ICON_SIZE / 2,
-    width: ICON_SIZE,
-    height: ICON_SIZE,
+    x: point.x - DEFAULT_ICON_SIZE / 2,
+    y: point.y - DEFAULT_ICON_SIZE / 2,
+    width: DEFAULT_ICON_SIZE,
+    height: DEFAULT_ICON_SIZE,
   };
 }
 

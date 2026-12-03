@@ -12,6 +12,7 @@ import {
   type ElementAlignment,
   type ElementPatch,
   type ElementPreview,
+  type ElementTransform,
 } from '@design-ai/editor-core';
 import {
   AlignHorizontalJustifyCenter,
@@ -37,6 +38,7 @@ import {
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { lazy, Suspense, useId, useMemo, useState } from 'react';
+import { ControlTooltip } from '@/components/control-tooltip';
 import { cn } from '@/lib/utils';
 import { ELEMENT_TYPE_LABELS, selectionLabel } from './element-labels';
 import type { FillAssetControlProps } from './fill-control';
@@ -63,6 +65,7 @@ interface InspectorFieldsProps extends FillAssetControlProps {
   /** Discards the property preview. */
   onCancelProperty: () => void;
   onAlign: (alignment: ElementAlignment) => void;
+  onTransform: (operation: ElementTransform) => void;
   onAddChild: (type: ElementType) => void;
   onDelete: () => void;
 }
@@ -187,18 +190,18 @@ function AlignmentSection({
             className="grid h-[30px] grid-cols-3 gap-0.5 rounded-[7px] bg-[#F1F1F2] p-[3px]"
           >
             {buttons.map(({ alignment, label: buttonLabel, icon: Icon }) => (
-              <button
-                key={alignment}
-                type="button"
-                data-testid={`align-${alignment}`}
-                aria-label={buttonLabel}
-                title={buttonLabel}
-                disabled={!enabled}
-                onClick={() => onAlign(alignment)}
-                className="flex min-w-0 cursor-pointer items-center justify-center rounded-md text-[#54545A] enabled:hover:bg-[#E4E4E7] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <Icon size={15} aria-hidden="true" />
-              </button>
+              <ControlTooltip content={buttonLabel} key={alignment}>
+                <button
+                  type="button"
+                  data-testid={`align-${alignment}`}
+                  aria-label={buttonLabel}
+                  disabled={!enabled}
+                  onClick={() => onAlign(alignment)}
+                  className="flex min-w-0 cursor-pointer items-center justify-center rounded-md text-[#54545A] enabled:hover:bg-[#E4E4E7] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Icon size={15} aria-hidden="true" />
+                </button>
+              </ControlTooltip>
             ))}
           </div>
         ))}
@@ -214,16 +217,17 @@ function DisabledSections() {
         title="效果"
         testId="effects-section"
         action={
-          <button
-            type="button"
-            data-testid="effects-add"
-            aria-label="添加效果（暂不可用）"
-            title="添加效果（暂不可用）"
-            disabled
-            className={SECTION_ACTION_CLASS}
-          >
-            <Plus size={14} />
-          </button>
+          <ControlTooltip content="添加效果（暂不可用）">
+            <button
+              type="button"
+              data-testid="effects-add"
+              aria-label="添加效果（暂不可用）"
+              disabled
+              className={SECTION_ACTION_CLASS}
+            >
+              <Plus size={14} />
+            </button>
+          </ControlTooltip>
         }
       />
 
@@ -329,6 +333,7 @@ function InspectorFields({
   onCommitProperty,
   onCancelProperty,
   onAlign,
+  onTransform,
   onAddChild,
   onDelete,
   imageErrors,
@@ -370,6 +375,7 @@ function InspectorFields({
     onPreview: onPreviewProperties,
     onCommit: onCommitProperty,
     onCancel: onCancelProperty,
+    onTransform,
     imageErrors,
     shaderErrors,
     onRetryImage,
@@ -469,22 +475,29 @@ export function PropertiesPanel({
           ) : (
             <ElementTypeIcon element={single} />
           )}
-          <span className="truncate text-[13px] font-semibold" title={label}>
-            {label}
-          </span>
+          <ControlTooltip content={label}>
+            <span
+              data-testid="inspector-label"
+              tabIndex={0}
+              className="truncate text-[13px] font-semibold"
+            >
+              {label}
+            </span>
+          </ControlTooltip>
         </div>
-        <button
-          type="button"
-          data-testid="inspector-toggle"
-          aria-label={toggleLabel}
-          aria-expanded={expanded}
-          aria-controls={expanded ? contentId : undefined}
-          title={toggleLabel}
-          onClick={onToggle}
-          className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-[#6B7280] transition-colors hover:bg-[#ECEDEF]"
-        >
-          <ToggleIcon size={18} strokeWidth={1.75} aria-hidden="true" />
-        </button>
+        <ControlTooltip content={toggleLabel}>
+          <button
+            type="button"
+            data-testid="inspector-toggle"
+            aria-label={toggleLabel}
+            aria-expanded={expanded}
+            aria-controls={expanded ? contentId : undefined}
+            onClick={onToggle}
+            className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-[#6B7280] transition-colors hover:bg-[#ECEDEF]"
+          >
+            <ToggleIcon size={18} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        </ControlTooltip>
       </div>
       {expanded ? (
         <InspectorScrollArea id={contentId}>

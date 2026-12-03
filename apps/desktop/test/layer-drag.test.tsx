@@ -630,6 +630,13 @@ describe('layer panel drag and drop', () => {
     const filePath = await startWithDocument('panel-into.json', layerDocument);
     await selectLayer('beta');
 
+    const disclosure = layerItem('board').querySelector<HTMLButtonElement>(
+      'button[aria-expanded="true"]',
+    );
+    expect(disclosure).not.toBeNull();
+    await act(async () => disclosure?.click());
+    expect(layerIds()).not.toContain('chip');
+
     await panelDrag('beta', { rowId: 'board', zone: 'inside' });
 
     // Appended as the container's front-most child.
@@ -738,13 +745,13 @@ describe('layer panel drag and drop', () => {
     // A container cannot be dropped into itself or one of its descendants.
     await pointerDown('board');
     await pointerMoveRow('board', 'inside');
-    expect(layerRow('board').className).not.toContain('ring-2');
+    expect(layerRow('board').classList.contains('ring-2')).toBe(false);
     await pointerUp();
     expect(buttonByText('撤销').disabled).toBe(true);
 
     await pointerDown('board');
     await pointerMoveRow('stack', 'inside');
-    expect(layerRow('stack').className).not.toContain('ring-2');
+    expect(layerRow('stack').classList.contains('ring-2')).toBe(false);
     await pointerUp();
     expect(layerIds().slice(0, 3)).toEqual(['alpha', 'beta', 'board']);
     expect(buttonByText('撤销').disabled).toBe(true);
@@ -752,9 +759,9 @@ describe('layer panel drag and drop', () => {
     // Escape restores the preview and commits nothing.
     await pointerDown('chip');
     await pointerMoveRow('board', 'inside');
-    expect(layerRow('board').className).toContain('ring-2');
+    expect(layerRow('board').classList.contains('ring-2')).toBe(true);
     await pressEscape();
-    expect(layerRow('board').className).not.toContain('ring-2');
+    expect(layerRow('board').classList.contains('ring-2')).toBe(false);
     // The root target only exists while a drag is active.
     expect(
       container.querySelector('[data-testid="layer-root-drop"]'),
@@ -868,7 +875,7 @@ describe('layer panel drag and drop in auto layout', () => {
     // The inspector reports the arranged position for the same element id.
     await selectLayer('one');
     expect(propertyInput('X').value).toBe('60');
-    expect(propertyInput('X').disabled).toBe(true);
+    expect(propertyInput('X').disabled).toBe(false);
 
     await clickButton('撤销');
     expect(sceneBox('one')).toMatchObject({ x: 10, y: 110 });
@@ -1072,9 +1079,9 @@ describe('layer panel drag and drop in auto layout', () => {
     // Escape restores the preview without a history step.
     await pointerDown('one');
     await pointerMoveRow('row', 'inside');
-    expect(layerRow('row').className).toContain('ring-2');
+    expect(layerRow('row').classList.contains('ring-2')).toBe(true);
     await pressEscape();
-    expect(layerRow('row').className).not.toContain('ring-2');
+    expect(layerRow('row').classList.contains('ring-2')).toBe(false);
     await pointerUp();
     expect(layerIds().slice(1, 3)).toEqual(['row', 'one']);
     expect(buttonByText('撤销').disabled).toBe(true);

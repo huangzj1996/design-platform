@@ -11,13 +11,13 @@
 | `variables` | 可选，文档变量映射。省略时校验结果补为 `{}` |
 | `filePath`  | 可选，设计稿对应的操作系统绝对路径          |
 
+`layoutFallbacks` 是可选的根字段，按画框 ID 记录隐藏后暂时沿用的尺寸。例如 `{ "card": { "height": 40 } }` 表示卡片缺少高度依据时沿用 40。设计稿保存完整元素树。导出页面 JSON 时会过滤隐藏子树，使用实际沿用的固定尺寸，并省略 `enabled` 和 `layoutFallbacks`。
+
 `parseDesignDocument` 将 JSON 解析为值，再调用 `validateDesignDocument`。校验依次检查 JSON 语法、版本、字段和文档规则。字段按根、元素类型和嵌套对象各自的白名单检查。原生 v1 在 `$.version` 返回 `unsupported_version`。
 
 校验成功时，结果保留声明的字段、数组顺序和原始变量引用。可选字段保持省略，默认值在使用字段时生效。失败时，每条 `Diagnostic` 包含 `code`、`path` 和 `message`。路径以 `$` 开头，例如 `$.children[0].textStyle.width`。
 
 旧尺寸对象、平铺文字字段、`strokeWidth`、`strokeAlignment`、`visible`、`fillOpacity` 和 `clipContent` 均不属于 v2 白名单。
-
-`layoutFallbacks` 是可选的根字段，按画框 ID 记录隐藏元素后仍须沿用的宽高。设计稿保存完整元素树及其显隐状态。
 
 ## 公共属性
 
@@ -29,8 +29,11 @@
 | `enabled`                                  | 布尔值，默认 `true`。为 `false` 时该元素及其子树退出画布和自动布局                       |
 | `x`、`y`                                   | 有限数值或引用，默认 `0`。顶层元素以画布为原点，自由布局的子元素以容器内容区左上角为原点 |
 | `rotation`                                 | 有限数值或引用，单位为度，默认 `0`                                                       |
+| `flipHorizontal`、`flipVertical`           | 布尔值，默认 `false`。先按元素自身的轴镜像，再绕同一中心旋转                             |
 | `opacity`                                  | `0` 到 `1` 的数值或引用，默认 `1`，作用于整个元素                                        |
 | `fill`、`stroke`、`cornerRadius`、`effect` | 可选，见下文的外观值                                                                     |
+
+`layoutOffset` 是可选对象，包含有限数值 `x` 和 `y`，省略的轴按 `0` 处理。它在自动布局父画框安排的位置上加上对应轴的偏移。元素仍参与父画框的排列和尺寸计算。
 
 ### 尺寸
 

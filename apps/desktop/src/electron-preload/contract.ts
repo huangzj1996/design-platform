@@ -4,6 +4,8 @@ export const OPEN_DESIGN_FILE_CHANNEL = 'design-ai:open-design-file';
 export const OPEN_DESIGN_FILE_PATH_CHANNEL = 'design-ai:open-design-file-path';
 export const CREATE_DESIGN_FILE_CHANNEL = 'design-ai:create-design-file';
 export const SAVE_DESIGN_FILE_CHANNEL = 'design-ai:save-design-file';
+export const EXPORT_PAGE_DESCRIPTION_CHANNEL =
+  'design-ai:export-page-description';
 export const RENAME_DESIGN_FILE_CHANNEL = 'design-ai:rename-design-file';
 export const DELETE_DESIGN_FILE_CHANNEL = 'design-ai:delete-design-file';
 export const CHOOSE_IMAGE_ASSET_CHANNEL = 'design-ai:choose-image-asset';
@@ -54,6 +56,10 @@ export type SaveDesignFileResult =
   | { status: 'saved'; filePath: string; fingerprint: string }
   | { status: 'skipped'; filePath: string; fingerprint: string }
   | { status: 'failed'; filePath: string | null; errors: Diagnostic[] };
+
+export type ExportPageDescriptionResult =
+  | { status: 'exported'; filePath: string }
+  | { status: 'failed'; errors: Diagnostic[] };
 
 export interface RenameDesignFileInput {
   filePath: string;
@@ -152,6 +158,9 @@ export interface DesignAiApi {
   openDesignFileAt(filePath: string): Promise<OpenDesignFileResult>;
   createDesignFile(): Promise<CreateDesignFileResult>;
   saveDesignFile(input: SaveDesignFileInput): Promise<SaveDesignFileResult>;
+  exportPageDescription(
+    input: SaveDesignFileInput,
+  ): Promise<ExportPageDescriptionResult>;
   renameDesignFile(
     input: RenameDesignFileInput,
   ): Promise<RenameDesignFileResult>;

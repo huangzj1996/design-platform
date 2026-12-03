@@ -837,8 +837,8 @@ function placeFrameChildren(
       element: child,
       path: childPath(path, index),
       parent,
-      x,
-      y,
+      x: x + (child.layoutOffset?.x ?? 0),
+      y: y + (child.layoutOffset?.y ?? 0),
       size,
     };
   });

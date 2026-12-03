@@ -20,6 +20,7 @@ export {
   type TextMeasurementStyle,
 } from './layout';
 export {
+  exportVisibleDesignDocument,
   layoutAllDesignElements,
   layoutDesignDocumentV2 as layoutDesignDocument,
   layoutDesignDocumentV2,

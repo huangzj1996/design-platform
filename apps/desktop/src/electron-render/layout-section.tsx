@@ -19,19 +19,22 @@ import {
   propertyPatch,
   resolvePropertyPath,
   updateElement,
+  type ElementPatch,
   type ElementPreview,
   type FrameAlignmentCell,
   type PropertyDefinition,
 } from '@design-ai/editor-core';
 import {
+  AlignHorizontalJustifyEnd,
+  AlignHorizontalJustifyStart,
+  AlignHorizontalSpaceAround,
+  AlignVerticalJustifyEnd,
+  AlignVerticalJustifyStart,
+  AlignVerticalSpaceAround,
   ArrowDown,
   ArrowDownFromLine,
-  ArrowDownToLine,
-  ArrowLeftToLine,
   ArrowRight,
   ArrowRightFromLine,
-  ArrowRightToLine,
-  ArrowUpToLine,
   Check,
   Grid2X2Check,
   Grid2X2Plus,
@@ -42,6 +45,7 @@ import {
   SquareDashed,
 } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
+import { ControlTooltip } from '@/components/control-tooltip';
 import {
   DISABLED_REASON_CLASS,
   INVALID_REASON_CLASS,
@@ -136,19 +140,6 @@ function dimensionMode(
   return 'fixed';
 }
 
-function dimensionDisabledReason(
-  context: PropertyRuleContext,
-  mode: DimensionModeName,
-): string | undefined {
-  const parent = context.parent;
-  if (mode !== 'fill_container' || parent === null) {
-    return undefined;
-  }
-  return autoLayoutDirection(parent) !== null
-    ? '由父级自动布局计算'
-    : '由父级内容区计算';
-}
-
 /** Explains why a field cannot be edited; renders nothing when it can. */
 function DisabledReason({
   testId,
@@ -172,7 +163,6 @@ interface DimensionContextState {
   readonly path: string;
   readonly mode: DimensionModeName;
   readonly contentDriven: boolean;
-  readonly disabledReason: string | undefined;
   readonly value: number;
 }
 
@@ -195,7 +185,6 @@ function dimensionContextState(
     path,
     mode,
     contentDriven,
-    disabledReason: dimensionDisabledReason(context, mode),
     // A mode without a fixed value shows the size the layout resolved.
     value:
       declared ??
@@ -237,25 +226,26 @@ function LayoutNumberField({
   const { invalid, inputProps } = useNumberDraft(options);
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <label
-        title={reason ?? `${options.label}（px）`}
-        data-invalid={invalid || undefined}
-        className={cn(
-          'flex min-w-0 items-center rounded-lg bg-[#F4F4F5] text-[#1C1C1F] focus-within:ring-1 focus-within:ring-ring focus-within:ring-inset data-invalid:ring-1 data-invalid:ring-destructive data-invalid:ring-inset',
-          LAYOUT_FIELD_SIZE[variant],
-        )}
-      >
-        <span
-          aria-hidden="true"
-          className="shrink-0 text-[12px] leading-none text-[#A5A5AB]"
+      <ControlTooltip content={reason ?? `${options.label}（px）`}>
+        <label
+          data-invalid={invalid || undefined}
+          className={cn(
+            'flex min-w-0 items-center rounded-lg bg-[#F4F4F5] text-[#1C1C1F] focus-within:ring-1 focus-within:ring-ring focus-within:ring-inset data-invalid:ring-1 data-invalid:ring-destructive data-invalid:ring-inset',
+            LAYOUT_FIELD_SIZE[variant],
+          )}
         >
-          {prefix}
-        </span>
-        <input
-          {...inputProps}
-          className="w-full min-w-0 appearance-none bg-transparent p-0 outline-none placeholder:text-[#8C8C91] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-        />
-      </label>
+          <span
+            aria-hidden="true"
+            className="shrink-0 text-[12px] leading-none text-[#A5A5AB]"
+          >
+            {prefix}
+          </span>
+          <input
+            {...inputProps}
+            className="w-full min-w-0 appearance-none bg-transparent p-0 outline-none placeholder:text-[#8C8C91] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+          />
+        </label>
+      </ControlTooltip>
       {invalid && (
         <span
           data-testid={`${options.testId}-invalid`}
@@ -292,19 +282,20 @@ function DimensionModeCheckbox({
   return (
     <label className="flex min-h-[18px] min-w-0 items-center gap-[6px] text-[11px] leading-[13px] text-[#5C5C63] has-enabled:cursor-pointer has-disabled:opacity-60">
       <span className="relative flex size-[14px] shrink-0">
-        <input
-          ref={(input) => {
-            if (input !== null) input.indeterminate = mixed;
-          }}
-          type="checkbox"
-          data-testid={testId}
-          aria-label={label}
-          title={mixed ? fixedLabel : undefined}
-          checked={checked || mixed}
-          disabled={disabled}
-          onChange={(event) => onChange(event.target.checked)}
-          className="size-full appearance-none rounded-[4px] border border-[#DCDCE0] bg-white checked:border-[#3B82F6] checked:bg-[#3B82F6] indeterminate:border-[#3B82F6] indeterminate:bg-[#3B82F6] focus-visible:outline-2 focus-visible:outline-ring"
-        />
+        <ControlTooltip content={mixed ? fixedLabel : undefined}>
+          <input
+            ref={(input) => {
+              if (input !== null) input.indeterminate = mixed;
+            }}
+            type="checkbox"
+            data-testid={testId}
+            aria-label={label}
+            checked={checked || mixed}
+            disabled={disabled}
+            onChange={(event) => onChange(event.target.checked)}
+            className="size-full appearance-none rounded-[4px] border border-[#DCDCE0] bg-white checked:border-[#3B82F6] checked:bg-[#3B82F6] indeterminate:border-[#3B82F6] indeterminate:bg-[#3B82F6] focus-visible:outline-2 focus-visible:outline-ring"
+          />
+        </ControlTooltip>
         {mixed ? (
           <Minus
             aria-hidden="true"
@@ -324,17 +315,40 @@ function DimensionModeCheckbox({
   );
 }
 
-/** Width and height keep their own mode and use the current size when made fixed. */
 function sizePreviews(
   states: readonly DimensionContextState[],
-  valueFor: (
-    state: DimensionContextState,
-  ) => number | DimensionModeName | undefined,
+  patchFor: (state: DimensionContextState) => ElementPatch,
 ): ElementPreview[] {
   return states.map((state) => ({
     elementId: state.context.element.id,
-    patch: propertyPatch(state.path, valueFor(state)),
+    patch: patchFor(state),
   }));
+}
+
+function fillDimensionPatch(
+  state: DimensionContextState,
+  axis: DimensionAxis,
+): ElementPatch {
+  const { element } = state.context;
+  if (element.type !== 'text' || !state.contentDriven) {
+    return propertyPatch(state.path, 'fill_container');
+  }
+  if (axis === 'width') {
+    return {
+      textStyle: { textGrowth: 'fixed-width', width: 'fill_container' },
+    };
+  }
+  // Filling the height requires a width declaration. Keep auto text fitted on that axis.
+  return {
+    textStyle: {
+      textGrowth: 'fixed-width-height',
+      width:
+        textGrowth(element) === 'auto'
+          ? 'fit_content'
+          : element.textStyle.width,
+      height: 'fill_container',
+    },
+  };
 }
 
 function LayoutDimensions({
@@ -351,6 +365,7 @@ function LayoutDimensions({
     const axis: DimensionAxis = property.id === 'height' ? 'height' : 'width';
     return {
       property,
+      axis,
       states: contexts.map((context) =>
         dimensionContextState(context, property, axis),
       ),
@@ -386,19 +401,15 @@ function LayoutDimensions({
               value={mixed ? undefined : first.value}
               placeholder={mixed ? '混合' : undefined}
               min={0}
-              disabled={states.some(
-                ({ mode, disabledReason }) =>
-                  mode !== 'fixed' || disabledReason !== undefined,
-              )}
-              reason={
-                states.find(
-                  ({ disabledReason }) => disabledReason !== undefined,
-                )?.disabledReason
-              }
+              disabled={states.some(({ mode }) => mode !== 'fixed')}
               observedKey={observedKey}
               committedKey={document}
               onPreviewValue={(next) =>
-                onPreview(sizePreviews(states, () => next))
+                onPreview(
+                  sizePreviews(states, (state) =>
+                    propertyPatch(state.path, next),
+                  ),
+                )
               }
               onCommit={onCommit}
               onCancel={onCancel}
@@ -408,14 +419,13 @@ function LayoutDimensions({
       </div>
       {modeChoices.map(({ mode, label }) => (
         <div key={mode} className="grid grid-cols-2 gap-2">
-          {dimensions.map(({ property, states }) => {
+          {dimensions.map(({ property, axis, states }) => {
             const checked = states.every((state) => state.mode === mode);
             const mixed =
               !checked && states.some((state) => state.mode === mode);
-            const canApply = states.every(({ context }) =>
-              mode === 'fill_container'
-                ? context.parent !== null
-                : canFitContent(context.element),
+            const fill = mode === 'fill_container';
+            const canFit = states.every(({ context }) =>
+              canFitContent(context.element),
             );
             return (
               <DimensionModeCheckbox
@@ -426,16 +436,26 @@ function LayoutDimensions({
                 checked={checked}
                 mixed={mixed}
                 disabled={
-                  states.some(({ contentDriven }) => contentDriven) ||
-                  (!checked && !mixed && !canApply)
+                  !fill &&
+                  (states.some(({ contentDriven }) => contentDriven) ||
+                    (!checked && !mixed && !canFit))
                 }
                 onChange={(next) => {
-                  const changed = states.filter((state) =>
-                    next ? state.mode !== mode : state.mode !== 'fixed',
+                  const applicable = fill
+                    ? states.filter(({ context }) => context.parent !== null)
+                    : states;
+                  if (next && applicable.length !== states.length) return;
+                  const changed = applicable.filter((state) =>
+                    next
+                      ? state.mode !== mode
+                      : state.mode !== 'fixed' && !state.contentDriven,
                   );
+                  if (changed.length === 0) return;
                   onPreview(
                     sizePreviews(changed, (state) =>
-                      next ? mode : state.value,
+                      fill && next
+                        ? fillDimensionPatch(state, axis)
+                        : propertyPatch(state.path, next ? mode : state.value),
                     ),
                   );
                   onCommit();
@@ -449,11 +469,41 @@ function LayoutDimensions({
   );
 }
 
+const PADDING_AXES = [
+  {
+    sides: [0, 2],
+    label: '上下内边距',
+    id: 'vertical',
+    icon: AlignVerticalSpaceAround,
+  },
+  {
+    sides: [1, 3],
+    label: '左右内边距',
+    id: 'horizontal',
+    icon: AlignHorizontalSpaceAround,
+  },
+] as const;
+
 const PADDING_SIDES = [
-  { index: 0, label: '上内边距', id: 'top', icon: ArrowUpToLine },
-  { index: 1, label: '右内边距', id: 'right', icon: ArrowRightToLine },
-  { index: 2, label: '下内边距', id: 'bottom', icon: ArrowDownToLine },
-  { index: 3, label: '左内边距', id: 'left', icon: ArrowLeftToLine },
+  { sides: [0], label: '上内边距', id: 'top', icon: AlignVerticalJustifyStart },
+  {
+    sides: [1],
+    label: '右内边距',
+    id: 'right',
+    icon: AlignHorizontalJustifyEnd,
+  },
+  {
+    sides: [2],
+    label: '下内边距',
+    id: 'bottom',
+    icon: AlignVerticalJustifyEnd,
+  },
+  {
+    sides: [3],
+    label: '左内边距',
+    id: 'left',
+    icon: AlignHorizontalJustifyStart,
+  },
 ] as const;
 
 /** Expands the scalar, two-value and four-value padding forms to four sides. */
@@ -477,7 +527,8 @@ function LayoutPadding({
   onCommit,
   onCancel,
 }: LayoutControlProps & { property: PropertyDefinition }) {
-  const [perSide, setPerSide] = useState(true);
+  const [perSide, setPerSide] = useState(false);
+  const fields = perSide ? PADDING_SIDES : PADDING_AXES;
   const states = contexts.map((context) => {
     const entries = paddingEntries(
       framePropertyValue(context.element, property),
@@ -506,68 +557,54 @@ function LayoutPadding({
     >
       <span className={LAYOUT_LABEL_CLASS}>{property.label}</span>
       <div className="flex items-start gap-2">
-        {perSide ? (
-          <div className="grid min-w-0 flex-1 grid-cols-2 gap-2">
-            {PADDING_SIDES.map(({ index, id, label, icon: Icon }) => {
-              const value = commonLayoutValue(
-                states.map(({ values }) => values[index]),
-              );
-              return (
-                <LayoutNumberField
-                  {...draft}
-                  key={id}
-                  label={label}
-                  testId={`property-padding-${id}`}
-                  prefix={<Icon size={12} />}
-                  value={value}
-                  placeholder={value === undefined ? '混合' : undefined}
-                  onPreviewValue={(next) =>
-                    onPreview(
-                      states.map(({ elementId, entries }) => ({
-                        elementId,
-                        patch: framePropertyPatch(
-                          property,
-                          entries.map((entry, side) =>
-                            side === index ? (next ?? 0) : (entry ?? 0),
-                          ),
+        <div className="grid min-w-0 flex-1 grid-cols-2 gap-2">
+          {fields.map(({ sides, id, label, icon: Icon }) => {
+            const value = commonLayoutValue(
+              states.flatMap(({ values }) => sides.map((side) => values[side])),
+            );
+            return (
+              <LayoutNumberField
+                {...draft}
+                key={id}
+                label={label}
+                testId={`property-padding-${id}`}
+                prefix={<Icon size={12} />}
+                value={value}
+                placeholder={value === undefined ? '混合' : undefined}
+                onPreviewValue={(next) =>
+                  onPreview(
+                    states.map(({ elementId, entries }) => ({
+                      elementId,
+                      patch: framePropertyPatch(
+                        property,
+                        entries.map(
+                          (entry, index) =>
+                            (sides.some((side) => side === index)
+                              ? next
+                              : entry) ?? 0,
                         ),
-                      })),
-                    )
-                  }
-                />
-              );
-            })}
-          </div>
-        ) : (
-          <div className="min-w-0 flex-1">
-            <LayoutNumberField
-              {...draft}
-              label={property.label}
-              testId="property-padding"
-              prefix={<SquareDashed size={12} />}
-              value={commonLayoutValue(states.flatMap(({ values }) => values))}
-              placeholder="混合"
-              onPreviewValue={(next) =>
-                onPreview(
-                  previewsFor(contexts, () =>
-                    framePropertyPatch(property, next),
-                  ),
-                )
-              }
-            />
-          </div>
-        )}
-        <button
-          type="button"
-          aria-label="分别设置四边内边距"
-          title={perSide ? '统一设置内边距' : '分别设置四边内边距'}
-          data-testid="property-padding-sides-toggle"
-          aria-pressed={perSide}
-          onClick={() => setPerSide(!perSide)}
-          className="flex size-[30px] shrink-0 cursor-pointer items-center justify-center rounded-lg border border-transparent bg-[#F4F4F5] text-[#75757C] aria-pressed:border-[#BFD6FB] aria-pressed:bg-[#EAF1FE] aria-pressed:text-[#3B82F6]"
+                      ),
+                    })),
+                  )
+                }
+              />
+            );
+          })}
+        </div>
+        <ControlTooltip
+          content={perSide ? '按上下、左右设置内边距' : '分别设置四边内边距'}
         >
-          <SquareDashed size={14} aria-hidden="true" />
-        </button>
+          <button
+            type="button"
+            aria-label="分别设置四边内边距"
+            data-testid="property-padding-sides-toggle"
+            aria-pressed={perSide}
+            onClick={() => setPerSide((current) => !current)}
+            className="flex size-[30px] shrink-0 cursor-pointer items-center justify-center rounded-lg border border-transparent bg-[#F4F4F5] text-[#75757C] aria-pressed:border-[#BFD6FB] aria-pressed:bg-[#EAF1FE] aria-pressed:text-[#3B82F6]"
+          >
+            <SquareDashed size={14} aria-hidden="true" />
+          </button>
+        </ControlTooltip>
       </div>
     </div>
   );
@@ -754,28 +791,29 @@ function LayoutDirection({
         ).map(({ value, label, freeIcon, flexIcon }) => {
           const Icon = flex ? flexIcon : freeIcon;
           return (
-            <button
-              key={value}
-              type="button"
-              aria-label={label}
-              title={label}
-              data-testid={`property-layout-${value}`}
-              aria-pressed={mode === value}
-              className="flex cursor-pointer items-center justify-center rounded-[6px] border border-transparent text-[#75757C] hover:bg-white/60 aria-pressed:border-[#E7E7EA] aria-pressed:bg-white aria-pressed:text-[#1C1C1F] aria-pressed:shadow-[0_1px_2px_#00000016]"
-              onClick={() => {
-                const changed = contexts.filter(
-                  ({ element }) => readLayoutMode(element, property) !== value,
-                );
-                if (changed.length === 0) return;
-                const edits = previewsFor(changed, () =>
-                  framePropertyPatch(property, value),
-                );
-                onPreview(preserveLayoutSizes(document, changed, edits));
-                onCommit();
-              }}
-            >
-              <Icon size={15} aria-hidden="true" />
-            </button>
+            <ControlTooltip content={label} key={value}>
+              <button
+                type="button"
+                aria-label={label}
+                data-testid={`property-layout-${value}`}
+                aria-pressed={mode === value}
+                className="flex cursor-pointer items-center justify-center rounded-[6px] border border-transparent text-[#75757C] hover:bg-white/60 aria-pressed:border-[#E7E7EA] aria-pressed:bg-white aria-pressed:text-[#1C1C1F] aria-pressed:shadow-[0_1px_2px_#00000016]"
+                onClick={() => {
+                  const changed = contexts.filter(
+                    ({ element }) =>
+                      readLayoutMode(element, property) !== value,
+                  );
+                  if (changed.length === 0) return;
+                  const edits = previewsFor(changed, () =>
+                    framePropertyPatch(property, value),
+                  );
+                  onPreview(preserveLayoutSizes(document, changed, edits));
+                  onCommit();
+                }}
+              >
+                <Icon size={15} aria-hidden="true" />
+              </button>
+            </ControlTooltip>
           );
         })}
       </div>
@@ -895,19 +933,19 @@ function FlexLayoutDistribution({
                 (cell) => cell?.column === column && cell.row === row,
               );
               return (
-                <button
-                  key={label}
-                  type="button"
-                  aria-label={label}
-                  title={label}
-                  data-testid={`property-align-${column}-${row}`}
-                  aria-pressed={active}
-                  disabled={empty}
-                  onClick={() => editAlignment({ column, row })}
-                  className="group flex size-[14px] cursor-pointer items-center justify-center rounded-[3px] enabled:hover:bg-[#E7E7EA] disabled:cursor-not-allowed"
-                >
-                  <span className="size-1 rounded-full bg-[#C3C3C9] group-aria-pressed:size-2 group-aria-pressed:rounded-[2px] group-aria-pressed:bg-[#3B82F6]" />
-                </button>
+                <ControlTooltip content={label} key={label}>
+                  <button
+                    type="button"
+                    aria-label={label}
+                    data-testid={`property-align-${column}-${row}`}
+                    aria-pressed={active}
+                    disabled={empty}
+                    onClick={() => editAlignment({ column, row })}
+                    className="group flex size-[14px] cursor-pointer items-center justify-center rounded-[3px] enabled:hover:bg-[#E7E7EA] disabled:cursor-not-allowed"
+                  >
+                    <span className="size-1 rounded-full bg-[#C3C3C9] group-aria-pressed:size-2 group-aria-pressed:rounded-[2px] group-aria-pressed:bg-[#3B82F6]" />
+                  </button>
+                </ControlTooltip>
               );
             }),
           )}
@@ -1025,18 +1063,19 @@ export function LayoutSection(controlProps: LayoutSectionProps) {
           {flex ? '弹性布局' : (direction?.label ?? '布局')}
         </button>
         {allFrames && (
-          <button
-            type="button"
-            aria-label="布局标题栏操作"
-            title="布局标题栏操作（待确认）"
-            disabled
-            className={cn(
-              'flex size-6 items-center justify-center rounded-[6px] disabled:cursor-not-allowed',
-              flex ? 'bg-[#EAF1FE] text-[#3B82F6]' : 'text-[#9A9AA0]',
-            )}
-          >
-            <HeaderIcon size={14} aria-hidden="true" />
-          </button>
+          <ControlTooltip content="布局标题栏操作（待确认）">
+            <button
+              type="button"
+              aria-label="布局标题栏操作"
+              disabled
+              className={cn(
+                'flex size-6 items-center justify-center rounded-[6px] disabled:cursor-not-allowed',
+                flex ? 'bg-[#EAF1FE] text-[#3B82F6]' : 'text-[#9A9AA0]',
+              )}
+            >
+              <HeaderIcon size={14} aria-hidden="true" />
+            </button>
+          </ControlTooltip>
         )}
       </div>
       {!collapsed && (

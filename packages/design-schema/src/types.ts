@@ -49,6 +49,8 @@ export interface ElementStyle {
   x?: number;
   /** Vertical offset; used by free-positioning parents and the document root. */
   y?: number;
+  /** Offset from the slot assigned by the parent auto layout. */
+  layoutOffset?: { x?: number; y?: number };
   visible?: boolean;
   opacity?: number;
   /** Opacity of the fill only; strokes and children keep their own opacity. */

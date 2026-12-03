@@ -294,7 +294,12 @@ function createElementSchema(variables?: Readonly<DesignVariables>) {
     opacity: unitInterval.optional(),
     x: number.optional(),
     y: number.optional(),
+    layoutOffset: z
+      .strictObject({ x: z.number().optional(), y: z.number().optional() })
+      .optional(),
     rotation: number.optional(),
+    flipHorizontal: z.boolean().optional(),
+    flipVertical: z.boolean().optional(),
     fill: fill.optional(),
     stroke: stroke.optional(),
     cornerRadius: cornerRadius.optional(),

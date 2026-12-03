@@ -82,6 +82,7 @@ function projectElements(
         id: source.id,
         x: numericValue(source.x, variables),
         y: numericValue(source.y, variables),
+        layoutOffset: source.layoutOffset,
       };
       if (source.type === 'text') {
         const {
@@ -227,10 +228,11 @@ function hasHiddenElements(roots: DesignElement[]): boolean {
   return false;
 }
 
-/** Copies the visible hierarchy in order, applying any fixed frame sizes. */
+/** Copies the visible hierarchy in order, with optional fixed sizes for export. */
 function visibleChildren(
   roots: DesignElement[],
   sizes: ReadonlyMap<string, FrameSizes[string]> = new Map(),
+  forExport = false,
 ): DesignElement[] {
   const children: DesignElement[] = [];
   const pending = [{ sources: roots, target: children }];
@@ -242,7 +244,12 @@ function visibleChildren(
       const copy =
         element.type === 'frame'
           ? { ...element, ...sizes.get(element.id) }
-          : element;
+          : forExport
+            ? { ...element }
+            : element;
+      if (forExport) {
+        delete copy.enabled;
+      }
       if (copy.type === 'frame' && copy.children !== undefined) {
         const nested: DesignElement[] = [];
         pending.push({ sources: copy.children, target: nested });
@@ -402,4 +409,18 @@ export function rememberVisibilityLayout(
     next.layoutFallbacks = Object.fromEntries(sizes);
   }
   return next;
+}
+
+/** Builds the page description consumed by tools that only need visible content. */
+export function exportVisibleDesignDocument(
+  document: DesignDocument,
+): DesignDocument {
+  const { sizes } = visibleLayout(document);
+  const exported = {
+    ...document,
+    children: visibleChildren(document.children, sizes, true),
+  };
+  delete exported.layoutFallbacks;
+  delete exported.filePath;
+  return exported;
 }

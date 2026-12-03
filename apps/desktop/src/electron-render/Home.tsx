@@ -9,6 +9,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { ControlTooltip } from '@/components/control-tooltip';
 import { Button } from '@/components/ui/button';
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -366,39 +367,43 @@ function RecordCard({
           : 'rounded-[12px]',
       )}
     >
-      <button
-        type="button"
-        data-testid="home-project"
-        data-file-path={record.filePath}
-        title={record.filePath}
-        disabled={busy}
-        onClick={() => onOpenRecord(record.filePath)}
-        className={cn(
-          'flex min-w-0 w-full flex-1 cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-progress disabled:opacity-60',
-          view === 'grid'
-            ? 'min-h-0 flex-col'
-            : 'items-center gap-4 px-4 py-3 pr-10',
-        )}
+      <ControlTooltip
+        content={record.filePath}
+        disabledClassName="min-h-0 w-full flex-1 cursor-progress"
       >
-        {view === 'grid' ? (
-          <FilePreview />
-        ) : (
-          <span
-            aria-hidden="true"
-            className="flex size-10 shrink-0 items-center justify-center rounded-[8px] bg-[#F7F8F9] text-[#A0A2A8]"
-          >
-            <Folder size={16} strokeWidth={1.6} />
-          </span>
-        )}
-        <span
+        <button
+          type="button"
+          data-testid="home-project"
+          data-file-path={record.filePath}
+          disabled={busy}
+          onClick={() => onOpenRecord(record.filePath)}
           className={cn(
-            'flex min-w-0 flex-1 flex-col gap-1.5',
-            view === 'grid' ? 'min-h-0 justify-center px-3.5 pr-10' : '',
+            'flex min-w-0 w-full flex-1 cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-progress disabled:opacity-60',
+            view === 'grid'
+              ? 'min-h-0 flex-col'
+              : 'items-center gap-4 px-4 py-3 pr-10',
           )}
         >
-          <RecordMeta record={record} now={now} />
-        </span>
-      </button>
+          {view === 'grid' ? (
+            <FilePreview />
+          ) : (
+            <span
+              aria-hidden="true"
+              className="flex size-10 shrink-0 items-center justify-center rounded-[8px] bg-[#F7F8F9] text-[#A0A2A8]"
+            >
+              <Folder size={16} strokeWidth={1.6} />
+            </span>
+          )}
+          <span
+            className={cn(
+              'flex min-w-0 flex-1 flex-col gap-1.5',
+              view === 'grid' ? 'min-h-0 justify-center px-3.5 pr-10' : '',
+            )}
+          >
+            <RecordMeta record={record} now={now} />
+          </span>
+        </button>
+      </ControlTooltip>
 
       <div
         ref={menuRef}
@@ -407,22 +412,23 @@ function RecordCard({
           view === 'grid' ? 'bottom-10' : 'top-1.5',
         )}
       >
-        <Button
-          ref={menuTriggerRef}
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="rounded-lg bg-card text-[#6E6E76] shadow-xs"
-          aria-label={`更多操作 ${fileName}`}
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          data-testid="home-file-actions-toggle"
-          title="更多操作"
-          disabled={busy}
-          onClick={toggleMenu}
-        >
-          <Ellipsis />
-        </Button>
+        <ControlTooltip content="更多操作">
+          <Button
+            ref={menuTriggerRef}
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="rounded-lg bg-card text-[#6E6E76] shadow-xs"
+            aria-label={`更多操作 ${fileName}`}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            data-testid="home-file-actions-toggle"
+            disabled={busy}
+            onClick={toggleMenu}
+          >
+            <Ellipsis />
+          </Button>
+        </ControlTooltip>
         {menuOpen ? (
           <div
             role="menu"

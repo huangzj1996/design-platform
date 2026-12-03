@@ -484,22 +484,22 @@ describe('multi-selection property inspector', () => {
     expect(saved.children[1]).toMatchObject({ id: 'card-b', x: 120 });
   });
 
-  it('disables common coordinates and explains an auto-layout constraint', async () => {
+  it('edits common coordinates in one batch across auto-layout children', async () => {
     await startWithDocument('auto-layout-multi.json', autoLayoutDocument);
     await selectLayers('auto-a', 'auto-b');
 
-    expect(propertyInput('X').disabled).toBe(true);
-    expect(propertyInput('Y').disabled).toBe(true);
-    expect(
-      propertyControl('property-x-disabled-reason')?.textContent,
-    ).toContain('自动布局');
-    expect(propertyInput('不透明度').disabled).toBe(false);
+    expect(propertyInput('X').disabled).toBe(false);
+    expect(propertyInput('Y').disabled).toBe(false);
+    expect(propertyControl('property-x-disabled-reason')).toBeNull();
+    expect(propertyControl('property-y-disabled-reason')).toBeNull();
 
-    await setInput('不透明度', '30');
-    await pressKey('不透明度', 'Enter');
-    expect(sceneNode('auto-a').node).toMatchObject({ opacity: 0.3 });
-    expect(sceneNode('auto-b').node).toMatchObject({ opacity: 0.3 });
-    expect(buttonByText('撤销').disabled).toBe(false);
+    await setInput('Y', '30');
+    expect(sceneNode('auto-a').box.y).toBe(30);
+    expect(sceneNode('auto-b').box.y).toBe(30);
+    await pressKey('Y', 'Enter');
+    await clickButton('撤销');
+    expect(sceneNode('auto-a').box.y).toBe(16);
+    expect(sceneNode('auto-b').box.y).toBe(64);
   });
 
   it('sets a selection with mixed width modes to fixed in one edit', async () => {

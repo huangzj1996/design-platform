@@ -5,6 +5,7 @@ import {
   CONFIRM_CLOSE_CHANNEL,
   CREATE_DESIGN_FILE_CHANNEL,
   DELETE_DESIGN_FILE_CHANNEL,
+  EXPORT_PAGE_DESCRIPTION_CHANNEL,
   LOAD_IMAGE_ASSETS_CHANNEL,
   LOAD_SESSION_CHANNEL,
   LOAD_SHADER_ASSETS_CHANNEL,
@@ -23,6 +24,8 @@ const api: DesignAiApi = {
   createDesignFile: () => ipcRenderer.invoke(CREATE_DESIGN_FILE_CHANNEL),
   saveDesignFile: (input) =>
     ipcRenderer.invoke(SAVE_DESIGN_FILE_CHANNEL, input),
+  exportPageDescription: (input) =>
+    ipcRenderer.invoke(EXPORT_PAGE_DESCRIPTION_CHANNEL, input),
   renameDesignFile: (input) =>
     ipcRenderer.invoke(RENAME_DESIGN_FILE_CHANNEL, input),
   deleteDesignFile: (filePath) =>

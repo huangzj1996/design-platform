@@ -12,6 +12,8 @@ export type ElementPatch = Record<string, unknown>;
 /** Stroke paint applied when an edit first gives an element a stroke. */
 export const DEFAULT_STROKE_COLOR = '#000000';
 
+export const DEFAULT_ICON_SIZE = 14;
+
 const NUMERIC_SUFFIX = /^[0-9]+$/;
 
 /**
@@ -136,8 +138,8 @@ export function createDefaultElement(
         type,
         library: 'lucide',
         icon: 'star',
-        width: 24,
-        height: 24,
+        width: DEFAULT_ICON_SIZE,
+        height: DEFAULT_ICON_SIZE,
         fill: [{ type: 'color', color: '#1f2328' }],
       };
   }

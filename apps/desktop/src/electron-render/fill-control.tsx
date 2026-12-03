@@ -50,6 +50,7 @@ import {
 } from '@design-ai/editor-core';
 import { ArrowDown, ArrowUp, ImagePlus, Minus, Plus } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ControlTooltip } from '@/components/control-tooltip';
 import { elementLabel } from './element-labels';
 import {
   CONTROL_CLASS,
@@ -726,9 +727,9 @@ function FillPercentField({
         className={PERCENT_INPUT_CLASS}
       />
       {showDefault ? (
-        <span title="使用默认值" className={DEFAULT_BADGE_CLASS}>
-          默认
-        </span>
+        <ControlTooltip content="使用默认值">
+          <span className={DEFAULT_BADGE_CLASS}>默认</span>
+        </ControlTooltip>
       ) : null}
       <span aria-hidden="true" className={UNIT_CLASS}>
         %
@@ -1368,18 +1369,19 @@ function ShaderFillFields({
     <div className="flex flex-col gap-1">
       <div className={ROW_HEADER_CLASS}>
         <span className={LAYER_KIND_CLASS}>参数</span>
-        <button
-          type="button"
-          aria-label={`添加第 ${number} 层参数`}
-          title="添加参数"
-          data-testid={`shader-uniform-add-${number}`}
-          onClick={() =>
-            onApplyEdit((current) => addShaderUniform(current, storageIndex))
-          }
-          className={ADD_BUTTON_CLASS}
-        >
-          <Plus size={12} />
-        </button>
+        <ControlTooltip content="添加参数">
+          <button
+            type="button"
+            aria-label={`添加第 ${number} 层参数`}
+            data-testid={`shader-uniform-add-${number}`}
+            onClick={() =>
+              onApplyEdit((current) => addShaderUniform(current, storageIndex))
+            }
+            className={ADD_BUTTON_CLASS}
+          >
+            <Plus size={12} />
+          </button>
+        </ControlTooltip>
       </div>
 
       {entries.map(([name, value], uniformIndex) => {
@@ -1448,20 +1450,21 @@ function ShaderFillFields({
                   </option>
                 ))}
               </select>
-              <button
-                type="button"
-                aria-label={`删除第 ${number} 层参数 ${row}`}
-                title="删除参数"
-                data-testid={`shader-uniform-remove-${number}-${row}`}
-                onClick={() =>
-                  onApplyEdit((current) =>
-                    removeShaderUniform(current, storageIndex, name),
-                  )
-                }
-                className={ICON_BUTTON_CLASS}
-              >
-                <Minus size={12} />
-              </button>
+              <ControlTooltip content="删除参数">
+                <button
+                  type="button"
+                  aria-label={`删除第 ${number} 层参数 ${row}`}
+                  data-testid={`shader-uniform-remove-${number}-${row}`}
+                  onClick={() =>
+                    onApplyEdit((current) =>
+                      removeShaderUniform(current, storageIndex, name),
+                    )
+                  }
+                  className={ICON_BUTTON_CLASS}
+                >
+                  <Minus size={12} />
+                </button>
+              </ControlTooltip>
             </div>
 
             {type === 'boolean' ? (
@@ -1839,18 +1842,19 @@ export function FillPropertyControl({
     >
       <div className={ROW_HEADER_CLASS}>
         <span className={LAYER_KIND_CLASS}>填充</span>
-        <button
-          type="button"
-          aria-label="添加填充"
-          title="添加填充"
-          data-testid="fill-add"
-          onClick={() =>
-            applyStructural((current) => addSolidFillLayer(current))
-          }
-          className={ADD_BUTTON_CLASS}
-        >
-          <Plus size={13} />
-        </button>
+        <ControlTooltip content="添加填充">
+          <button
+            type="button"
+            aria-label="添加填充"
+            data-testid="fill-add"
+            onClick={() =>
+              applyStructural((current) => addSolidFillLayer(current))
+            }
+            className={ADD_BUTTON_CLASS}
+          >
+            <Plus size={13} />
+          </button>
+        </ControlTooltip>
       </div>
 
       {displayLayers.length === 0 ? (
@@ -1960,50 +1964,53 @@ export function FillPropertyControl({
                 {number}. {LAYER_KIND_LABELS[layer.type]}
               </span>
               <div className={ROW_CONTROLS_CLASS}>
-                <button
-                  type="button"
-                  aria-label={`上移第 ${number} 层填充`}
-                  title="上移"
-                  data-testid={`fill-move-up-${number}`}
-                  disabled={!canMoveUp}
-                  onClick={() =>
-                    applyStructural((current) =>
-                      moveFillLayer(current, storageIndex, storageIndex + 1),
-                    )
-                  }
-                  className={ICON_BUTTON_CLASS}
-                >
-                  <ArrowUp size={12} />
-                </button>
-                <button
-                  type="button"
-                  aria-label={`下移第 ${number} 层填充`}
-                  title="下移"
-                  data-testid={`fill-move-down-${number}`}
-                  disabled={!canMoveDown}
-                  onClick={() =>
-                    applyStructural((current) =>
-                      moveFillLayer(current, storageIndex, storageIndex - 1),
-                    )
-                  }
-                  className={ICON_BUTTON_CLASS}
-                >
-                  <ArrowDown size={12} />
-                </button>
-                <button
-                  type="button"
-                  aria-label={`删除第 ${number} 层填充`}
-                  title="删除"
-                  data-testid={`fill-remove-${number}`}
-                  onClick={() =>
-                    applyStructural((current) =>
-                      removeFillLayer(current, storageIndex),
-                    )
-                  }
-                  className={ICON_BUTTON_CLASS}
-                >
-                  <Minus size={12} />
-                </button>
+                <ControlTooltip content="上移">
+                  <button
+                    type="button"
+                    aria-label={`上移第 ${number} 层填充`}
+                    data-testid={`fill-move-up-${number}`}
+                    disabled={!canMoveUp}
+                    onClick={() =>
+                      applyStructural((current) =>
+                        moveFillLayer(current, storageIndex, storageIndex + 1),
+                      )
+                    }
+                    className={ICON_BUTTON_CLASS}
+                  >
+                    <ArrowUp size={12} />
+                  </button>
+                </ControlTooltip>
+                <ControlTooltip content="下移">
+                  <button
+                    type="button"
+                    aria-label={`下移第 ${number} 层填充`}
+                    data-testid={`fill-move-down-${number}`}
+                    disabled={!canMoveDown}
+                    onClick={() =>
+                      applyStructural((current) =>
+                        moveFillLayer(current, storageIndex, storageIndex - 1),
+                      )
+                    }
+                    className={ICON_BUTTON_CLASS}
+                  >
+                    <ArrowDown size={12} />
+                  </button>
+                </ControlTooltip>
+                <ControlTooltip content="删除">
+                  <button
+                    type="button"
+                    aria-label={`删除第 ${number} 层填充`}
+                    data-testid={`fill-remove-${number}`}
+                    onClick={() =>
+                      applyStructural((current) =>
+                        removeFillLayer(current, storageIndex),
+                      )
+                    }
+                    className={ICON_BUTTON_CLASS}
+                  >
+                    <Minus size={12} />
+                  </button>
+                </ControlTooltip>
               </div>
             </div>
 
@@ -2139,17 +2146,18 @@ export function FillPropertyControl({
                     onCancel={cancelFill}
                     onEmpty={onCancel}
                   />
-                  <button
-                    type="button"
-                    aria-label={`第 ${number} 层选择本地图片`}
-                    title="选择本地图片"
-                    data-testid={`fill-image-choose-${number}`}
-                    onClick={() => void chooseLocalImage(storageIndex)}
-                    className={SMALL_BUTTON_CLASS}
-                  >
-                    <ImagePlus size={12} />
-                    本地图片
-                  </button>
+                  <ControlTooltip content="选择本地图片">
+                    <button
+                      type="button"
+                      aria-label={`第 ${number} 层选择本地图片`}
+                      data-testid={`fill-image-choose-${number}`}
+                      onClick={() => void chooseLocalImage(storageIndex)}
+                      className={SMALL_BUTTON_CLASS}
+                    >
+                      <ImagePlus size={12} />
+                      本地图片
+                    </button>
+                  </ControlTooltip>
                 </div>
                 <div className={ROW_CONTROLS_CLASS}>
                   <select

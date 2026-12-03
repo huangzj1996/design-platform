@@ -188,7 +188,9 @@ async function selectLayer(id: string): Promise<void> {
 
 function inspectorLabel(): string | null {
   const panel = container.querySelector('[data-testid="property-panel"]');
-  return panel?.querySelector('[title]')?.getAttribute('title') ?? null;
+  return (
+    panel?.querySelector('[data-testid="inspector-label"]')?.textContent ?? null
+  );
 }
 
 function alignmentButtons(axis: string): HTMLButtonElement[] {
@@ -431,7 +433,7 @@ describe('canvas creation tools', () => {
     await canvasPointer('pointermove', 30, 40);
     expect(canvas.engine?.creationPreview).toEqual({
       type: 'icon',
-      bounds: { x: 25, y: 35, width: 10, height: 10 },
+      bounds: { x: 23, y: 33, width: 14, height: 14 },
     });
     await canvasPointer('pointerdown', 30, 40);
     await canvasPointer('pointerup', 30, 40);
@@ -440,10 +442,10 @@ describe('canvas creation tools', () => {
     expect(icon.element).toMatchObject({
       type: 'icon',
       icon: 'star',
-      x: 25,
-      y: 35,
-      width: 10,
-      height: 10,
+      x: 23,
+      y: 33,
+      width: 14,
+      height: 14,
     });
     expect(canvas.engine?.selection?.id).toBe('icon-1');
     expectPointerSelected('icon');

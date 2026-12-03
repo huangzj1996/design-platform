@@ -13,6 +13,7 @@ import {
   resolvePropertyPath,
   type ElementPatch,
   type ElementPreview,
+  type ElementTransform,
   type PropertyDefinition,
   type PropertyGroupDefinition,
   type PropertyGroupId,
@@ -33,11 +34,12 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
+import { ControlTooltip } from '@/components/control-tooltip';
+import { AppearanceSection } from './appearance-section';
 import {
   COLOR_SWATCH_CLASS,
   CONTROL_CLASS,
   DEFAULT_BADGE_CLASS,
-  DISABLED_REASON_CLASS,
   INPUT_CLASS,
   INVALID_REASON_CLASS,
   SECTION_CLASS,
@@ -48,7 +50,6 @@ import {
   FillPropertyControl,
   type FillAssetControlProps,
 } from './fill-control';
-import { AppearanceSection } from './appearance-section';
 import { LayoutSection } from './layout-section';
 import { useNumberDraft, type NumberDraftOptions } from './number-draft';
 import {
@@ -107,28 +108,15 @@ function enumDisplayValue(
   return ENUM_DEFAULT_VALUES[property.id] ?? property.enumValues?.[0] ?? '';
 }
 
-/** Rules registered by property id: defaults, ranges and disable reasons. */
+/** Defaults and ranges for numeric properties. */
 interface PropertyRule {
   readonly defaultValue: number;
   readonly min?: number;
   readonly max?: number;
   readonly step?: number | 'any';
-  readonly disabledReason?: (
-    context: PropertyRuleContext,
-  ) => string | undefined;
 }
 
 const PROPERTY_RULES: Readonly<Record<string, PropertyRule>> = {
-  x: {
-    defaultValue: 0,
-    disabledReason: (context) =>
-      context.computed ? '由父级自动布局计算' : undefined,
-  },
-  y: {
-    defaultValue: 0,
-    disabledReason: (context) =>
-      context.computed ? '由父级自动布局计算' : undefined,
-  },
   rotation: { defaultValue: 0 },
   strokeWidth: { defaultValue: 1, min: 0 },
 };
@@ -200,7 +188,6 @@ interface ResolvedDisplay {
   readonly isDefault: boolean;
   /** Selected elements currently hold different values for this property. */
   readonly mixed: boolean;
-  readonly disabledReason: string | undefined;
 }
 
 interface ResolvedValue {
@@ -240,14 +227,10 @@ function resolveDisplay(
     resolveValue(property, rule, context),
   );
   const first = values[0];
-  const disabledReason = contexts
-    .map((context) => rule.disabledReason?.(context))
-    .find((reason) => reason !== undefined);
   return {
     value: first?.value ?? rule.defaultValue,
     isDefault: values.every((value) => value.isDefault),
     mixed: values.some((value) => value.value !== first?.value),
-    disabledReason,
   };
 }
 
@@ -283,13 +266,14 @@ function NumberDraftInput({
       >
         <input {...inputProps} className={INPUT_CLASS} />
         {showDefault ? (
-          <span
-            data-testid={`${options.testId}-default`}
-            title="使用默认值"
-            className={DEFAULT_BADGE_CLASS}
-          >
-            默认
-          </span>
+          <ControlTooltip content="使用默认值">
+            <span
+              data-testid={`${options.testId}-default`}
+              className={DEFAULT_BADGE_CLASS}
+            >
+              默认
+            </span>
+          </ControlTooltip>
         ) : null}
         {suffix === undefined ? null : (
           <span aria-hidden="true" className={UNIT_CLASS}>
@@ -323,6 +307,30 @@ type NumberPropertyControlProps = Omit<
   keyof FillAssetControlProps
 >;
 
+function numberPropertyPatch(
+  property: PropertyDefinition,
+  context: PropertyRuleContext,
+  value: number | undefined,
+): ElementPatch {
+  const { id } = property;
+  if (!context.computed || (id !== 'x' && id !== 'y')) {
+    return propertyPatch(
+      resolvePropertyPath(property, context.element.type),
+      value,
+    );
+  }
+
+  const path = `layoutOffset.${id}`;
+  const position = id === 'x' ? context.layoutX : context.layoutY;
+  const offset = context.element.layoutOffset?.[id];
+  if (value === position) {
+    return propertyPatch(path, offset);
+  }
+  const next =
+    value === undefined ? undefined : value - position + (offset ?? 0);
+  return propertyPatch(path, next === 0 ? undefined : next);
+}
+
 function numberPropertyDraftOptions(
   {
     property,
@@ -343,11 +351,15 @@ function numberPropertyDraftOptions(
     min: rule.min,
     max: rule.max,
     step: rule.step,
-    disabled: display.disabledReason !== undefined,
     observedKey: selectionKeyOf(contexts),
     committedKey: document,
-    onPreviewValue: (value) =>
-      onPreview(propertyPreviews(property, contexts, value)),
+    onPreviewValue: (value) => {
+      onPreview(
+        previewsFor(contexts, (context) =>
+          numberPropertyPatch(property, context, value),
+        ),
+      );
+    },
     onCommit,
     onCancel,
   };
@@ -355,24 +367,6 @@ function numberPropertyDraftOptions(
 
 function unitSuffix(property: PropertyDefinition): string | undefined {
   return property.unit === undefined ? undefined : UNIT_SUFFIXES[property.unit];
-}
-
-/** Explains why a field cannot be edited; renders nothing when it can. */
-function DisabledReason({
-  testId,
-  reason,
-}: {
-  testId: string;
-  reason: string | undefined;
-}) {
-  if (reason === undefined) {
-    return null;
-  }
-  return (
-    <span data-testid={testId} className={DISABLED_REASON_CLASS}>
-      {reason}
-    </span>
-  );
 }
 
 /** Config-driven numeric editor for plain number properties. */
@@ -383,17 +377,11 @@ function NumberPropertyControl(props: PropertyControlProps) {
   const options = numberPropertyDraftOptions(props, rule, display);
 
   return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <NumberDraftInput
-        {...options}
-        suffix={unitSuffix(property)}
-        showDefault={display.isDefault && !display.mixed}
-      />
-      <DisabledReason
-        testId={`${options.testId}-disabled-reason`}
-        reason={display.disabledReason}
-      />
-    </div>
+    <NumberDraftInput
+      {...options}
+      suffix={unitSuffix(property)}
+      showDefault={display.isDefault && !display.mixed}
+    />
   );
 }
 
@@ -463,13 +451,14 @@ function EnumSelectControl({
           ))}
         </select>
         {isDefault ? (
-          <span
-            data-testid={`property-${property.id}-default`}
-            title="使用默认值"
-            className={DEFAULT_BADGE_CLASS}
-          >
-            默认
-          </span>
+          <ControlTooltip content="使用默认值">
+            <span
+              data-testid={`property-${property.id}-default`}
+              className={DEFAULT_BADGE_CLASS}
+            >
+              默认
+            </span>
+          </ControlTooltip>
         ) : null}
       </label>
     </div>
@@ -625,29 +614,32 @@ function ColorPropertyControl({
 
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <label className={CONTROL_CLASS} title={property.label}>
-        <input
-          ref={inputRef}
-          type="color"
-          aria-label={property.label}
-          data-testid={`property-${property.id}`}
-          value={normalizeColor(value)}
-          onInput={handleInput}
-          onKeyDown={handleKeyDown}
-          onBlur={handleBlur}
-          className={COLOR_SWATCH_CLASS}
-        />
+      <label className={CONTROL_CLASS}>
+        <ControlTooltip content={property.label}>
+          <input
+            ref={inputRef}
+            type="color"
+            aria-label={property.label}
+            data-testid={`property-${property.id}`}
+            value={normalizeColor(value)}
+            onInput={handleInput}
+            onKeyDown={handleKeyDown}
+            onBlur={handleBlur}
+            className={COLOR_SWATCH_CLASS}
+          />
+        </ControlTooltip>
         <span className="truncate font-mono text-[12px] text-[#171717]">
           {value}
         </span>
         {showDefault ? (
-          <span
-            data-testid={`property-${property.id}-default`}
-            title="使用默认值"
-            className={DEFAULT_BADGE_CLASS}
-          >
-            默认
-          </span>
+          <ControlTooltip content="使用默认值">
+            <span
+              data-testid={`property-${property.id}-default`}
+              className={DEFAULT_BADGE_CLASS}
+            >
+              默认
+            </span>
+          </ControlTooltip>
         ) : null}
       </label>
     </div>
@@ -718,29 +710,33 @@ interface PropertyGroupSectionProps extends FillAssetControlProps {
 }
 
 const TRANSFORM_TOOLS = [
-  { label: '快捷旋转', icon: RotateCwSquare },
-  { label: '水平翻转', icon: FlipHorizontal2 },
-  { label: '垂直翻转', icon: FlipVertical2 },
-];
+  { operation: 'rotate-right', label: '向右旋转 90°', icon: RotateCwSquare },
+  { operation: 'flip-horizontal', label: '水平翻转', icon: FlipHorizontal2 },
+  { operation: 'flip-vertical', label: '垂直翻转', icon: FlipVertical2 },
+] as const;
 
-function PositionTransformTools() {
+function PositionTransformTools({
+  onTransform,
+}: {
+  onTransform: (operation: ElementTransform) => void;
+}) {
   return (
     <div
       role="group"
       aria-label="变换工具"
       className="grid h-[32px] grid-cols-3 gap-[2px] rounded-[8px] bg-[#F1F1F2] p-[3px]"
     >
-      {TRANSFORM_TOOLS.map(({ label, icon: Icon }) => (
-        <button
-          key={label}
-          type="button"
-          aria-label={label}
-          title={`${label}（暂不可用）`}
-          disabled
-          className="flex min-w-0 items-center justify-center rounded-[6px] text-[#54545A] disabled:cursor-not-allowed"
-        >
-          <Icon size={14} aria-hidden="true" />
-        </button>
+      {TRANSFORM_TOOLS.map(({ operation, label, icon: Icon }) => (
+        <ControlTooltip content={label} key={operation}>
+          <button
+            type="button"
+            aria-label={label}
+            onClick={() => onTransform(operation)}
+            className="flex min-w-0 cursor-pointer items-center justify-center rounded-[6px] text-[#54545A] hover:bg-white"
+          >
+            <Icon size={14} aria-hidden="true" />
+          </button>
+        </ControlTooltip>
       ))}
     </div>
   );
@@ -748,11 +744,10 @@ function PositionTransformTools() {
 
 function PositionPropertyControl(props: NumberPropertyControlProps) {
   const { property, contexts } = props;
-  const reasonId = useId();
   const rule = ruleFor(property);
   const display = resolveDisplay(property, rule, contexts);
   const options = numberPropertyDraftOptions(props, rule, display);
-  const { disabled, testId } = options;
+  const { testId } = options;
   const { invalid, inputProps } = useNumberDraft(options);
   const rotation = property.id === 'rotation';
   const unit = rotation ? '度' : '像素';
@@ -764,50 +759,43 @@ function PositionPropertyControl(props: NumberPropertyControlProps) {
 
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <label
-        title={rotation ? '旋转（°）' : `${property.label}（px）`}
-        data-invalid={invalid || undefined}
-        className="flex h-[32px] min-w-0 items-center gap-[6px] rounded-[8px] bg-[#F4F4F5] px-[9px] focus-within:ring-1 focus-within:ring-ring focus-within:ring-inset data-invalid:ring-1 data-invalid:ring-destructive data-invalid:ring-inset"
+      <ControlTooltip
+        content={rotation ? '旋转（°）' : `${property.label}（px）`}
       >
-        <span
-          aria-hidden="true"
-          className="shrink-0 text-[12px] leading-none text-[#A5A5AB]"
+        <label
+          data-invalid={invalid || undefined}
+          className="flex h-[32px] min-w-0 items-center gap-[6px] rounded-[8px] bg-[#F4F4F5] px-[9px] focus-within:ring-1 focus-within:ring-ring focus-within:ring-inset data-invalid:ring-1 data-invalid:ring-destructive data-invalid:ring-inset"
         >
-          {rotation ? <RotateCw size={13} /> : property.label}
-        </span>
-        <span className="relative flex min-w-0 flex-1 items-center text-[12.5px]/[16px] text-[#1C1C1F]">
-          <input
-            {...inputProps}
-            aria-describedby={disabled ? reasonId : undefined}
-            aria-description={`单位为${unit}`}
-            data-rotation={rotation || undefined}
-            className="peer w-full min-w-0 appearance-none bg-transparent p-0 text-transparent outline-none placeholder:text-transparent focus:text-[#1C1C1F] focus:placeholder:text-[#A5A5AB] data-rotation:focus:field-sizing-content data-rotation:focus:w-auto [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-          />
-          {rotation && inputProps.value !== '' ? (
-            <span
-              aria-hidden="true"
-              className="hidden shrink-0 peer-focus:block"
-            >
-              °
-            </span>
-          ) : null}
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 truncate peer-focus:hidden"
+            className="shrink-0 text-[12px] leading-none text-[#A5A5AB]"
           >
-            {value}
+            {rotation ? <RotateCw size={13} /> : property.label}
           </span>
-        </span>
-      </label>
-      {disabled ? (
-        <span
-          id={reasonId}
-          data-testid={`${testId}-disabled-reason`}
-          className="text-[11px]/[14px] text-[#54545A]"
-        >
-          {display.disabledReason}
-        </span>
-      ) : null}
+          <span className="relative flex min-w-0 flex-1 items-center text-[12.5px]/[16px] text-[#1C1C1F]">
+            <input
+              {...inputProps}
+              aria-description={`单位为${unit}`}
+              data-rotation={rotation || undefined}
+              className="peer w-full min-w-0 appearance-none bg-transparent p-0 text-transparent outline-none placeholder:text-transparent focus:text-[#1C1C1F] focus:placeholder:text-[#A5A5AB] data-rotation:focus:field-sizing-content data-rotation:focus:w-auto [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+            />
+            {rotation && inputProps.value !== '' ? (
+              <span
+                aria-hidden="true"
+                className="hidden shrink-0 peer-focus:block"
+              >
+                °
+              </span>
+            ) : null}
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 truncate peer-focus:hidden"
+            >
+              {value}
+            </span>
+          </span>
+        </label>
+      </ControlTooltip>
       {invalid ? (
         <span
           data-testid={`${testId}-invalid`}
@@ -822,9 +810,11 @@ function PositionPropertyControl(props: NumberPropertyControlProps) {
 
 function PositionSection({
   group,
+  onTransform,
   ...controlProps
 }: Omit<NumberPropertyControlProps, 'property'> & {
   group: PropertyGroupDefinition;
+  onTransform: (operation: ElementTransform) => void;
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const contentId = useId();
@@ -840,7 +830,7 @@ function PositionSection({
     <section
       data-testid="position-section"
       data-property-group="position"
-      className="position-section flex flex-col gap-[10px] p-[14px]"
+      className="position-section flex flex-col gap-[10px] border-b border-[#E9E9E9] p-[14px]"
     >
       <button
         type="button"
@@ -870,7 +860,7 @@ function PositionSection({
                 {...controlProps}
                 property={rotation}
               />
-              <PositionTransformTools />
+              <PositionTransformTools onTransform={onTransform} />
             </div>
           )}
         </div>
@@ -974,6 +964,7 @@ export interface PropertyFieldsProps extends FillAssetControlProps {
   onPreview: (previews: readonly ElementPreview[]) => void;
   onCommit: () => void;
   onCancel: () => void;
+  onTransform: (operation: ElementTransform) => void;
 }
 
 /** Renders the fields of one group common to every selected element. */
@@ -984,6 +975,7 @@ export function PropertyFields({
   onPreview,
   onCommit,
   onCancel,
+  onTransform,
   imageErrors,
   shaderErrors,
   onRetryImage,
@@ -1034,6 +1026,7 @@ export function PropertyFields({
         onPreview={onPreview}
         onCommit={onCommit}
         onCancel={onCancel}
+        onTransform={onTransform}
       />
     );
   }

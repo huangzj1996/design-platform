@@ -288,7 +288,7 @@ describe('readDesignFile', () => {
     await expect(readFile(filePath, 'utf8')).resolves.toBe(pencilSample);
   });
 
-  it('turns an imported hidden element into zero opacity', async () => {
+  it('imports hidden elements while retaining their original opacity', async () => {
     const filePath = await writeText(
       'hidden.pen',
       `{
@@ -302,6 +302,7 @@ describe('readDesignFile', () => {
             "type": "rectangle",
             "width": 20,
             "height": 20,
+            "opacity": 0.5,
             "enabled": false
           },
           {
@@ -321,9 +322,10 @@ describe('readDesignFile', () => {
       return;
     }
     expect(result.document.children).toMatchObject([
-      { id: 'hidden-literal', opacity: 0 },
-      { id: 'hidden-binding', opacity: 0 },
+      { id: 'hidden-literal', enabled: false, opacity: 0.5 },
+      { id: 'hidden-binding', enabled: false },
     ]);
+    expect(result.document.children[1]).not.toHaveProperty('opacity');
     expect(result.document.variables).toEqual({
       'show-title': { type: 'boolean', value: false },
     });
