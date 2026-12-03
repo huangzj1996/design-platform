@@ -14,6 +14,8 @@ export type DraftParseResult<T> =
 interface DraftInputOptions<T> {
   /** Committed element identity; a new object discards the local draft. */
   readonly resetKey: unknown;
+  /** Keep Enter for newlines and complete the draft on Ctrl+Enter. */
+  readonly multiline?: boolean;
   /** Parses one input value; invalid text restores the committed preview. */
   readonly parse: (text: string) => DraftParseResult<T>;
   /** Publishes a valid, uncommitted value. */
@@ -24,12 +26,14 @@ interface DraftInputOptions<T> {
   readonly onCancel: () => void;
 }
 
+type DraftField = HTMLInputElement | HTMLTextAreaElement;
+
 export interface DraftInput {
   /** Text being edited, or `null` while the committed value shows. */
   readonly draft: string | null;
   readonly invalid: boolean;
-  readonly handleChange: (event: ChangeEvent<HTMLInputElement>) => void;
-  readonly handleKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
+  readonly handleChange: (event: ChangeEvent<DraftField>) => void;
+  readonly handleKeyDown: (event: KeyboardEvent<DraftField>) => void;
   readonly handleBlur: () => void;
 }
 
@@ -40,6 +44,7 @@ export interface DraftInput {
  */
 export function useDraftInput<T>({
   resetKey,
+  multiline = false,
   parse,
   onPreview,
   onCommit,
@@ -90,7 +95,8 @@ export function useDraftInput<T>({
     setDraft(null);
   };
 
-  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
+  const handleChange = (event: ChangeEvent<DraftField>) => {
+    cancelledRef.current = false;
     const text = event.target.value;
     setDraft(text);
     const parsed = parse(text);
@@ -105,8 +111,10 @@ export function useDraftInput<T>({
     onPreview(parsed.value);
   };
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+  const handleKeyDown = (event: KeyboardEvent<DraftField>) => {
+    if (event.nativeEvent.isComposing) return;
     if (event.key === 'Enter') {
+      if (multiline && !event.ctrlKey) return;
       event.preventDefault();
       if (!invalidRef.current) {
         commit();

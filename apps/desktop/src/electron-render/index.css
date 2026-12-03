@@ -3,7 +3,7 @@
 @import 'shadcn/tailwind.css';
 
 @font-face {
-  font-family: 'Position Inter';
+  font-family: 'Inter';
   src: url('/fonts/InterVariable.woff2') format('woff2');
   font-style: normal;
   font-weight: 100 900;
@@ -12,8 +12,9 @@
 
 .position-section,
 .layout-section,
-.appearance-section {
-  font-family: 'Position Inter', var(--font-sans);
+.appearance-section,
+.text-section {
+  font-family: var(--font-sans);
 }
 
 @theme {

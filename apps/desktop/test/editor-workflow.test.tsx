@@ -714,15 +714,16 @@ describe('desktop editing workflow', () => {
     await pressKey('文案', 'Enter', { ctrlKey: true });
     expect(sceneNode('caption').text).toBe('第一行\n第二行');
 
-    await setInput('字体', 'Inter');
-    await pressKey('字体', 'Enter');
+    await selectOption('字体', 'Inter');
     await setInput('字号', '18');
     await pressKey('字号', 'Enter');
-    await setInput('字重', '700');
-    await pressKey('字重', 'Enter');
+    await selectOption('字重', '700');
     await setInput('行高', '1.8');
     await pressKey('行高', 'Enter');
-    await selectOption('水平对齐', 'center');
+    const centerText = container.querySelector<HTMLButtonElement>(
+      '[data-testid="property-group-text"] button[aria-label="水平居中"]',
+    )!;
+    await click(centerText);
     await selectOption('文本自适应', 'fixed-width-height');
 
     expect(sceneNode('caption').node).toMatchObject({

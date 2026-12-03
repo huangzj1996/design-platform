@@ -1627,24 +1627,34 @@ describe('layout inspector', () => {
 });
 
 describe('text typography inspector', () => {
+  function textAlignmentButton(label: string): HTMLButtonElement {
+    return propertyControl(
+      'property-group-text',
+    )!.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+  }
+
   it('shows the text group only for text elements', async () => {
     await startWithDocument('text-group.json', textTypographyDocument);
     await selectLayer('title');
 
     expect(propertyControl('property-group-text')).not.toBeNull();
     expect(propertyInput('文案').value).toBe('标题');
-    expect(propertyInput('字体').value).toBe('Georgia');
+    expect(propertySelect('字体').value).toBe('Georgia');
     expect(propertyInput('字号').value).toBe('20');
-    expect(propertyInput('字重').value).toBe('600');
+    expect(propertySelect('字重').value).toBe('600');
     expect(propertyInput('行高').value).toBe('1.5');
-    expect(propertySelect('水平对齐').value).toBe('center');
+    expect(textAlignmentButton('水平居中').getAttribute('aria-pressed')).toBe(
+      'true',
+    );
     expect(propertySelect('文本自适应').value).toBe('fixed-width');
-    expect(
-      propertyControl('property-fontSize')?.parentElement?.textContent,
-    ).toContain('px');
-    expect(
-      propertyControl('property-lineHeight')?.parentElement?.textContent,
-    ).toContain('×');
+    expect(propertyInput('字号').getAttribute('aria-description')).toContain(
+      'px',
+    );
+    expect(propertyInput('行高').getAttribute('aria-description')).toContain(
+      '倍',
+    );
+    expect(propertyInput('字间距').disabled).toBe(true);
+    expect(textAlignmentButton('顶部对齐').disabled).toBe(true);
 
     await selectLayer('box');
     expect(propertyControl('property-group-text')).toBeNull();
@@ -1659,22 +1669,22 @@ describe('text typography inspector', () => {
     });
     await selectLayer('default-text');
 
-    expect(propertyInput('字体').value).toBe('sans-serif');
+    expect(propertySelect('字体').selectedOptions[0]?.textContent).toContain(
+      'sans-serif',
+    );
     expect(propertyInput('字号').value).toBe('16');
-    expect(propertyInput('字重').value).toBe('400');
-    expect(propertyInput('行高').value).toBe('1.2');
-    expect(propertySelect('水平对齐').value).toBe('');
+    expect(propertySelect('字重').selectedOptions[0]?.textContent).toContain(
+      '常规',
+    );
+    expect(propertyInput('行高').value).toBe('');
+    expect(propertyInput('行高').placeholder).toBe('Auto');
+    expect(textAlignmentButton('左对齐').getAttribute('aria-pressed')).toBe(
+      'true',
+    );
     expect(propertySelect('文本自适应').value).toBe('');
-    for (const id of [
-      'fontFamily',
-      'fontSize',
-      'fontWeight',
-      'lineHeight',
-      'textAlign',
-      'textGrowth',
-    ]) {
-      expect(propertyControl(`property-${id}-default`)).not.toBeNull();
-    }
+
+    await click(textAlignmentButton('左对齐'));
+    expect(buttonByText('撤销').disabled).toBe(true);
 
     await requestClose();
     expect(writeLog).toHaveLength(0);
@@ -1708,24 +1718,24 @@ describe('text typography inspector', () => {
     expect(sceneNode('title').box.height).toBe(56);
     await pressKey('行高', 'Enter');
 
-    await setInput('字体', 'Inter');
-    await pressKey('字体', 'Enter');
+    await selectOption('字体', 'Inter');
     expect(sceneNode('title').node).toMatchObject({ fontFamily: 'Inter' });
 
-    await setInput('字重', '700');
-    await pressKey('字重', 'Enter');
+    await selectOption('字重', '700');
     expect(sceneNode('title').node).toMatchObject({ fontWeight: 700 });
 
-    await selectOption('水平对齐', 'right');
+    await click(textAlignmentButton('右对齐'));
     expect(sceneNode('title').node).toMatchObject({ textAlign: 'right' });
 
     // Each completed field restores separately.
     await clickButton('撤销');
-    expect(propertySelect('水平对齐').value).toBe('center');
+    expect(textAlignmentButton('水平居中').getAttribute('aria-pressed')).toBe(
+      'true',
+    );
     await clickButton('撤销');
-    expect(propertyInput('字重').value).toBe('600');
+    expect(propertySelect('字重').value).toBe('600');
     await clickButton('撤销');
-    expect(propertyInput('字体').value).toBe('Georgia');
+    expect(propertySelect('字体').value).toBe('Georgia');
     await clickButton('撤销');
     expect(propertyInput('行高').value).toBe('1.5');
     expect(sceneNode('title').box.height).toBe(42);
@@ -1738,7 +1748,7 @@ describe('text typography inspector', () => {
       await clickButton('重做');
     }
     expect(propertyInput('字号').value).toBe('28');
-    expect(propertyInput('字体').value).toBe('Inter');
+    expect(propertySelect('字体').value).toBe('Inter');
 
     await requestClose();
     const saved = await readSaved(filePath);
@@ -1759,11 +1769,13 @@ describe('text typography inspector', () => {
     await openJson(filePath);
     await clickButton('打开设计稿');
     await selectLayer('title');
-    expect(propertyInput('字体').value).toBe('Inter');
+    expect(propertySelect('字体').value).toBe('Inter');
     expect(propertyInput('字号').value).toBe('28');
-    expect(propertyInput('字重').value).toBe('700');
+    expect(propertySelect('字重').value).toBe('700');
     expect(propertyInput('行高').value).toBe('2');
-    expect(propertySelect('水平对齐').value).toBe('right');
+    expect(textAlignmentButton('右对齐').getAttribute('aria-pressed')).toBe(
+      'true',
+    );
     expect(sceneNode('title').node).toMatchObject({
       fontFamily: 'Inter',
       fontSize: 28,
@@ -1771,6 +1783,53 @@ describe('text typography inspector', () => {
       lineHeight: { type: 'percent', value: 2 },
       textAlign: 'right',
     });
+
+    await click(textAlignmentButton('左对齐'));
+    expect(textAlignmentButton('左对齐').getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    await requestClose();
+    const withDefaultAlignment = savedItem(await readSaved(filePath)) as {
+      textStyle: Record<string, unknown>;
+    };
+    expect(withDefaultAlignment.textStyle).not.toHaveProperty('textAlign');
+  });
+
+  it('previews custom typography and restores it on cancel or undo', async () => {
+    await startWithDocument('custom-typography.json', textTypographyDocument);
+    await selectLayer('title');
+
+    await selectOption('字体', 'custom');
+    await setInput('自定义字体', 'Microsoft YaHei');
+    expect(sceneNode('title').node).toMatchObject({
+      fontFamily: 'Microsoft YaHei',
+    });
+    await pressKey('自定义字体', 'Escape');
+    expect(propertySelect('字体').value).toBe('Georgia');
+    expect(sceneNode('title').node).toMatchObject({ fontFamily: 'Georgia' });
+
+    await selectOption('字重', 'custom');
+    await setInput('自定义字重', '625');
+    expect(sceneNode('title').node).toMatchObject({ fontWeight: 625 });
+    expect(buttonByText('撤销').disabled).toBe(true);
+    await pressKey('自定义字重', 'Enter');
+    expect(propertySelect('字重').value).toBe('625');
+    await clickButton('撤销');
+    expect(propertySelect('字重').value).toBe('600');
+
+    await selectOption('字重', 'default');
+    expect(propertySelect('字重').value).toBe('default');
+    await clickButton('撤销');
+    expect(propertySelect('字重').value).toBe('600');
+
+    await setInput('行高', '');
+    await pressKey('行高', 'Enter');
+    expect(propertyInput('行高').placeholder).toBe('Auto');
+    expect(sceneNode('title').node).toMatchObject({
+      lineHeight: { type: 'percent', value: 1.2 },
+    });
+    await clickButton('撤销');
+    expect(propertyInput('行高').value).toBe('1.5');
   });
 
   it('keeps multiline Enter, commits on Ctrl+Enter and cancels with Escape', async () => {

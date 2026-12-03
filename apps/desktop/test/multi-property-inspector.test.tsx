@@ -561,12 +561,22 @@ describe('multi-selection property inspector', () => {
         {
           id: 'label-a',
           type: 'text',
-          textStyle: { content: '甲', fontSize: 12 },
+          textStyle: {
+            content: '甲',
+            fontSize: 12,
+            fontFamily: 'Arial',
+            textAlign: 'left',
+          },
         },
         {
           id: 'label-b',
           type: 'text',
-          textStyle: { content: '乙', fontSize: 20 },
+          textStyle: {
+            content: '乙',
+            fontSize: 20,
+            fontFamily: 'Inter',
+            textAlign: 'right',
+          },
         },
       ],
     });
@@ -575,6 +585,27 @@ describe('multi-selection property inspector', () => {
     expect(propertyControl('property-group-text')).not.toBeNull();
     expect(propertyInput('字号').placeholder).toBe('混合');
     expect(propertyInput('文案').placeholder).toBe('混合');
+    expect(
+      propertyControl('property-fontFamily')?.querySelector('option:checked')
+        ?.textContent,
+    ).toBe('混合');
+    const alignment = propertyControl('property-group-text')!.querySelector(
+      '[aria-label="水平对齐"]',
+    )!;
+    expect(alignment.getAttribute('aria-description')).toBe('混合');
+    expect(alignment.querySelector('[aria-pressed="true"]')).toBeNull();
+    const center = alignment.querySelector<HTMLButtonElement>(
+      'button[aria-label="水平居中"]',
+    )!;
+
+    await act(async () => center.click());
+    expect(center.getAttribute('aria-pressed')).toBe('true');
+    expect(sceneNode('label-a').node).toMatchObject({ textAlign: 'center' });
+    expect(sceneNode('label-b').node).toMatchObject({ textAlign: 'center' });
+    await clickButton('撤销');
+    expect(alignment.getAttribute('aria-description')).toBe('混合');
+    expect(sceneNode('label-a').node).toMatchObject({ textAlign: 'left' });
+    expect(sceneNode('label-b').node).toMatchObject({ textAlign: 'right' });
 
     await setInput('字号', '18');
     expect(sceneNode('label-a').node).toMatchObject({ fontSize: 18 });

@@ -30,7 +30,6 @@ import {
   useId,
   useRef,
   useState,
-  type ChangeEvent,
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
@@ -55,14 +54,11 @@ import { useNumberDraft, type NumberDraftOptions } from './number-draft';
 import {
   previewsFor,
   resolvedNumber,
-  roundDimension,
   selectionKeyOf,
   type PropertyElementContext,
   type PropertyRuleContext,
 } from './property-context';
-
-type TextElement = Extract<DesignElement, { type: 'text' }>;
-type TextGrowth = NonNullable<TextElement['textStyle']['textGrowth']>;
+import { TextSection } from './text-section';
 
 /** Unit glyphs appended to the input; storage stays in document units. */
 const UNIT_SUFFIXES: Readonly<Record<PropertyUnit, string>> = {
@@ -76,29 +72,11 @@ const ENUM_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> =
   {
     strokeAlignment: { inner: '内侧', center: '居中', outer: '外侧' },
     strokeStyle: { solid: '实线', dashed: '虚线', dotted: '点线' },
-    textAlign: {
-      left: '左对齐',
-      center: '居中',
-      right: '右对齐',
-      justify: '两端对齐',
-    },
-    textGrowth: {
-      auto: '自适应',
-      'fixed-width': '固定宽度',
-      'fixed-width-height': '固定宽高',
-    },
   };
 
 const ENUM_DEFAULT_VALUES: Readonly<Record<string, string>> = {
   strokeAlignment: 'center',
   strokeStyle: 'solid',
-  textAlign: 'left',
-  textGrowth: 'auto',
-};
-
-/** Document defaults shown for optional string properties. */
-const STRING_DEFAULT_VALUES: Readonly<Record<string, string>> = {
-  fontFamily: 'sans-serif',
 };
 
 /** Names the stored default next to the clearing option. */
@@ -153,9 +131,6 @@ const PROPERTY_RULES: Readonly<Record<string, PropertyRule>> = {
   },
   rotation: { defaultValue: 0 },
   strokeWidth: { defaultValue: 1, min: 0 },
-  fontSize: { defaultValue: 16, min: 1 },
-  fontWeight: { defaultValue: 400, min: 1, max: 1000, step: 1 },
-  lineHeight: { defaultValue: 1.2, min: 0.01, step: 'any' },
 };
 
 type FillLayer = NonNullable<DesignElement['fill']>[number];
@@ -334,161 +309,6 @@ function NumberDraftInput({
   );
 }
 
-interface StringDraftInputProps {
-  label: string;
-  testId: string;
-  value: string;
-  /** Multiline drafts keep Enter for newlines and complete on Ctrl+Enter. */
-  multiline?: boolean;
-  placeholder?: string;
-  showDefault?: boolean;
-  /** Previewed when the field is emptied; `undefined` clears an optional leaf. */
-  emptyValue: string | undefined;
-  /** Resets the local draft whenever this identity changes. */
-  observedKey: unknown;
-  /** Resets the draft after a committed edit, such as Ctrl+S or undo. */
-  committedKey: unknown;
-  onPreviewValue: (value: string | undefined) => void;
-  onCommit: () => void;
-  onCancel: () => void;
-}
-
-/**
- * Text editor shared by the config-driven string controls. Every keystroke
- * previews; single-line fields complete on Enter, multiline fields complete
- * on Ctrl+Enter, and both complete on blur. Escape restores the committed
- * value and the canvas.
- */
-function StringDraftInput({
-  label,
-  testId,
-  value,
-  multiline = false,
-  placeholder,
-  showDefault = false,
-  emptyValue,
-  observedKey,
-  committedKey,
-  onPreviewValue,
-  onCommit,
-  onCancel,
-}: StringDraftInputProps) {
-  const [draft, setDraftState] = useState<string | null>(null);
-  const draftRef = useRef<string | null>(null);
-  const cancelledRef = useRef(false);
-
-  // Switching selection, committing or undoing starts from the document
-  // value instead of carrying the previous draft into the new state.
-  useEffect(() => {
-    draftRef.current = null;
-    cancelledRef.current = false;
-    setDraftState(null);
-  }, [observedKey, committedKey]);
-
-  const setDraft = (next: string | null) => {
-    draftRef.current = next;
-    setDraftState(next);
-  };
-
-  const preview = (text: string) => {
-    // Typing after a cancelled edit starts a fresh draft, even if the blur
-    // that followed Escape did not fire (for example, a synthetic key event).
-    cancelledRef.current = false;
-    setDraft(text);
-    onPreviewValue(text === '' ? emptyValue : text);
-  };
-
-  const commit = () => {
-    if (draftRef.current === null) {
-      return;
-    }
-    onCommit();
-    setDraft(null);
-  };
-
-  const cancel = () => {
-    cancelledRef.current = true;
-    setDraft(null);
-    onCancel();
-  };
-
-  const handleChange = (
-    event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
-  ) => {
-    preview(event.target.value);
-  };
-
-  const handleKeyDown = (
-    event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>,
-  ) => {
-    if (event.key === 'Enter') {
-      if (multiline && !event.ctrlKey) {
-        return;
-      }
-      event.preventDefault();
-      commit();
-      event.currentTarget.blur();
-      return;
-    }
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      cancel();
-      event.currentTarget.blur();
-    }
-  };
-
-  const handleBlur = () => {
-    if (cancelledRef.current) {
-      cancelledRef.current = false;
-      return;
-    }
-    commit();
-  };
-
-  const displayValue = draft ?? value;
-  const fieldProps = {
-    'aria-label': label,
-    'data-testid': testId,
-    value: displayValue,
-    placeholder,
-    onChange: handleChange,
-    onKeyDown: handleKeyDown,
-    onBlur: handleBlur,
-  };
-
-  if (multiline) {
-    return (
-      <label className="col-span-2 flex flex-col gap-1 text-[11px] text-[#666666]">
-        <span>{label}</span>
-        <textarea
-          {...fieldProps}
-          rows={3}
-          className="resize-none rounded-lg border border-[#E3E3E3] bg-[#F8F8F8] px-2 py-1.5 text-[12px] text-[#262626] outline-none"
-        />
-      </label>
-    );
-  }
-
-  return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <label className={CONTROL_CLASS}>
-        <span className="shrink-0">{label}</span>
-        <input {...fieldProps} type="text" className={INPUT_CLASS} />
-        {showDefault ? (
-          <span
-            data-testid={`${testId}-default`}
-            title="使用默认值"
-            className={DEFAULT_BADGE_CLASS}
-          >
-            默认
-          </span>
-        ) : null}
-      </label>
-    </div>
-  );
-}
-
 interface PropertyControlProps extends FillAssetControlProps {
   property: PropertyDefinition;
   document: DesignDocument;
@@ -578,7 +398,6 @@ function NumberPropertyControl(props: PropertyControlProps) {
 }
 
 interface ResolvedStringState {
-  readonly context: PropertyRuleContext;
   readonly raw: unknown;
   readonly value: string | undefined;
 }
@@ -593,143 +412,10 @@ function resolveStringStates(
     const raw = getPropertyValue(context.element, path);
     const resolved = resolveVariableValue(raw, context.variables);
     return {
-      context,
       raw,
       value: typeof resolved === 'string' ? resolved : undefined,
     };
   });
-}
-
-/** Config-driven text editor for string properties such as font family. */
-function StringPropertyControl({
-  property,
-  document,
-  contexts,
-  onPreview,
-  onCommit,
-  onCancel,
-}: PropertyControlProps) {
-  const states = resolveStringStates(property, contexts);
-  const first = states[0];
-  if (first === undefined) {
-    return null;
-  }
-  const mixed = states.some((state) => state.value !== first.value);
-  const allDefault = states.every((state) => state.raw === undefined);
-  const defaultValue = STRING_DEFAULT_VALUES[property.id];
-  const displayValue = mixed ? '' : (first.value ?? defaultValue ?? '');
-
-  return (
-    <StringDraftInput
-      label={property.label}
-      testId={`property-${property.id}`}
-      value={displayValue}
-      multiline={property.id === 'content'}
-      placeholder={mixed ? '混合' : undefined}
-      showDefault={property.optional && allDefault}
-      emptyValue={property.optional ? undefined : ''}
-      observedKey={selectionKeyOf(contexts)}
-      committedKey={document}
-      onPreviewValue={(value) =>
-        onPreview(propertyPreviews(property, contexts, value))
-      }
-      onCommit={onCommit}
-      onCancel={onCancel}
-    />
-  );
-}
-
-type TextGrowthChoice = TextGrowth | '';
-
-interface TextGrowthState extends ResolvedStringState {
-  readonly value: string;
-  readonly width: unknown;
-  readonly height: unknown;
-}
-
-/**
- * Patch for switching one text to a growth mode. Modes that own a dimension
- * record the size the text currently shows, keeping the visual result stable;
- * axes left to the content lose their declarations.
- */
-function textGrowthPatch(
-  state: TextGrowthState,
-  next: TextGrowthChoice,
-): ElementPatch {
-  if (next === '' || next === 'auto') {
-    return {
-      textStyle: {
-        textGrowth: next === '' ? undefined : next,
-        width: undefined,
-        height: undefined,
-      },
-    };
-  }
-  const variables = state.context.variables;
-  const declaredWidth = resolvedNumber(state.width, variables);
-  const declaredHeight = resolvedNumber(state.height, variables);
-  const width =
-    declaredWidth === undefined
-      ? roundDimension(state.context.resolvedWidth)
-      : state.width;
-  if (next === 'fixed-width') {
-    return {
-      textStyle: { textGrowth: next, width, height: undefined },
-    };
-  }
-  const height =
-    declaredHeight === undefined
-      ? roundDimension(state.context.resolvedHeight)
-      : state.height;
-  return { textStyle: { textGrowth: next, width, height } };
-}
-
-/**
- * Text growth editor. Picking a mode completes one edit and writes the
- * dimension declarations that mode requires, so the layout group immediately
- * shows the sizes the text now owns and the axes it leaves to its content.
- */
-function TextGrowthPropertyControl({
-  property,
-  contexts,
-  onPreview,
-  onCommit,
-}: PropertyControlProps) {
-  const states: TextGrowthState[] = resolveStringStates(property, contexts).map(
-    (state) => ({
-      ...state,
-      value: state.value ?? '',
-      width: getPropertyValue(state.context.element, 'textStyle.width'),
-      height: getPropertyValue(state.context.element, 'textStyle.height'),
-    }),
-  );
-  const first = states[0];
-  if (first === undefined) {
-    return null;
-  }
-  const mixed = states.some((state) => state.value !== first.value);
-  const isDefault = states.every((state) => state.raw === undefined);
-  const displayValue = enumDisplayValue(property, first.value, mixed);
-
-  const change = (next: TextGrowthChoice) => {
-    onPreview(
-      states.map((state) => ({
-        elementId: state.context.element.id,
-        patch: textGrowthPatch(state, next),
-      })),
-    );
-    onCommit();
-  };
-
-  return (
-    <EnumSelectControl
-      property={property}
-      value={displayValue}
-      mixed={mixed}
-      isDefault={isDefault}
-      onChange={(next) => change(next as TextGrowthChoice)}
-    />
-  );
 }
 
 interface EnumSelectControlProps {
@@ -1008,10 +694,6 @@ function FillPropertyGroupControl({
 
 /** Chooses the control registered for a property's id or value kind. */
 function PropertyControl(props: PropertyControlProps) {
-  switch (props.property.id) {
-    case 'textGrowth':
-      return <TextGrowthPropertyControl {...props} />;
-  }
   switch (props.property.valueKind) {
     case 'fill':
       return <FillPropertyGroupControl {...props} />;
@@ -1021,8 +703,6 @@ function PropertyControl(props: PropertyControlProps) {
       return <ColorPropertyControl {...props} />;
     case 'enum':
       return <EnumPropertyControl {...props} />;
-    case 'string':
-      return <StringPropertyControl {...props} />;
     default:
       return null;
   }
@@ -1349,6 +1029,17 @@ export function PropertyFields({
     return (
       <PositionSection
         group={group}
+        document={document}
+        contexts={contexts}
+        onPreview={onPreview}
+        onCommit={onCommit}
+        onCancel={onCancel}
+      />
+    );
+  }
+  if (group.id === 'text') {
+    return (
+      <TextSection
         document={document}
         contexts={contexts}
         onPreview={onPreview}
