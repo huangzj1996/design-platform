@@ -92,6 +92,28 @@ body {
   overflow: hidden;
 }
 
+@layer base {
+  :where(select, select option, [aria-haspopup], summary):focus-visible {
+    outline: 1px solid var(--ring);
+  }
+}
+
+/* Opt in so native select menus can use the same surface as the custom dropdowns. */
+@supports (appearance: base-select) and selector(::picker(select)) {
+  select:where(:not([multiple], [size])) {
+    appearance: base-select;
+  }
+
+  select::picker(select) {
+    appearance: base-select;
+    @apply rounded-md border-0 bg-popover text-popover-foreground shadow-md;
+  }
+
+  select.appearance-none::picker-icon {
+    display: none;
+  }
+}
+
 .diagnostics {
   margin: 16px 20px 0;
   padding: 12px 16px;
