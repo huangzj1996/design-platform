@@ -25,7 +25,11 @@ import type {
   SaveDesignFileInput,
   SaveDesignFileResult,
 } from '../src/electron-preload/contract';
-import { findSceneNode, TestCanvasRegistry } from './test-canvas-engine';
+import {
+  editCanvasText,
+  findSceneNode,
+  TestCanvasRegistry,
+} from './test-canvas-engine';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -243,31 +247,9 @@ function layerRow(id: string): HTMLElement {
   return row;
 }
 
-function propertyInput(label: string): HTMLInputElement {
-  const input = container.querySelector<HTMLInputElement>(
-    `[data-testid="property-panel"] [aria-label="${label}"]`,
-  );
-  if (input === null) {
-    throw new Error(`Property input "${label}" not found`);
-  }
-  return input;
-}
-
-async function setInput(label: string, value: string): Promise<void> {
-  const input = propertyInput(label);
-  await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(
-      Object.getPrototypeOf(input) as object,
-      'value',
-    )?.set;
-    setter?.call(input, value);
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-}
-
 async function editTitle(text: string): Promise<void> {
   await click(layerRow('title'));
-  await setInput('文案', text);
+  await editCanvasText(canvas, container, 'title', text);
 }
 
 async function closeTab(label: string): Promise<void> {

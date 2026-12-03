@@ -49,8 +49,3 @@ export function resolvedNumber(
   const resolved = resolveVariableValue(value, variables);
   return typeof resolved === 'number' ? resolved : undefined;
 }
-
-/** Rounds a resolved layout metric for a fixed text dimension declaration. */
-export function roundDimension(value: number | undefined): number {
-  return Math.round((value ?? 0) * 100) / 100;
-}

@@ -1,3 +1,4 @@
+import { act } from 'react';
 import type {
   CanvasCreationPreview,
   CanvasEngine,
@@ -134,6 +135,41 @@ export class TestCanvasRegistry {
     this.engine = new TestCanvasEngine(options);
     return this.engine;
   };
+}
+
+export async function openCanvasTextEditor(
+  canvas: TestCanvasRegistry,
+  container: HTMLElement,
+  id: string,
+): Promise<HTMLTextAreaElement> {
+  await act(async () => canvas.engine?.doubleClickText(id));
+  const input = container.querySelector<HTMLTextAreaElement>(
+    '[data-testid="canvas-text-input"]',
+  );
+  if (input === null) {
+    throw new Error(`Canvas text editor did not open for ${id}`);
+  }
+  return input;
+}
+
+export async function editCanvasText(
+  canvas: TestCanvasRegistry,
+  container: HTMLElement,
+  id: string,
+  value: string,
+): Promise<void> {
+  const input = await openCanvasTextEditor(canvas, container, id);
+  input.value = value;
+  await act(async () => {
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Enter',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
 }
 
 export function hasSceneNode(scene: CanvasScene | null, id: string): boolean {

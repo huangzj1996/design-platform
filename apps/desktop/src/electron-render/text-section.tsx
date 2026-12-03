@@ -25,7 +25,6 @@ import { useNumberDraft, type NumberDraftOptions } from './number-draft';
 import {
   previewsFor,
   resolvedNumber,
-  roundDimension,
   selectionKeyOf,
   type PropertyRuleContext,
 } from './property-context';
@@ -181,65 +180,40 @@ function TextNumberField({
   );
 }
 
-/** Drafts for custom font names and multiline text content. */
-function TextStringField({
-  label,
-  testId,
+function CustomFontInput({
   value,
   committedKey,
-  multiline = false,
   onPreview,
   onCommit,
   onCancel,
   onFinish,
 }: {
-  label: string;
-  testId: string;
   value: string | undefined;
   committedKey: DesignDocument;
-  multiline?: boolean;
   onPreview: (value: string) => void;
   onCommit: () => void;
   onCancel: () => void;
-  onFinish?: () => void;
+  onFinish: () => void;
 }) {
   const { draft, handleChange, handleKeyDown, handleBlur } = useDraftInput({
     resetKey: committedKey,
-    multiline,
     parse: (value) => ({ status: 'valid', value }),
     onPreview,
     onCommit,
     onCancel,
   });
-  const props = {
-    'aria-label': label,
-    'data-testid': testId,
-    value: draft ?? value ?? '',
-    placeholder: value === undefined ? '混合' : undefined,
-    onChange: handleChange,
-    onKeyDown: handleKeyDown,
-    onBlur: () => {
-      handleBlur();
-      onFinish?.();
-    },
-  };
-
-  if (multiline) {
-    return (
-      <textarea
-        {...props}
-        rows={3}
-        className={cn(
-          FIELD_CLASS,
-          INPUT_CLASS,
-          'h-auto resize-none px-[9px] py-2',
-        )}
-      />
-    );
-  }
   return (
     <input
-      {...props}
+      aria-label="自定义字体"
+      data-testid="property-fontFamily-custom"
+      value={draft ?? value ?? ''}
+      placeholder={value === undefined ? '混合' : undefined}
+      onChange={handleChange}
+      onKeyDown={handleKeyDown}
+      onBlur={() => {
+        handleBlur();
+        onFinish();
+      }}
       autoFocus
       onFocus={(event) => event.currentTarget.select()}
       className={cn(FIELD_CLASS, INPUT_CLASS, 'px-2.5')}
@@ -293,32 +267,6 @@ function AlignmentButtons<Value extends string>({
   );
 }
 
-/** Fixed axes start at the current rendered size, including bound dimensions. */
-function textGrowthPatch(
-  context: TextContext,
-  growth: TextStyle['textGrowth'],
-) {
-  if (growth === undefined || growth === 'auto') {
-    return { textGrowth: growth, width: undefined, height: undefined };
-  }
-  const { width, height } = context.element.textStyle;
-  const fixedWidth =
-    resolvedNumber(width, context.variables) === undefined
-      ? roundDimension(context.resolvedWidth)
-      : width;
-  if (growth === 'fixed-width') {
-    return { textGrowth: growth, width: fixedWidth, height: undefined };
-  }
-  return {
-    textGrowth: growth,
-    width: fixedWidth,
-    height:
-      resolvedNumber(height, context.variables) === undefined
-        ? roundDimension(context.resolvedHeight)
-        : height,
-  };
-}
-
 function TextFields({
   document,
   contexts,
@@ -330,18 +278,18 @@ function TextFields({
     null,
   );
   const styles = contexts.map(({ element }) => element.textStyle);
-  const strings = (key: 'fontFamily' | 'content') =>
-    contexts.map(({ element, variables }) =>
-      resolveVariableValue(element.textStyle[key], variables),
-    );
   const numbers = (key: 'fontSize' | 'fontWeight' | 'lineHeight') =>
     contexts.map(({ element, variables }) =>
       resolvedNumber(element.textStyle[key], variables),
     );
   const font = commonValue(
-    strings('fontFamily').map((value) =>
-      typeof value === 'string' ? value : DEFAULT_FONT,
-    ),
+    contexts.map(({ element, variables }) => {
+      const value = resolveVariableValue(
+        element.textStyle.fontFamily,
+        variables,
+      );
+      return typeof value === 'string' ? value : DEFAULT_FONT;
+    }),
   );
   const weight = commonValue(
     numbers('fontWeight').map((value) => value ?? 400),
@@ -355,8 +303,6 @@ function TextFields({
   const alignment = commonValue(
     styles.map((style) => style.textAlign ?? 'left'),
   );
-  const growth = commonValue(styles.map((style) => style.textGrowth ?? ''));
-  const content = commonValue(strings('content'));
   const preview = (patch: Partial<TextStyle>) => {
     onPreview(previewsFor(contexts, () => ({ textStyle: patch })));
   };
@@ -379,10 +325,8 @@ function TextFields({
   return (
     <>
       {customField === 'font' ? (
-        <TextStringField
+        <CustomFontInput
           {...draftProps}
-          label="自定义字体"
-          testId="property-fontFamily-custom"
           value={font}
           onPreview={(value) => preview({ fontFamily: value || undefined })}
           onFinish={() => setCustomField(null)}
@@ -528,41 +472,6 @@ function TextFields({
           value="top"
           options={VERTICAL_ALIGNMENTS}
         />
-      </div>
-
-      <div className="flex flex-col gap-1.5">
-        <span className={COLUMN_LABEL_CLASS}>文案</span>
-        <TextStringField
-          {...draftProps}
-          label="文案"
-          testId="property-content"
-          value={typeof content === 'string' ? content : undefined}
-          multiline
-          onPreview={(value) => preview({ content: value })}
-        />
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <span className={COLUMN_LABEL_CLASS}>文本自适应</span>
-        <TextSelect
-          label="文本自适应"
-          testId="property-textGrowth"
-          value={growth}
-          onChange={(value) => {
-            const next =
-              value === '' ? undefined : (value as TextStyle['textGrowth']);
-            onPreview(
-              previewsFor(contexts, (context) => ({
-                textStyle: textGrowthPatch(context, next),
-              })),
-            );
-            onCommit();
-          }}
-        >
-          <option value="">默认（自适应）</option>
-          <option value="auto">自适应</option>
-          <option value="fixed-width">固定宽度</option>
-          <option value="fixed-width-height">固定宽高</option>
-        </TextSelect>
       </div>
     </>
   );

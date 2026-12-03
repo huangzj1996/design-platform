@@ -29,6 +29,7 @@ import {
   SaveDesignFileResult,
 } from '../src/electron-preload/contract';
 import {
+  editCanvasText,
   findSceneNode,
   hasSceneNode,
   TestCanvasRegistry,
@@ -288,28 +289,6 @@ function layerRow(id: string): HTMLElement {
   return row;
 }
 
-function propertyInput(label: string): HTMLInputElement {
-  const input = container.querySelector<HTMLInputElement>(
-    `[data-testid="property-panel"] [aria-label="${label}"]`,
-  );
-  if (input === null) {
-    throw new Error(`Property input "${label}" not found`);
-  }
-  return input;
-}
-
-async function setInput(label: string, value: string): Promise<void> {
-  const input = propertyInput(label);
-  await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(
-      Object.getPrototypeOf(input) as object,
-      'value',
-    )?.set;
-    setter?.call(input, value);
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-}
-
 function expectTimestamp(value: string | undefined): void {
   expect(value).toBeDefined();
   expect(Number.isNaN(Date.parse(value ?? ''))).toBe(false);
@@ -506,7 +485,7 @@ describe('session restore', () => {
     await renderApp();
     await openDesign(filePath);
     await click(layerRow('first-title'));
-    await setInput('文案', '关闭前保存');
+    await editCanvasText(canvas, container, 'first-title', '关闭前保存');
 
     failWrites = true;
     await requestClose();

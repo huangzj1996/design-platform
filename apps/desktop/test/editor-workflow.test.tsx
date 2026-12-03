@@ -33,7 +33,11 @@ import type {
   SaveDesignFileInput,
   SaveDesignFileResult,
 } from '../src/electron-preload/contract';
-import { findSceneNode, TestCanvasRegistry } from './test-canvas-engine';
+import {
+  editCanvasText,
+  findSceneNode,
+  TestCanvasRegistry,
+} from './test-canvas-engine';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -379,16 +383,14 @@ describe('desktop editing workflow', () => {
 
     await clickButton('打开设计稿');
     await click(layerRow('title'));
-    await setInput('文案', '第一次编辑');
-    await pressKey('文案', 'Enter', { ctrlKey: true });
+    await editCanvasText(canvas, container, 'title', '第一次编辑');
     await act(async () => {
       vi.advanceTimersByTime(1500);
       await Promise.resolve();
     });
     expect(saveCalls).toHaveLength(0);
 
-    await setInput('文案', '最后一次编辑');
-    await pressKey('文案', 'Enter', { ctrlKey: true });
+    await editCanvasText(canvas, container, 'title', '最后一次编辑');
     await act(async () => {
       vi.advanceTimersByTime(1999);
       await Promise.resolve();
@@ -668,8 +670,8 @@ describe('desktop editing workflow', () => {
     await clickButton('打开设计稿');
     await click(layerRow('title'));
 
-    await setInput('文案', '临时修改');
-    await setInput('文案', '旧标题');
+    await editCanvasText(canvas, container, 'title', '临时修改');
+    await editCanvasText(canvas, container, 'title', '旧标题');
     await requestClose();
 
     expect(confirmCloseCalls).toBe(1);
@@ -682,7 +684,7 @@ describe('desktop editing workflow', () => {
     await renderApp();
     await clickButton('打开设计稿');
     await click(layerRow('title'));
-    await setInput('文案', '关闭前保存');
+    await editCanvasText(canvas, container, 'title', '关闭前保存');
 
     await requestClose();
 
@@ -703,15 +705,35 @@ describe('desktop editing workflow', () => {
     }
   });
 
-  it('edits text typography, multiline content and growth across save and reopen', async () => {
-    const filePath = await writeJson('typography.json', frameWithText);
+  it('saves typography and canvas text edits on a fixed-size text element', async () => {
+    const frame = frameWithText.children[0]!;
+    const filePath = await writeJson('typography.json', {
+      ...frameWithText,
+      children: [
+        {
+          ...frame,
+          children: [
+            frame.children[0],
+            {
+              id: 'caption',
+              type: 'text',
+              textStyle: {
+                content: '说明文字',
+                textGrowth: 'fixed-width-height',
+                width: 54,
+                height: 64.8,
+              },
+            },
+          ],
+        },
+      ],
+    });
     await setOpenFile(filePath);
     await renderApp();
     await clickButton('打开设计稿');
     await click(layerRow('caption'));
 
-    await setInput('文案', '第一行\n第二行');
-    await pressKey('文案', 'Enter', { ctrlKey: true });
+    await editCanvasText(canvas, container, 'caption', '第一行\n第二行');
     expect(sceneNode('caption').text).toBe('第一行\n第二行');
 
     await selectOption('字体', 'Inter');
@@ -724,7 +746,6 @@ describe('desktop editing workflow', () => {
       '[data-testid="property-group-text"] button[aria-label="水平居中"]',
     )!;
     await click(centerText);
-    await selectOption('文本自适应', 'fixed-width-height');
 
     expect(sceneNode('caption').node).toMatchObject({
       fontFamily: 'Inter',
@@ -793,14 +814,14 @@ describe('desktop editing workflow', () => {
     await renderApp();
     await clickButton('打开设计稿');
     await click(layerRow('title'));
-    await setInput('文案', '切换前保存');
+    await setInput('字号', '32');
+    expect(sceneNode('title').node).toMatchObject({ fontSize: 32 });
 
     const secondResult = await readDesignFile(secondPath);
     openDesignFile = async () => secondResult;
     await clickButton('打开设计稿');
 
     expect(container.textContent).toContain('第二份标题');
-    expect(container.textContent).not.toContain('切换前保存');
     const reopened = await readDesignFile(firstPath);
     expect(reopened.status).toBe('opened');
     if (reopened.status === 'opened') {
@@ -808,7 +829,7 @@ describe('desktop editing workflow', () => {
         reopened.document.children[0]?.type === 'frame'
           ? reopened.document.children[0].children?.[0]
           : undefined,
-      ).toMatchObject({ textStyle: { content: '切换前保存' } });
+      ).toMatchObject({ textStyle: { fontSize: 32 } });
     }
   });
 
@@ -857,7 +878,7 @@ describe('desktop editing workflow', () => {
     await renderApp();
     await clickButton('打开设计稿');
     await click(layerRow('title'));
-    await setInput('文案', '失败后的编辑');
+    await editCanvasText(canvas, container, 'title', '失败后的编辑');
 
     failWrites = true;
     await requestClose();
@@ -891,7 +912,7 @@ describe('desktop editing workflow', () => {
     await renderApp();
     await clickButton('打开设计稿');
     await click(layerRow('title'));
-    await setInput('文案', '取消关闭前的编辑');
+    await editCanvasText(canvas, container, 'title', '取消关闭前的编辑');
 
     failWrites = true;
     await requestClose();
@@ -929,7 +950,7 @@ describe('desktop editing workflow', () => {
     await renderApp();
     await clickButton('打开设计稿');
     await click(layerRow('title'));
-    await setInput('文案', '放弃的编辑');
+    await editCanvasText(canvas, container, 'title', '放弃的编辑');
 
     failWrites = true;
     await requestClose();
@@ -952,8 +973,7 @@ describe('desktop editing workflow', () => {
     await click(layerRow('title'));
 
     failWrites = true;
-    await setInput('文案', '第一次失败');
-    await pressKey('文案', 'Enter', { ctrlKey: true });
+    await editCanvasText(canvas, container, 'title', '第一次失败');
     await settle(120);
     expect(
       container.querySelector('[data-testid="save-error"]'),
@@ -961,8 +981,7 @@ describe('desktop editing workflow', () => {
     expect(writeLog).toHaveLength(0);
 
     failWrites = false;
-    await setInput('文案', '下一次合法编辑');
-    await pressKey('文案', 'Enter', { ctrlKey: true });
+    await editCanvasText(canvas, container, 'title', '下一次合法编辑');
     await settle(120);
 
     expect(container.querySelector('[data-testid="save-error"]')).toBeNull();
@@ -991,14 +1010,14 @@ describe('desktop editing workflow', () => {
     await renderApp();
     await clickButton('打开设计稿');
     await click(layerRow('title'));
-    await setInput('文案', '切换前的编辑');
+    await editCanvasText(canvas, container, 'title', '切换前的编辑');
 
     failWrites = true;
     const secondResult = await readDesignFile(secondPath);
     openDesignFile = async () => secondResult;
     await clickButton('打开设计稿');
 
-    expect(container.textContent).toContain('切换前的编辑');
+    expect(sceneNode('title').text).toBe('切换前的编辑');
     expect(container.textContent).not.toContain('待切换标题');
     expect(
       container.querySelector('[data-testid="save-error"]'),
@@ -1053,7 +1072,7 @@ describe('desktop editing workflow', () => {
     expect(sceneNode('bound-title').text).toBe('变量标题');
 
     await click(layerRow('caption'));
-    await setInput('文案', '编辑后的说明');
+    await editCanvasText(canvas, container, 'caption', '编辑后的说明');
     await requestClose();
 
     const reopened = await readDesignFile(filePath);
@@ -1143,7 +1162,7 @@ describe('desktop editing workflow', () => {
     await click(layerRow('caption'));
     expect(writeLog).toHaveLength(0);
 
-    await setInput('文案', '移动后说明');
+    await editCanvasText(canvas, container, 'caption', '移动后说明');
     await requestClose();
 
     expect(confirmCloseCalls).toBe(1);
@@ -1181,8 +1200,8 @@ describe('desktop editing workflow', () => {
 
     // Restoring the reopened document's saved content still skips the write.
     await click(layerRow('caption'));
-    await setInput('文案', '临时修改');
-    await setInput('文案', '移动后说明');
+    await editCanvasText(canvas, container, 'caption', '临时修改');
+    await editCanvasText(canvas, container, 'caption', '移动后说明');
     await requestClose();
     expect(confirmCloseCalls).toBe(2);
     expect(writeLog).toHaveLength(1);
@@ -1194,7 +1213,7 @@ describe('desktop editing workflow', () => {
     await renderApp();
     await clickButton('打开设计稿');
     await click(layerRow('title'));
-    await setInput('文案', '重开前的编辑');
+    await editCanvasText(canvas, container, 'title', '重开前的编辑');
 
     // Reading on demand means the reopened document sees the flushed write.
     openDesignFile = () => readDesignFile(filePath);
@@ -1233,11 +1252,9 @@ describe('desktop editing workflow', () => {
     await clickButton('打开设计稿');
     await click(layerRow('title'));
 
-    await setInput('文案', '写入中的第一次编辑');
-    await pressKey('文案', 'Enter', { ctrlKey: true });
+    await editCanvasText(canvas, container, 'title', '写入中的第一次编辑');
     await firstSaveStarted;
-    await setInput('文案', '写入期间的新编辑');
-    await pressKey('文案', 'Enter', { ctrlKey: true });
+    await editCanvasText(canvas, container, 'title', '写入期间的新编辑');
     releaseFirstWrite();
     await settle();
 
@@ -1276,7 +1293,7 @@ describe('desktop editing workflow', () => {
     expect(container.textContent).toContain('未保存');
 
     await click(layerRow('imported'));
-    await setInput('文案', '导入后修改');
+    await editCanvasText(canvas, container, 'imported', '导入后修改');
     await requestClose();
 
     expect(confirmCloseCalls).toBe(1);
@@ -1330,7 +1347,7 @@ describe('desktop editing workflow', () => {
     expect(sceneNode('imported-title').text).toBe('导入变量标题');
 
     await click(layerRow('imported-caption'));
-    await setInput('文案', '导入后说明');
+    await editCanvasText(canvas, container, 'imported-caption', '导入后说明');
     await requestClose();
 
     expect(confirmCloseCalls).toBe(1);

@@ -368,12 +368,6 @@ describe('canvas creation tools', () => {
     expect(findSceneNode(canvas.engine?.scene ?? null, 'label').text).toBe('');
     expect(canvas.engine?.selection?.id).toBe('label');
     expect(layerRow('label')).toBeTruthy();
-    expect(
-      container.querySelector<HTMLTextAreaElement>(
-        'textarea[aria-label="文案"]',
-      )?.value,
-    ).toBe('');
-
     await doubleClick();
     expect(canvasTextInput()?.value).toBe('');
     await keyDown(canvasTextInput()!, 'Escape');

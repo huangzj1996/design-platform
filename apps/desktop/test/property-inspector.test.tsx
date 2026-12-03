@@ -36,8 +36,10 @@ import type {
   SaveDesignFileResult,
 } from '../src/electron-preload/contract';
 import {
+  editCanvasText,
   findSceneNode,
   hasSceneNode,
+  openCanvasTextEditor,
   TestCanvasRegistry,
 } from './test-canvas-engine';
 
@@ -891,7 +893,7 @@ describe('config-driven property inspector', () => {
       { saveDelayMs: 10 },
     );
     await selectLayer('caption');
-    await setInput('文案', '已提交文案');
+    await editCanvasText(canvas, container, 'caption', '已提交文案');
     await selectLayer('item');
     await setInput('X', '120');
 
@@ -1635,7 +1637,8 @@ describe('text typography inspector', () => {
     await selectLayer('title');
 
     expect(propertyControl('property-group-text')).not.toBeNull();
-    expect(propertyInput('文案').value).toBe('标题');
+    expect(propertyControl('property-content')).toBeNull();
+    expect(propertyControl('property-textGrowth')).toBeNull();
     expect(propertySelect('字体').value).toBe('Georgia');
     expect(propertyInput('字号').value).toBe('20');
     expect(propertySelect('字重').value).toBe('600');
@@ -1643,7 +1646,6 @@ describe('text typography inspector', () => {
     expect(textAlignmentButton('水平居中').getAttribute('aria-pressed')).toBe(
       'true',
     );
-    expect(propertySelect('文本自适应').value).toBe('fixed-width');
     expect(propertyInput('字号').getAttribute('aria-description')).toContain(
       'px',
     );
@@ -1678,7 +1680,6 @@ describe('text typography inspector', () => {
     expect(textAlignmentButton('左对齐').getAttribute('aria-pressed')).toBe(
       'true',
     );
-    expect(propertySelect('文本自适应').value).toBe('');
 
     await click(textAlignmentButton('左对齐'));
     expect(buttonByText('撤销').disabled).toBe(true);
@@ -1829,66 +1830,45 @@ describe('text typography inspector', () => {
     expect(propertyInput('行高').value).toBe('1.5');
   });
 
-  it('keeps multiline Enter, commits on Ctrl+Enter and cancels with Escape', async () => {
+  it('keeps multiline canvas text drafts until blur and saves the history result', async () => {
     const filePath = await startWithDocument(
       'text-multiline.json',
       textTypographyDocument,
     );
     await selectLayer('title');
 
-    await setInput('文案', '第一行\n第二行');
-    expect(propertyInput('文案').value).toBe('第一行\n第二行');
-    expect(sceneNode('title').text).toBe('第一行\n第二行');
-    expect(buttonByText('撤销').disabled).toBe(true);
-
-    // Enter stays inside the textarea and does not complete the edit.
-    const enter = await pressKey('文案', 'Enter');
+    const input = await openCanvasTextEditor(canvas, container, 'title');
+    input.value = '第一行\n第二行';
+    const enter = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => {
+      input.dispatchEvent(enter);
+    });
     expect(enter.defaultPrevented).toBe(false);
+    expect(sceneNode('title').text).toBe('标题');
     expect(buttonByText('撤销').disabled).toBe(true);
 
-    const commit = await pressKey('文案', 'Enter', { ctrlKey: true });
-    expect(commit.defaultPrevented).toBe(true);
-    expect(buttonByText('撤销').disabled).toBe(false);
+    await act(async () => input.blur());
     expect(sceneNode('title').text).toBe('第一行\n第二行');
-
     await clickButton('撤销');
-    expect(propertyInput('文案').value).toBe('标题');
     expect(sceneNode('title').text).toBe('标题');
     await clickButton('重做');
-    expect(propertyInput('文案').value).toBe('第一行\n第二行');
-
-    // Escape restores the committed content and the canvas.
-    await setInput('文案', '临时内容');
-    expect(sceneNode('title').text).toBe('临时内容');
-    const escape = await pressKey('文案', 'Escape');
-    expect(escape.defaultPrevented).toBe(true);
-    expect(propertyInput('文案').value).toBe('第一行\n第二行');
     expect(sceneNode('title').text).toBe('第一行\n第二行');
-    expect(buttonByText('撤销').disabled).toBe(false);
-
-    // Losing focus also completes the multiline edit as one history step.
-    await setInput('文案', '失焦完成');
-    await blur('文案');
-    expect(sceneNode('title').text).toBe('失焦完成');
-    expect(buttonByText('撤销').disabled).toBe(false);
-    await clickButton('撤销');
-    expect(propertyInput('文案').value).toBe('第一行\n第二行');
 
     await requestClose();
     const saved = await readSaved(filePath);
-    expect(
-      (savedItem(saved) as { textStyle: { content: string } }).textStyle
-        .content,
-    ).toBe('第一行\n第二行');
-
+    expect(savedItem(saved)).toMatchObject({
+      textStyle: { content: '第一行\n第二行' },
+    });
     await openJson(filePath);
     await clickButton('打开设计稿');
-    await selectLayer('title');
-    expect(propertyInput('文案').value).toBe('第一行\n第二行');
     expect(sceneNode('title').text).toBe('第一行\n第二行');
   });
 
-  it('syncs layout sizes when switching text growth', async () => {
+  it('recomputes automatic dimensions from the edited canvas text', async () => {
     const filePath = await startWithDocument(
       'text-growth.json',
       autoGrowthDocument,
@@ -1901,52 +1881,29 @@ describe('text typography inspector', () => {
     expect(propertyControl('property-height-disabled-reason')).toBeNull();
     expect(sceneNode('grow').box).toMatchObject({ width: 80, height: 19.2 });
 
-    await selectOption('文本自适应', 'fixed-width');
-    expect(buttonByText('撤销').disabled).toBe(false);
-    expect(propertyInput('宽度').disabled).toBe(false);
-    expect(propertyInput('宽度').value).toBe('80');
-    expect(propertyInput('高度').disabled).toBe(true);
-    expect(propertyControl('property-height-disabled-reason')).toBeNull();
-
-    await setInput('宽度', '50');
-    await pressKey('宽度', 'Enter');
-    expect(sceneNode('grow').box).toMatchObject({ width: 50, height: 38.4 });
-
-    await selectOption('文本自适应', 'fixed-width-height');
-    expect(propertyInput('高度').disabled).toBe(false);
+    await editCanvasText(canvas, container, 'grow', '第一行\n第二行');
+    expect(propertyInput('宽度').value).toBe('48');
     expect(propertyInput('高度').value).toBe('38.4');
-    expect(propertyInput('宽度').value).toBe('50');
-
-    await setInput('高度', '60');
-    await pressKey('高度', 'Enter');
-    expect(sceneNode('grow').box).toMatchObject({ width: 50, height: 60 });
-
-    await selectOption('文本自适应', 'auto');
-    expect(propertyInput('宽度').disabled).toBe(true);
-    expect(propertyInput('高度').disabled).toBe(true);
-    expect(propertyControl('property-width-disabled-reason')).toBeNull();
-    expect(propertyControl('property-height-disabled-reason')).toBeNull();
-    expect(sceneNode('grow').box).toMatchObject({ width: 80, height: 19.2 });
+    expect(sceneNode('grow').box).toMatchObject({ width: 48, height: 38.4 });
 
     await requestClose();
     const saved = await readSaved(filePath);
-    const textStyle = (
-      savedItem(saved) as { textStyle: Record<string, unknown> }
-    ).textStyle;
-    expect(textStyle).toMatchObject({
-      content: '自适应标题',
-      fontSize: 16,
-      textGrowth: 'auto',
+    expect(savedItem(saved)).toMatchObject({
+      textStyle: { content: '第一行\n第二行', fontSize: 16 },
     });
-    expect(textStyle.width).toBeUndefined();
-    expect(textStyle.height).toBeUndefined();
+    const { textStyle } = savedItem(saved) as {
+      textStyle: Record<string, unknown>;
+    };
+    expect(textStyle).not.toHaveProperty('textGrowth');
+    expect(textStyle).not.toHaveProperty('width');
+    expect(textStyle).not.toHaveProperty('height');
 
     await openJson(filePath);
     await clickButton('打开设计稿');
     await selectLayer('grow');
     expect(propertyInput('宽度').disabled).toBe(true);
     expect(propertyInput('高度').disabled).toBe(true);
-    expect(sceneNode('grow').box).toMatchObject({ width: 80, height: 19.2 });
+    expect(sceneNode('grow').box).toMatchObject({ width: 48, height: 38.4 });
   });
 });
 

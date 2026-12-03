@@ -584,7 +584,6 @@ describe('multi-selection property inspector', () => {
 
     expect(propertyControl('property-group-text')).not.toBeNull();
     expect(propertyInput('字号').placeholder).toBe('混合');
-    expect(propertyInput('文案').placeholder).toBe('混合');
     expect(
       propertyControl('property-fontFamily')?.querySelector('option:checked')
         ?.textContent,
