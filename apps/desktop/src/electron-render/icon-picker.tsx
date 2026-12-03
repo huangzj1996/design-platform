@@ -164,9 +164,10 @@ export function IconPicker({
         </button>
       </PopoverTrigger>
       <PopoverContent
+        side="left"
         align="start"
         aria-label="选择图标"
-        className="flex max-h-(--radix-popper-available-height) w-72 max-w-(--radix-popper-available-width) flex-col gap-2 p-2"
+        className="flex max-h-(--radix-popper-available-height) w-72 max-w-(--radix-popper-available-width) flex-col gap-2 border-0 p-2"
       >
         <IconPickerPanel
           selected={selected}

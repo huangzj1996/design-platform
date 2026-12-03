@@ -2027,12 +2027,22 @@ describe('icon inspector', () => {
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
   }
 
+  async function selectIcon(): Promise<void> {
+    await selectLayer('icon');
+    await expect
+      .poll(async () => {
+        await settle(1);
+        return propertyControl('icon-section');
+      })
+      .not.toBeNull();
+  }
+
   async function reopenIcon(filePath: string): Promise<void> {
     await act(async () => root.unmount());
     await openJson(filePath);
     await renderApp();
     await clickButton('打开设计稿');
-    await selectLayer('icon');
+    await selectIcon();
   }
 
   it('edits the selected icon and preserves the saved choice across reopening', async () => {
@@ -2054,7 +2064,7 @@ describe('icon inspector', () => {
         { id: 'shape', type: 'rectangle', width: 40, height: 40 },
       ],
     });
-    await selectLayer('icon');
+    await selectIcon();
     expect(iconSelect('图标名称').textContent).toBe('Heart');
     expect(iconSelect('图标库').textContent).toBe('lucide');
 
@@ -2144,7 +2154,7 @@ describe('icon inspector', () => {
         },
       ],
     });
-    await selectLayer('icon');
+    await selectIcon();
     expect(iconSelect('图标名称').textContent).toBe('old-icon');
     expect(iconSelect('图标名称').disabled).toBe(true);
     expect(iconSelect('图标库').textContent).toBe('other');
