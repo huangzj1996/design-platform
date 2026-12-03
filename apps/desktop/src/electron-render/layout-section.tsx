@@ -93,19 +93,13 @@ function textGrowth(element: DesignElement) {
     : undefined;
 }
 
-/** Why a text growth mode owns this axis, or `undefined` when it does not. */
-function textDimensionDisabledReason(
+/** Whether the text growth mode derives this dimension from the content. */
+function isTextDimensionContentDriven(
   element: DesignElement,
   axis: DimensionAxis,
-): string | undefined {
+): boolean {
   const growth = textGrowth(element);
-  if (growth === 'auto') {
-    return '文字自适应模式下宽高由内容决定';
-  }
-  if (growth === 'fixed-width' && axis === 'height') {
-    return '高度由文字内容决定';
-  }
-  return undefined;
+  return growth === 'auto' || (growth === 'fixed-width' && axis === 'height');
 }
 
 /**
@@ -189,21 +183,19 @@ function dimensionContextState(
 ): DimensionContextState {
   const path = resolvePropertyPath(property, context.element.type);
   const stored = getPropertyValue(context.element, path);
-  const textReason = textDimensionDisabledReason(context.element, axis);
-  const declared =
-    textReason === undefined
-      ? resolvedNumber(stored, context.variables)
-      : undefined;
-  const mode =
-    textReason === undefined
-      ? dimensionMode(context, axis, stored, declared)
-      : 'fit_content';
+  const contentDriven = isTextDimensionContentDriven(context.element, axis);
+  const declared = contentDriven
+    ? undefined
+    : resolvedNumber(stored, context.variables);
+  const mode = contentDriven
+    ? 'fit_content'
+    : dimensionMode(context, axis, stored, declared);
   return {
     context,
     path,
     mode,
-    contentDriven: textReason !== undefined,
-    disabledReason: textReason ?? dimensionDisabledReason(context, mode),
+    contentDriven,
+    disabledReason: dimensionDisabledReason(context, mode),
     // A mode without a fixed value shows the size the layout resolved.
     value:
       declared ??

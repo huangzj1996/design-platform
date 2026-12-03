@@ -1262,9 +1262,7 @@ describe('layout inspector', () => {
     expect(Number(propertyInput('高度').value)).toBe(
       sceneNode('fixed-title').box.height,
     );
-    expect(
-      propertyControl('property-height-disabled-reason')?.textContent,
-    ).toContain('文字内容');
+    expect(propertyControl('property-height-disabled-reason')).toBeNull();
 
     await setInput('宽度', '140');
     expect(sceneNode('fixed-title').box.width).toBe(140);
@@ -1274,9 +1272,8 @@ describe('layout inspector', () => {
     expect(propertyInput('宽度').disabled).toBe(true);
     expect(propertyInput('高度').disabled).toBe(true);
     expect(propertyInput('填充宽度').disabled).toBe(true);
-    expect(
-      propertyControl('property-width-disabled-reason')?.textContent,
-    ).toContain('自适应');
+    expect(propertyControl('property-width-disabled-reason')).toBeNull();
+    expect(propertyControl('property-height-disabled-reason')).toBeNull();
 
     await requestClose();
     const saved = await readSaved(filePath);
@@ -1891,7 +1888,7 @@ describe('text typography inspector', () => {
     expect(sceneNode('title').text).toBe('第一行\n第二行');
   });
 
-  it('syncs layout sizes and reasons when switching text growth', async () => {
+  it('syncs layout sizes when switching text growth', async () => {
     const filePath = await startWithDocument(
       'text-growth.json',
       autoGrowthDocument,
@@ -1900,9 +1897,8 @@ describe('text typography inspector', () => {
 
     expect(propertyInput('宽度').disabled).toBe(true);
     expect(propertyInput('高度').disabled).toBe(true);
-    expect(
-      propertyControl('property-width-disabled-reason')?.textContent,
-    ).toContain('自适应');
+    expect(propertyControl('property-width-disabled-reason')).toBeNull();
+    expect(propertyControl('property-height-disabled-reason')).toBeNull();
     expect(sceneNode('grow').box).toMatchObject({ width: 80, height: 19.2 });
 
     await selectOption('文本自适应', 'fixed-width');
@@ -1910,9 +1906,7 @@ describe('text typography inspector', () => {
     expect(propertyInput('宽度').disabled).toBe(false);
     expect(propertyInput('宽度').value).toBe('80');
     expect(propertyInput('高度').disabled).toBe(true);
-    expect(
-      propertyControl('property-height-disabled-reason')?.textContent,
-    ).toContain('文字内容');
+    expect(propertyControl('property-height-disabled-reason')).toBeNull();
 
     await setInput('宽度', '50');
     await pressKey('宽度', 'Enter');
@@ -1930,9 +1924,8 @@ describe('text typography inspector', () => {
     await selectOption('文本自适应', 'auto');
     expect(propertyInput('宽度').disabled).toBe(true);
     expect(propertyInput('高度').disabled).toBe(true);
-    expect(
-      propertyControl('property-width-disabled-reason')?.textContent,
-    ).toContain('自适应');
+    expect(propertyControl('property-width-disabled-reason')).toBeNull();
+    expect(propertyControl('property-height-disabled-reason')).toBeNull();
     expect(sceneNode('grow').box).toMatchObject({ width: 80, height: 19.2 });
 
     await requestClose();
