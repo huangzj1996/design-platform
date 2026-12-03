@@ -192,6 +192,85 @@ describe('alignElement', () => {
     expect(elementOf(updated, 'board')).toMatchObject({ padding: '$inset' });
   });
 
+  it('aligns a hidden child selected from the layer tree', () => {
+    const document = documentOf({
+      version: 2,
+      children: [
+        {
+          id: 'board',
+          type: 'frame',
+          layout: 'none',
+          width: 120,
+          height: 80,
+          children: [
+            {
+              id: 'child',
+              type: 'rectangle',
+              enabled: false,
+              width: 20,
+              height: 10,
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(
+      elementOf(alignElement(document, 'child', 'right'), 'child'),
+    ).toMatchObject({
+      enabled: false,
+      x: 100,
+    });
+  });
+
+  it('aligns a hidden child using the space it would fill when shown', () => {
+    const document = documentOf({
+      version: 2,
+      children: [
+        {
+          id: 'row',
+          type: 'frame',
+          layout: 'horizontal',
+          width: 300,
+          height: 80,
+          children: [
+            {
+              id: 'hidden',
+              type: 'rectangle',
+              enabled: false,
+              width: 100,
+              height: 80,
+            },
+            {
+              id: 'board',
+              type: 'frame',
+              layout: 'none',
+              width: 'fill_container',
+              height: 80,
+              children: [
+                {
+                  id: 'child',
+                  type: 'rectangle',
+                  enabled: false,
+                  x: 10,
+                  width: 'fill_container',
+                  height: 20,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(
+      elementOf(alignElement(document, 'child', 'right'), 'child'),
+    ).toMatchObject({
+      enabled: false,
+      x: 0,
+    });
+  });
+
   it('uses the measured size of auto-sized children', () => {
     const document = documentOf({
       version: 2,

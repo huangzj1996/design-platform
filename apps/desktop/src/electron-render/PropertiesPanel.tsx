@@ -1,5 +1,6 @@
 import {
   findLayoutNode,
+  layoutAllDesignElements,
   layoutDesignDocument,
   type DesignDocument,
   type DesignElement,
@@ -381,8 +382,14 @@ function InspectorFields({
   onChooseImage,
 }: InspectorFieldsProps) {
   const layout = useMemo(() => layoutDesignDocument(document), [document]);
+  let authoredLayout: typeof layout | undefined;
   const propertyElements = elements.map((element) => {
-    const layoutNode = findLayoutNode(layout, element.id);
+    const layoutNode =
+      findLayoutNode(layout, element.id) ??
+      findLayoutNode(
+        (authoredLayout ??= layoutAllDesignElements(document)),
+        element.id,
+      );
     const parentFrame = findElementParent(document, element.id);
     return {
       element,

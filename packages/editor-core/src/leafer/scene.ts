@@ -653,8 +653,19 @@ function createElementNode(
     }
     case 'rectangle':
       return { node: new Rect(nodeInput(element, box, variables, options)) };
-    case 'ellipse':
-      return { node: new Ellipse(nodeInput(element, box, variables, options)) };
+    case 'ellipse': {
+      const startAngle = resolvedNumber(element.startAngle, variables) ?? 0;
+      const endAngle = resolvedNumber(element.endAngle, variables) ?? 360;
+      const full = (endAngle - startAngle) % 360 === 0;
+      return {
+        node: new Ellipse({
+          ...nodeInput(element, box, variables, options),
+          ...(full ? {} : { startAngle, endAngle }),
+          innerRadius: resolvedNumber(element.innerRadius, variables),
+          closed: true,
+        }),
+      };
+    }
     case 'polygon': {
       const input = nodeInput(element, box, variables, options);
       return {

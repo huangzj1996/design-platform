@@ -22,6 +22,7 @@ import { drawFrame } from '@design-ai/editor-core/leafer';
 import { CircleUser, Play } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import type {
   AppSession,
   ChooseImageAssetInput,
@@ -277,7 +278,15 @@ function literalText(content: string): string {
     : `\\${content}`;
 }
 
-export function App({
+export function App(props: AppProps) {
+  return (
+    <TooltipProvider>
+      <AppContent {...props} />
+    </TooltipProvider>
+  );
+}
+
+function AppContent({
   openDesignFile = openThroughBridge,
   openDesignFileAt = openAtThroughBridge,
   createDesignFile = createThroughBridge,

@@ -20,8 +20,10 @@ export {
   type TextMeasurementStyle,
 } from './layout';
 export {
+  layoutAllDesignElements,
   layoutDesignDocumentV2 as layoutDesignDocument,
   layoutDesignDocumentV2,
+  rememberVisibilityLayout,
 } from './layout-v2';
 export * from './path';
 export type {

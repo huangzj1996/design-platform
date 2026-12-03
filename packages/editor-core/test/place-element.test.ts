@@ -82,6 +82,77 @@ function boardChildren(input: typeof document) {
 }
 
 describe('placeElement', () => {
+  it('reorders a hidden element in the layer tree', () => {
+    const design = documentFrom({
+      version: 2,
+      children: [
+        {
+          id: 'hidden',
+          type: 'rectangle',
+          enabled: false,
+          width: 40,
+          height: 30,
+        },
+        { id: 'visible', type: 'rectangle', width: 40, height: 30 },
+      ],
+    });
+
+    const reordered = placeElement(design, 'hidden', {
+      parentId: null,
+      afterId: 'visible',
+      preserveCanvasPosition: true,
+    });
+
+    expect(reordered.children).toMatchObject([
+      { id: 'visible' },
+      { id: 'hidden', enabled: false },
+    ]);
+  });
+
+  it('preserves the visible position when moving into a hidden frame', () => {
+    const design = documentFrom({
+      version: 2,
+      children: [
+        {
+          id: 'row',
+          type: 'frame',
+          layout: 'horizontal',
+          width: 200,
+          height: 40,
+          children: [
+            {
+              id: 'hidden',
+              type: 'rectangle',
+              enabled: false,
+              width: 100,
+              height: 40,
+            },
+            { id: 'child', type: 'rectangle', width: 40, height: 40 },
+          ],
+        },
+        {
+          id: 'target',
+          type: 'frame',
+          enabled: false,
+          layout: 'none',
+          x: 300,
+          width: 100,
+          height: 40,
+        },
+      ],
+    });
+
+    const placed = placeElement(design, 'child', {
+      parentId: 'target',
+      preserveCanvasPosition: true,
+    });
+
+    expect(placed.children[1]).toMatchObject({
+      id: 'target',
+      children: [{ id: 'child', x: -300 }],
+    });
+  });
+
   it('reorders siblings before and after a target without touching declarations', () => {
     const afterBeta = placeElement(document, 'alpha', {
       parentId: null,

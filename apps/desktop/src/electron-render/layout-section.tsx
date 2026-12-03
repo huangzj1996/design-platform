@@ -4,6 +4,7 @@ import {
   frameJustifyContent,
   frameLayouts,
   frameStretchAxis,
+  layoutAllDesignElements,
   layoutDesignDocument,
   type DesignDocument,
   type DesignElement,
@@ -610,7 +611,7 @@ type SizeCandidates = Map<string, Set<DimensionAxis>>;
 
 function unresolvedSizePreviews(
   layout: DesignLayout,
-  original: DesignLayout,
+  sizeBefore: (id: string, axis: DimensionAxis) => number | undefined,
   candidates: SizeCandidates,
 ): ElementPreview[] {
   const missing = new Set(layout.issues.map(({ path }) => path));
@@ -623,7 +624,7 @@ function unresolvedSizePreviews(
       const path = `${group.prefix}[${index}]`;
       for (const axis of candidates.get(element.id) ?? []) {
         if (!missing.has(`${path}.${axis}`)) continue;
-        const size = findLayoutNode(original, element.id)?.box[axis];
+        const size = sizeBefore(element.id, axis);
         if (size !== undefined) {
           fallbacks.push({ elementId: element.id, patch: { [axis]: size } });
         }
@@ -687,13 +688,19 @@ function preserveLayoutSizes(
   ) => updateElement(draft, elementId, patch);
   let editedDocument = edits.reduce(applyEdit, document);
   let original: DesignLayout | undefined;
+  let authored: DesignLayout | undefined;
+  const sizeBefore = (id: string, axis: DimensionAxis) => {
+    const node =
+      findLayoutNode((original ??= layoutDesignDocument(document)), id) ??
+      findLayoutNode((authored ??= layoutAllDesignElements(document)), id);
+    return node?.box[axis];
+  };
   const previews = [...edits];
   for (const candidates of [stretchedChildren, fittingFrames]) {
     if (candidates.size === 0) continue;
-    const layout = layoutDesignDocument(editedDocument);
+    const layout = layoutAllDesignElements(editedDocument);
     if (layout.issues.length === 0) break;
-    original ??= layoutDesignDocument(document);
-    const fallbacks = unresolvedSizePreviews(layout, original, candidates);
+    const fallbacks = unresolvedSizePreviews(layout, sizeBefore, candidates);
     previews.push(...fallbacks);
     editedDocument = fallbacks.reduce(applyEdit, editedDocument);
   }

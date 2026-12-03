@@ -458,7 +458,6 @@ describe('multi-selection property inspector', () => {
     await pressKey('不透明度', 'Enter');
 
     expect(propertyInput('不透明度').value).toBe('100');
-    expect(propertyControl('property-opacity-default')).not.toBeNull();
     expect(buttonByText('撤销').disabled).toBe(false);
 
     await clickButton('撤销');

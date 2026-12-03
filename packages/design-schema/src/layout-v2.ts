@@ -159,7 +159,7 @@ function projectElements(
 }
 
 function attachSource(
-  nodes: LayoutNode[],
+  nodes: LayoutNode<unknown>[],
   sources: DesignElement[],
 ): LayoutNode<DesignElement>[] {
   const roots: LayoutNode<DesignElement>[] = [];
@@ -187,8 +187,8 @@ function attachSource(
   return roots;
 }
 
-/** Computes layout boxes and text lines while retaining each node's v2 declarations. */
-export function layoutDesignDocumentV2(
+/** Lays out the authored tree, including content that is hidden on the canvas. */
+export function layoutAllDesignElements(
   document: DesignDocument,
 ): DesignLayout<DesignElement> {
   const layout = layoutDocument(
@@ -199,4 +199,198 @@ export function layoutDesignDocumentV2(
     },
   );
   return { ...layout, roots: attachSource(layout.roots, document.children) };
+}
+
+type FrameSizes = NonNullable<DesignDocument['layoutFallbacks']>;
+
+function hasHiddenElements(roots: DesignElement[]): boolean {
+  const groups = [roots];
+  for (let group = groups.pop(); group !== undefined; group = groups.pop()) {
+    for (const element of group) {
+      if (element.enabled === false) {
+        return true;
+      }
+      if (element.type === 'frame' && element.children !== undefined) {
+        groups.push(element.children);
+      }
+    }
+  }
+  return false;
+}
+
+/** Copies the visible hierarchy in order, applying any fixed frame sizes. */
+function visibleChildren(
+  roots: DesignElement[],
+  sizes: ReadonlyMap<string, FrameSizes[string]> = new Map(),
+): DesignElement[] {
+  const children: DesignElement[] = [];
+  const pending = [{ sources: roots, target: children }];
+  for (let group = pending.pop(); group !== undefined; group = pending.pop()) {
+    for (const element of group.sources) {
+      if (element.enabled === false) {
+        continue;
+      }
+      const copy =
+        element.type === 'frame'
+          ? { ...element, ...sizes.get(element.id) }
+          : element;
+      if (copy.type === 'frame' && copy.children !== undefined) {
+        const nested: DesignElement[] = [];
+        pending.push({ sources: copy.children, target: nested });
+        copy.children = nested;
+      }
+      group.target.push(copy);
+    }
+  }
+  return children;
+}
+
+function frameBoxes(roots: LayoutNode<DesignElement>[]) {
+  const frames = new Map<string, LayoutNode<DesignElement>['box']>();
+  const stack = [...roots];
+  for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
+    if (node.element.type === 'frame') {
+      frames.set(node.element.id, node.box);
+      for (const child of node.children) {
+        stack.push(child);
+      }
+    }
+  }
+  return frames;
+}
+
+/** Finds frames whose content no longer supplies a size for the given axis. */
+function missingFrameAxes(layout: DesignLayout<DesignElement>) {
+  const issues = new Set(layout.issues.map(({ path }) => path));
+  const result: { id: string; axis: Axis; depth: number }[] = [];
+  const groups = [{ nodes: layout.roots, parentPath: '$', depth: 0 }];
+  for (let group = groups.pop(); group !== undefined; group = groups.pop()) {
+    group.nodes.forEach(({ element, children }, index) => {
+      if (element.type !== 'frame') {
+        return;
+      }
+      const path = `${group.parentPath}.children[${index}]`;
+      for (const axis of ['width', 'height'] as const) {
+        if (
+          (element[axis] === undefined || element[axis] === 'fit_content') &&
+          issues.has(`${path}.${axis}`)
+        ) {
+          result.push({ id: element.id, axis, depth: group.depth });
+        }
+      }
+      groups.push({
+        nodes: children,
+        parentPath: path,
+        depth: group.depth + 1,
+      });
+    });
+  }
+  return result;
+}
+
+function visibleLayout(document: DesignDocument, previous?: DesignDocument) {
+  const sizes = new Map<string, FrameSizes[string]>();
+  if (!hasHiddenElements(document.children)) {
+    return { layout: layoutAllDesignElements(document), sizes };
+  }
+
+  const children = visibleChildren(document.children);
+  let layout = layoutAllDesignElements({ ...document, children });
+  if (layout.issues.length === 0) {
+    return { layout, sizes };
+  }
+
+  const authored = frameBoxes(layoutAllDesignElements(document).roots);
+  const prior =
+    previous === undefined
+      ? undefined
+      : frameBoxes(layoutDesignDocumentV2(previous).roots);
+
+  while (layout.issues.length > 0) {
+    const candidates = missingFrameAxes(layout).flatMap(
+      ({ id, axis, depth }) => {
+        const saved = document.layoutFallbacks;
+        const recorded =
+          saved !== undefined && Object.hasOwn(saved, id)
+            ? saved[id]?.[axis]
+            : undefined;
+        const size =
+          prior?.get(id)?.[axis] ?? recorded ?? authored.get(id)?.[axis];
+        return size === undefined ? [] : [{ id, axis, depth, size }];
+      },
+    );
+    if (candidates.length === 0) {
+      break;
+    }
+    // Give child frames a size first so their parents can still fit content.
+    const depth = candidates.reduce(
+      (max, candidate) => Math.max(max, candidate.depth),
+      0,
+    );
+    for (const candidate of candidates) {
+      if (candidate.depth === depth) {
+        const { id, axis, size } = candidate;
+        sizes.set(id, { ...sizes.get(id), [axis]: size });
+      }
+    }
+    layout = layoutAllDesignElements({
+      ...document,
+      children: visibleChildren(children, sizes),
+    });
+  }
+
+  return {
+    layout: { ...layout, roots: attachSource(layout.roots, children) },
+    sizes,
+  };
+}
+
+/** Computes canvas geometry from the visible hierarchy. */
+export function layoutDesignDocumentV2(
+  document: DesignDocument,
+): DesignLayout<DesignElement> {
+  return visibleLayout(document).layout;
+}
+
+/** Stores exceptional sizes as part of the edit so undo and reopening agree. */
+export function rememberVisibilityLayout(
+  document: DesignDocument,
+  previous: DesignDocument,
+): DesignDocument {
+  if (
+    document.layoutFallbacks === undefined &&
+    !hasHiddenElements(document.children)
+  ) {
+    return document;
+  }
+  const { layout, sizes } = visibleLayout(document, previous);
+  if (document.layoutFallbacks !== undefined) {
+    const visible = frameBoxes(layout.roots);
+    const stack = [...document.children];
+    for (
+      let element = stack.pop();
+      element !== undefined;
+      element = stack.pop()
+    ) {
+      if (element.type === 'frame') {
+        const { id } = element;
+        if (!visible.has(id) && Object.hasOwn(document.layoutFallbacks, id)) {
+          sizes.set(id, document.layoutFallbacks[id]);
+        }
+        for (const child of element.children ?? []) {
+          stack.push(child);
+        }
+      }
+    }
+  }
+  if (sizes.size === 0 && document.layoutFallbacks === undefined) {
+    return document;
+  }
+  const next = { ...document };
+  if (sizes.size === 0) {
+    delete next.layoutFallbacks;
+  } else {
+    next.layoutFallbacks = Object.fromEntries(sizes);
+  }
+  return next;
 }

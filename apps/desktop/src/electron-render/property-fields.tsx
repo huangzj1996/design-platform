@@ -1,6 +1,4 @@
 import {
-  MAX_POLYGON_SIDES,
-  MIN_POLYGON_SIDES,
   resolveVariableValue,
   type DesignDocument,
   type DesignElement,
@@ -51,6 +49,7 @@ import {
   FillPropertyControl,
   type FillAssetControlProps,
 } from './fill-control';
+import { AppearanceSection } from './appearance-section';
 import { LayoutSection } from './layout-section';
 import { useNumberDraft, type NumberDraftOptions } from './number-draft';
 import {
@@ -64,9 +63,6 @@ import {
 
 type TextElement = Extract<DesignElement, { type: 'text' }>;
 type TextGrowth = NonNullable<TextElement['textStyle']['textGrowth']>;
-
-const CHECKBOX_CLASS =
-  'flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-[#E4E4E4] bg-[#F7F7F7] px-2 text-[11px] text-[#555555]';
 
 /** Unit glyphs appended to the input; storage stays in document units. */
 const UNIT_SUFFIXES: Readonly<Record<PropertyUnit, string>> = {
@@ -136,12 +132,9 @@ function enumDisplayValue(
 /** Rules registered by property id: defaults, ranges and disable reasons. */
 interface PropertyRule {
   readonly defaultValue: number;
-  /** Display multiplier; opacity stores 0–1 but shows 0–100. */
-  readonly scale?: number;
   readonly min?: number;
   readonly max?: number;
   readonly step?: number | 'any';
-  readonly integer?: boolean;
   readonly disabledReason?: (
     context: PropertyRuleContext,
   ) => string | undefined;
@@ -159,15 +152,6 @@ const PROPERTY_RULES: Readonly<Record<string, PropertyRule>> = {
       context.computed ? '由父级自动布局计算' : undefined,
   },
   rotation: { defaultValue: 0 },
-  opacity: { defaultValue: 1, scale: 100, min: 0, max: 100, step: 'any' },
-  cornerRadius: { defaultValue: 0, min: 0 },
-  sides: {
-    defaultValue: MIN_POLYGON_SIDES,
-    min: MIN_POLYGON_SIDES,
-    max: MAX_POLYGON_SIDES,
-    step: 1,
-    integer: true,
-  },
   strokeWidth: { defaultValue: 1, min: 0 },
   fontSize: { defaultValue: 16, min: 1 },
   fontWeight: { defaultValue: 400, min: 1, max: 1000, step: 1 },
@@ -266,9 +250,8 @@ function resolveValue(
   const path = resolvePropertyPath(property, context.element.type);
   const raw = getPropertyValue(context.element, path);
   const stored = resolvedNumber(raw, context.variables);
-  const scale = rule.scale ?? 1;
   return {
-    value: (stored ?? rule.defaultValue) * scale,
+    value: stored ?? rule.defaultValue,
     isDefault: raw === undefined,
   };
 }
@@ -532,7 +515,6 @@ function numberPropertyDraftOptions(
   rule: PropertyRule,
   display: ResolvedDisplay,
 ): NumberDraftOptions {
-  const scale = rule.scale ?? 1;
   return {
     label: property.label,
     testId: `property-${property.id}`,
@@ -541,18 +523,11 @@ function numberPropertyDraftOptions(
     min: rule.min,
     max: rule.max,
     step: rule.step,
-    integer: rule.integer,
     disabled: display.disabledReason !== undefined,
     observedKey: selectionKeyOf(contexts),
     committedKey: document,
     onPreviewValue: (value) =>
-      onPreview(
-        propertyPreviews(
-          property,
-          contexts,
-          value === undefined ? undefined : value / scale,
-        ),
-      ),
+      onPreview(propertyPreviews(property, contexts, value)),
     onCommit,
     onCancel,
   };
@@ -993,56 +968,6 @@ function ColorPropertyControl({
   );
 }
 
-/** Boolean switch; toggling completes one edit and an unchecked box clears. */
-function BooleanPropertyControl({
-  property,
-  contexts,
-  onPreview,
-  onCommit,
-}: PropertyControlProps) {
-  const states = contexts.map((context) => ({
-    context,
-    checked:
-      resolveVariableValue(
-        getPropertyValue(
-          context.element,
-          resolvePropertyPath(property, context.element.type),
-        ),
-        context.variables,
-      ) === true,
-  }));
-  const first = states[0];
-  if (first === undefined) {
-    return null;
-  }
-  const mixed = states.some((state) => state.checked !== first.checked);
-  const checked = states.every((state) => state.checked);
-
-  const toggle = (next: boolean) => {
-    onPreview(propertyPreviews(property, contexts, next ? true : undefined));
-    onCommit();
-  };
-
-  return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <label className={CHECKBOX_CLASS}>
-        <input
-          type="checkbox"
-          aria-label={property.label}
-          data-testid={`property-${property.id}`}
-          checked={checked}
-          onChange={(event) => toggle(event.target.checked)}
-          className="size-3.5 shrink-0 accent-[#0066FF]"
-        />
-        <span className="truncate">{property.label}</span>
-        {mixed ? (
-          <span className="shrink-0 text-[10px] text-[#8A8C93]">混合</span>
-        ) : null}
-      </label>
-    </div>
-  );
-}
-
 /**
  * Multi-layer fill editor for every selected element. Matching layer
  * structures are edited per field against each element's own stack, while
@@ -1096,8 +1021,6 @@ function PropertyControl(props: PropertyControlProps) {
       return <ColorPropertyControl {...props} />;
     case 'enum':
       return <EnumPropertyControl {...props} />;
-    case 'boolean':
-      return <BooleanPropertyControl {...props} />;
     case 'string':
       return <StringPropertyControl {...props} />;
     default:
@@ -1112,13 +1035,6 @@ interface PropertyGroupSectionProps extends FillAssetControlProps {
   onPreview: (previews: readonly ElementPreview[]) => void;
   onCommit: () => void;
   onCancel: () => void;
-}
-
-/** Appearance keeps the id its section used before config. */
-function sectionTestId(groupId: PropertyGroupId): string {
-  return groupId === 'appearance'
-    ? `${groupId}-section`
-    : `property-group-${groupId}`;
 }
 
 const TRANSFORM_TOOLS = [
@@ -1311,7 +1227,7 @@ function PropertyGroupSection({
 
   return (
     <section
-      data-testid={sectionTestId(group.id)}
+      data-testid={`property-group-${group.id}`}
       data-property-group={group.id}
       className={SECTION_CLASS}
     >
@@ -1433,6 +1349,18 @@ export function PropertyFields({
     return (
       <PositionSection
         group={group}
+        document={document}
+        contexts={contexts}
+        onPreview={onPreview}
+        onCommit={onCommit}
+        onCancel={onCancel}
+      />
+    );
+  }
+  if (group.id === 'appearance') {
+    return (
+      <AppearanceSection
+        key={selectionKeyOf(contexts)}
         document={document}
         contexts={contexts}
         onPreview={onPreview}

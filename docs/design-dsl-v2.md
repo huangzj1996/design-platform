@@ -15,7 +15,9 @@
 
 校验成功时，结果保留声明的字段、数组顺序和原始变量引用。可选字段保持省略，默认值在使用字段时生效。失败时，每条 `Diagnostic` 包含 `code`、`path` 和 `message`。路径以 `$` 开头，例如 `$.children[0].textStyle.width`。
 
-旧尺寸对象、平铺文字字段、`strokeWidth`、`strokeAlignment`、`visible`、`enabled`、`fillOpacity` 和 `clipContent` 均不属于 v2 白名单。
+旧尺寸对象、平铺文字字段、`strokeWidth`、`strokeAlignment`、`visible`、`fillOpacity` 和 `clipContent` 均不属于 v2 白名单。
+
+`layoutFallbacks` 是可选的根字段，按画框 ID 记录隐藏元素后仍须沿用的宽高。设计稿保存完整元素树及其显隐状态。
 
 ## 公共属性
 
@@ -24,6 +26,7 @@
 | `id`                                       | 必填，非空字符串，在整棵元素树中唯一                                                     |
 | `type`                                     | 必填，`frame`、`rectangle`、`ellipse`、`polygon`、`text` 或 `icon`                       |
 | `name`                                     | 字符串或引用，省略时按元素类型显示名称                                                   |
+| `enabled`                                  | 布尔值，默认 `true`。为 `false` 时该元素及其子树退出画布和自动布局                       |
 | `x`、`y`                                   | 有限数值或引用，默认 `0`。顶层元素以画布为原点，自由布局的子元素以容器内容区左上角为原点 |
 | `rotation`                                 | 有限数值或引用，单位为度，默认 `0`                                                       |
 | `opacity`                                  | `0` 到 `1` 的数值或引用，默认 `1`，作用于整个元素                                        |
@@ -93,6 +96,10 @@ Rectangle 和 Ellipse 使用公共属性及宽高字段。Icon 还必须提供�
 ### 圆角
 
 五种元素均可声明 `cornerRadius`。Frame 和 Rectangle 使用它定义轮廓，省略时为直角。统一圆角使用一个有限非负数值或数值变量引用。逐角圆角使用四项数组，按左上、右上、右下、左下排列，每项为有限非负数值或数值变量引用。
+
+### 椭圆圆弧
+
+椭圆可用 `startAngle` 和 `endAngle` 指定顺时针圆弧。角度范围为 0–360 度，默认分别为 0 和 360。两个角度指向同一位置时绘制完整一周。`innerRadius` 是内外半径之比，范围为 0–1，默认 `0`。三个字段均接受同范围的数值变量引用。
 
 ### 填充与描边
 

@@ -12,7 +12,7 @@ import {
   frameJustifyContent,
   frameLayouts,
 } from './layout-values';
-import { layoutDesignDocumentV2 } from './layout-v2';
+import { layoutAllDesignElements } from './layout-v2';
 import { layoutIssueToDiagnostic } from './layout';
 import { parseDocumentJson } from './parse-json';
 import { isSystemAbsolutePath } from './path';
@@ -288,6 +288,7 @@ function createElementSchema(variables?: Readonly<DesignVariables>) {
       .string()
       .refine((id) => id.trim().length > 0, '元素 ID 必须是非空字符串'),
     name: bound(z.string(), ['string']).optional(),
+    enabled: z.boolean().optional(),
     opacity: unitInterval.optional(),
     x: number.optional(),
     y: number.optional(),
@@ -312,7 +313,13 @@ function createElementSchema(variables?: Readonly<DesignVariables>) {
       layout: z.enum(frameLayouts).optional(),
     }),
     z.strictObject({ ...sizedFields, type: z.literal('rectangle') }),
-    z.strictObject({ ...sizedFields, type: z.literal('ellipse') }),
+    z.strictObject({
+      ...sizedFields,
+      type: z.literal('ellipse'),
+      startAngle: bound(z.number().min(0).max(360), ['number']).optional(),
+      endAngle: bound(z.number().min(0).max(360), ['number']).optional(),
+      innerRadius: unitInterval.optional(),
+    }),
     z.strictObject({
       ...sizedFields,
       type: z.literal('polygon'),
@@ -386,6 +393,13 @@ const documentSchema = z.strictObject({
   children: rawChildrenSchema.transform(parseElementTree),
   filePath: z.string().refine(isSystemAbsolutePath).optional(),
   variables: variablesSchema.default(() => ({})),
+  layoutFallbacks: jsonRecord(
+    z.string(),
+    z.strictObject({
+      width: nonNegativeNumberSchema.optional(),
+      height: nonNegativeNumberSchema.optional(),
+    }),
+  ).optional(),
 });
 export type DesignDocument = z.infer<typeof documentSchema>;
 export type ValidationResult =
@@ -637,7 +651,7 @@ function validateDocumentRules(document: DesignDocument): Diagnostic[] {
 
   return errors.length > 0
     ? errors
-    : layoutDesignDocumentV2(document).issues.map(layoutIssueToDiagnostic);
+    : layoutAllDesignElements(document).issues.map(layoutIssueToDiagnostic);
 }
 
 /** Parses JSON and validates it against the native v2 contract. */

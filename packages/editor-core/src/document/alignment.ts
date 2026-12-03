@@ -5,7 +5,7 @@ import {
   type DesignDocument,
   type DesignElement,
 } from '@design-ai/design-schema';
-import { updateElement, type ElementPatch } from './edit';
+import { findElement, updateElement, type ElementPatch } from './edit';
 
 type FrameElement = Extract<DesignElement, { type: 'frame' }>;
 type FrameAlignItems = NonNullable<FrameElement['alignItems']>;
@@ -148,9 +148,25 @@ export function alignElement(
     return document;
   }
 
-  const layout = layoutDesignDocument(document);
+  let layout = layoutDesignDocument(document);
+  let childNode = findLayoutNode(layout, id);
+  if (childNode === undefined) {
+    // Measure the element as it would appear when shown, with other hidden
+    // elements excluded from the surrounding auto layout.
+    let revealed = document;
+    for (
+      let element = findElement(document, id) ?? null;
+      element !== null;
+      element = findElementParent(document, element.id)
+    ) {
+      if (element.enabled === false) {
+        revealed = updateElement(revealed, element.id, { enabled: undefined });
+      }
+    }
+    layout = layoutDesignDocument(revealed);
+    childNode = findLayoutNode(layout, id);
+  }
   const parentNode = findLayoutNode(layout, parent.id);
-  const childNode = findLayoutNode(layout, id);
   if (parentNode === undefined || childNode === undefined) {
     return document;
   }

@@ -1,6 +1,7 @@
 import {
   createDiagnostic,
   DiagnosticCodes,
+  rememberVisibilityLayout,
   validateDesignDocument,
   type DesignDocument,
   type DesignElement,
@@ -21,7 +22,6 @@ import {
   type ElementPlacement,
   type ElementPosition,
 } from '../document/move';
-
 type FrameElement = Extract<DesignElement, { type: 'frame' }>;
 
 /** How many design document snapshots one session keeps for undo. */
@@ -345,7 +345,11 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     if (!validation.ok) {
       return invalid(validation.errors);
     }
-    if (sameDocumentContent(validation.document, snapshot.document)) {
+    const next = rememberVisibilityLayout(
+      validation.document,
+      snapshot.document,
+    );
+    if (sameDocumentContent(next, snapshot.document)) {
       if (snapshot.previewDocument === null) {
         return noChange();
       }
@@ -353,7 +357,7 @@ export function createEditorSession(document: DesignDocument): EditorSession {
       return publish({ ...snapshot, previewDocument: null });
     }
     recordEdit();
-    return publishDocument(validation.document);
+    return publishDocument(next);
   }
 
   /** An invalid result for a command whose target element is missing. */
@@ -509,7 +513,13 @@ export function createEditorSession(document: DesignDocument): EditorSession {
       return invalid(validation.errors);
     }
     previewPatches = merged;
-    return publish({ ...snapshot, previewDocument: validation.document });
+    return publish({
+      ...snapshot,
+      previewDocument: rememberVisibilityLayout(
+        validation.document,
+        snapshot.document,
+      ),
+    });
   }
 
   function previewElementCommand(command: {

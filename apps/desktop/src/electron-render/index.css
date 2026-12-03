@@ -11,7 +11,8 @@
 }
 
 .position-section,
-.layout-section {
+.layout-section,
+.appearance-section {
   font-family: 'Position Inter', var(--font-sans);
 }
 

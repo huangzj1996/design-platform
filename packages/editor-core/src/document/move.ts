@@ -1,4 +1,5 @@
 import {
+  layoutAllDesignElements,
   layoutDesignDocument,
   resolveVariableValue,
   type DesignDocument,
@@ -142,7 +143,10 @@ interface LocatedElement {
  * shared layout produces. Root elements start at the canvas origin; nested
  * boxes already include their parent's padding and alignment.
  */
-function locateElements(document: DesignDocument): Map<string, LocatedElement> {
+function locateElements(
+  document: DesignDocument,
+  layout = layoutDesignDocument(document),
+): Map<string, LocatedElement> {
   const located = new Map<string, LocatedElement>();
   const visit = (
     nodes: readonly LayoutNode<DesignElement>[],
@@ -163,7 +167,6 @@ function locateElements(document: DesignDocument): Map<string, LocatedElement> {
       }
     }
   };
-  const layout = layoutDesignDocument(document);
   visit(layout.roots, null, 0, 0);
   return located;
 }
@@ -360,16 +363,31 @@ function resolveMoveSource(
   elementId: string,
   parentId: string | null,
   targetKind: 'free' | 'container',
+  allowHidden = false,
 ): MoveSource | null {
   const located = locateElements(document);
-  const element = located.get(elementId);
+  let authoredLocations: typeof located | undefined;
+  const locate = (id: string) =>
+    located.get(id) ??
+    (allowHidden
+      ? (authoredLocations ??= locateElements(
+          document,
+          layoutAllDesignElements(document),
+        )).get(id)
+      : undefined);
+  const location = locate(elementId);
+  const authored = findElement(document, elementId);
+  const element =
+    location === undefined || authored === undefined
+      ? undefined
+      : { ...location, element: authored };
   if (element === undefined) {
     return null;
   }
   if (parentId === null) {
     return { located, element, container: null };
   }
-  const container = located.get(parentId);
+  const container = locate(parentId);
   if (container === undefined || !isContainerElement(container.element)) {
     return null;
   }
@@ -812,7 +830,13 @@ export function placeElement(
   placement: ElementPlacement,
 ): DesignDocument {
   const { parentId } = placement;
-  const source = resolveMoveSource(document, elementId, parentId, 'container');
+  const source = resolveMoveSource(
+    document,
+    elementId,
+    parentId,
+    'container',
+    true,
+  );
   if (source === null) {
     return document;
   }

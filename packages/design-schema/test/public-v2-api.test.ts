@@ -170,8 +170,8 @@ it.each([
     'strokeAlignment',
   ],
   [
-    { id: 'box', type: 'rectangle', enabled: false },
-    'unknown_field',
+    { id: 'box', type: 'rectangle', enabled: 'false' },
+    'invalid_value',
     'enabled',
   ],
   [{ id: 'box', type: 'triangle' }, 'unknown_node_type', 'type'],

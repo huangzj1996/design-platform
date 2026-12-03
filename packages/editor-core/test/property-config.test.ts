@@ -54,6 +54,7 @@ const TEXT_IDS = [
   'textAlign',
   'textGrowth',
 ];
+const ELLIPSE_IDS = ['startAngle', 'endAngle', 'innerRadius'];
 
 describe('property configuration', () => {
   it('declares every shipped property with the fixed nine fields', () => {
@@ -71,6 +72,8 @@ describe('property configuration', () => {
       'layout',
       'opacity',
       'cornerRadius',
+      'enabled',
+      ...ELLIPSE_IDS,
       ...TEXT_IDS,
       'sides',
       'fill',
@@ -133,6 +136,7 @@ describe('property configuration', () => {
       path: 'cornerRadius',
       valueKind: 'number',
       unit: 'px',
+      nodeType: STROKE_NODE_TYPES,
     });
     expect(propertyDefinitionById('width')).toMatchObject({
       group: 'layout',
@@ -150,7 +154,7 @@ describe('property configuration', () => {
       group: 'appearance',
       valueKind: 'boolean',
       unit: undefined,
-      nodeType: ALL_NODE_TYPES,
+      nodeType: ['frame', 'rectangle', 'text', 'icon'],
     });
     expect(propertyDefinitionById('justify')).toMatchObject({
       group: 'layout',
@@ -206,6 +210,7 @@ describe('property configuration', () => {
       ...LAYOUT_IDS,
       'opacity',
       'cornerRadius',
+      'enabled',
       'fill',
       ...strokeIds,
     ]);
@@ -215,9 +220,13 @@ describe('property configuration', () => {
           'x',
           'y',
           'rotation',
-          ...LAYOUT_IDS.filter((id) => id !== 'layout'),
+          ...LAYOUT_IDS.filter(
+            (id) => id !== 'layout' && (type !== 'ellipse' || id !== 'clip'),
+          ),
           'opacity',
           'cornerRadius',
+          'enabled',
+          ...(type === 'ellipse' ? ELLIPSE_IDS : []),
           'fill',
           ...strokeIds,
         ],
@@ -231,6 +240,7 @@ describe('property configuration', () => {
         ...LAYOUT_IDS.filter((id) => id !== 'layout'),
         'opacity',
         'cornerRadius',
+        'enabled',
         ...TEXT_IDS,
         'fill',
         ...strokeIds,
@@ -243,14 +253,14 @@ describe('property configuration', () => {
         'rotation',
         ...LAYOUT_IDS.filter((id) => id !== 'layout'),
         'opacity',
-        'cornerRadius',
+        'enabled',
       ],
     );
   });
 
-  it('declares the shape stroke fields and their stored enum values', () => {
+  it('declares polygon sides in appearance and the stored stroke fields', () => {
     expect(propertyDefinitionById('sides')).toMatchObject({
-      group: 'shape',
+      group: 'appearance',
       path: 'sides',
       valueKind: 'number',
       nodeType: ['polygon'],
@@ -292,7 +302,7 @@ describe('property configuration', () => {
       enumValues: ['solid', 'dashed', 'dotted'],
       nodeType: STROKE_NODE_TYPES,
     });
-    for (const id of ['x', 'y', 'rotation', 'opacity', 'cornerRadius']) {
+    for (const id of ['x', 'y', 'rotation', 'opacity', 'enabled']) {
       expect(propertyDefinitionById(id)?.nodeType).toEqual(ALL_NODE_TYPES);
       expect(propertyDefinitionById(id)?.optional).toBe(true);
     }
@@ -401,11 +411,10 @@ describe('property configuration', () => {
       'height',
       'gap',
       'padding',
-      'clip',
       'justify',
       'align',
       'opacity',
-      'cornerRadius',
+      'enabled',
     ]);
     expect(commonPropertiesForElements([])).toEqual([]);
   });

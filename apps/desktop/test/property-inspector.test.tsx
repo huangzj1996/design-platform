@@ -35,7 +35,11 @@ import type {
   SaveDesignFileInput,
   SaveDesignFileResult,
 } from '../src/electron-preload/contract';
-import { findSceneNode, TestCanvasRegistry } from './test-canvas-engine';
+import {
+  findSceneNode,
+  hasSceneNode,
+  TestCanvasRegistry,
+} from './test-canvas-engine';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -529,6 +533,135 @@ function savedItem(saved: Record<string, unknown>): unknown {
 }
 
 describe('config-driven property inspector', () => {
+  it('edits individual corners in canvas order and undoes the edit', async () => {
+    await startWithDocument('corners.json', propertyDocument);
+    await selectLayer('item');
+
+    const toggle = propertyControl('property-cornerRadius-toggle')!;
+    await act(async () => toggle.focus());
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(
+      '单独编辑各角',
+    );
+    await click(toggle);
+    expect(propertyInput('左下圆角').value).toBe('6');
+
+    await setInput('左下圆角', '12');
+    expect(sceneNode('item').node.cornerRadius).toEqual([6, 6, 6, 12]);
+    await pressKey('左下圆角', 'Enter');
+    expect(propertyInput('圆角').placeholder).toBe('混合');
+
+    await click(toggle);
+    expect(propertyControl('property-cornerRadius-bottomLeft')).toBeNull();
+    expect(propertyInput('圆角').placeholder).toBe('混合');
+    await clickButton('撤销');
+    expect(propertyInput('圆角').value).toBe('6');
+    expect(sceneNode('item').node.cornerRadius).toBe(6);
+  });
+
+  it('toggles clipping and saves hidden elements without leaving a gap in auto layout', async () => {
+    const filePath = await startWithDocument('visibility.json', {
+      version: 2,
+      children: [
+        {
+          id: 'board',
+          type: 'frame',
+          layout: 'vertical',
+          width: 300,
+          height: 200,
+          padding: 16,
+          gap: 8,
+          children: [
+            { id: 'auto-item', type: 'rectangle', width: 80, height: 40 },
+            { id: 'auto-next', type: 'rectangle', width: 20, height: 20 },
+          ],
+        },
+      ],
+    });
+    await selectLayer('board');
+    await click(propertyInput('裁剪内容'));
+    expect(sceneNode('board')).toMatchObject({ clips: true });
+
+    await selectLayer('auto-item');
+    expect(sceneNode('auto-next').box.y).toBe(64);
+    await click(propertyControl('property-enabled')!);
+    expect(hasSceneNode(canvas.engine?.scene ?? null, 'auto-item')).toBe(false);
+    expect(sceneNode('auto-next').box.y).toBe(16);
+    expect(layerRow('auto-item')).toBeDefined();
+    expect(
+      propertyControl('property-enabled')?.getAttribute('aria-label'),
+    ).toBe('显示元素');
+
+    await requestClose();
+    expect(savedItem(await readSaved(filePath))).toMatchObject({
+      clip: true,
+      children: [{ id: 'auto-item', enabled: false }, { id: 'auto-next' }],
+    });
+    await openJson(filePath);
+    await selectLayer('auto-item');
+    expect(hasSceneNode(canvas.engine?.scene ?? null, 'auto-item')).toBe(false);
+    await click(propertyControl('property-enabled')!);
+    expect(sceneNode('auto-next').box.y).toBe(64);
+    await clickButton('撤销');
+    expect(hasSceneNode(canvas.engine?.scene ?? null, 'auto-item')).toBe(false);
+  });
+
+  it('switches between polygon sides and editable ellipse arcs', async () => {
+    const filePath = await startWithDocument('shape-appearance.json', {
+      version: 2,
+      children: [
+        { id: 'polygon', type: 'polygon', width: 60, height: 40 },
+        { id: 'ellipse', type: 'ellipse', width: 60, height: 40 },
+        {
+          id: 'icon',
+          type: 'icon',
+          width: 20,
+          height: 20,
+          library: 'lucide',
+          icon: 'star',
+        },
+      ],
+    });
+    await selectLayer('polygon');
+    const sides = propertyInput('边数');
+    expect(sides.closest('[data-property-group="appearance"]')).not.toBeNull();
+    await setInput('边数', '5');
+    await pressKey('边数', 'Enter');
+    expect(sceneNode('polygon').node).toMatchObject({ sides: 5 });
+    expect(propertyControl('property-startAngle')).toBeNull();
+
+    await selectLayer('ellipse');
+    expect(propertyControl('property-sides')).toBeNull();
+    expect(propertyControl('property-clip')).toBeNull();
+    expect(propertyControl('property-cornerRadius-toggle')).toBeNull();
+    expect(propertyInput('起始角').value).toBe('0');
+    expect(propertyInput('结束角').value).toBe('360');
+
+    await setInput('起始角', '40');
+    await pressKey('起始角', 'Enter');
+    await setInput('结束角', '286');
+    await pressKey('结束角', 'Enter');
+    await setInput('内半径', '24');
+    expect(sceneNode('ellipse').node).toMatchObject({
+      startAngle: 40,
+      endAngle: 286,
+      innerRadius: 0.24,
+    });
+    await pressKey('内半径', 'Enter');
+
+    await requestClose();
+    expect((await readSaved(filePath)).children).toMatchObject([
+      { id: 'polygon', sides: 5 },
+      { id: 'ellipse', startAngle: 40, endAngle: 286, innerRadius: 0.24 },
+      { id: 'icon' },
+    ]);
+    await clickButton('撤销');
+    expect(propertyInput('内半径').value).toBe('0');
+
+    await selectLayer('icon');
+    expect(propertyControl('property-cornerRadius')).toBeNull();
+    expect(propertyControl('property-startAngle')).toBeNull();
+  });
+
   it('shows defaults with units without writing or adding history', async () => {
     await startWithDocument('defaults.json', defaultsDocument);
     await selectLayer('default-item');
@@ -538,9 +671,9 @@ describe('config-driven property inspector', () => {
     expect(propertyInput('旋转').value).toBe('0');
     expect(propertyInput('不透明度').value).toBe('100');
     expect(propertyInput('圆角').value).toBe('0');
-    for (const id of ['opacity', 'cornerRadius']) {
-      expect(propertyControl(`property-${id}-default`)).not.toBeNull();
-    }
+    expect(propertyControl('appearance-section')?.textContent).not.toContain(
+      '默认',
+    );
     expect(propertyControl('position-section')?.textContent).not.toContain(
       '默认',
     );
@@ -548,7 +681,6 @@ describe('config-driven property inspector', () => {
       expect(propertyInput(axis).closest('label')?.title).toBe(`${axis}（px）`);
     }
     expect(propertyControl('position-section')?.textContent).toContain('0°');
-    expect(container.textContent).toContain('%');
     expect(buttonByText('撤销').disabled).toBe(true);
 
     await requestClose();
@@ -661,7 +793,6 @@ describe('config-driven property inspector', () => {
     await setInput('不透明度', '');
     await pressKey('不透明度', 'Enter');
     expect(propertyInput('不透明度').value).toBe('100');
-    expect(propertyControl('property-opacity-default')).not.toBeNull();
     expect(buttonByText('撤销').disabled).toBe(false);
 
     // Clearing is one history step, so the first undo restores 40% and the
@@ -1298,6 +1429,20 @@ describe('layout inspector', () => {
       propertyControl('property-layout-none')?.getAttribute('aria-pressed'),
     ).toBe('true');
     expect(sceneNode('child').box).toMatchObject({ x: 0, height: 80 });
+
+    await clickButton('撤销');
+    await selectLayer('child');
+    await click(propertyControl('property-enabled')!);
+    await selectLayer('board');
+    await click(propertyControl('property-layout-none')!);
+    expect(
+      propertyControl('property-layout-none')?.getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(hasSceneNode(canvas.engine?.scene ?? null, 'child')).toBe(false);
+
+    await selectLayer('child');
+    await click(propertyControl('property-enabled')!);
+    expect(sceneNode('child').box).toMatchObject({ height: 80 });
   });
 
   it('uses the new axis to measure content when possible and keeps a size that loses its basis', async () => {
