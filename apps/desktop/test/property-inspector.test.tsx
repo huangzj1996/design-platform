@@ -1973,6 +1973,62 @@ describe('text typography inspector', () => {
 });
 
 describe('icon inspector', () => {
+  const needsScrollIntoView =
+    typeof HTMLElement.prototype.scrollIntoView !== 'function';
+
+  beforeAll(() => {
+    if (needsScrollIntoView) {
+      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+        configurable: true,
+        value: () => {},
+      });
+    }
+  });
+
+  afterAll(() => {
+    if (needsScrollIntoView) {
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    }
+  });
+
+  function iconSelect(label: string): HTMLButtonElement {
+    const trigger = propertyControl(
+      'icon-section',
+    )?.querySelector<HTMLButtonElement>(
+      `button[role="combobox"][aria-label="${label}"]`,
+    );
+    if (!trigger) {
+      throw new Error(`Icon select "${label}" not found`);
+    }
+    return trigger;
+  }
+
+  async function selectIconOption(label: string, value: string): Promise<void> {
+    const trigger = iconSelect(label);
+    const keyDown = (key: string) =>
+      new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+    await act(async () => {
+      trigger.focus();
+      trigger.dispatchEvent(keyDown('ArrowDown'));
+    });
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    const listbox = document.getElementById(
+      trigger.getAttribute('aria-controls') ?? '',
+    );
+    const option = [
+      ...(listbox?.querySelectorAll<HTMLElement>('[role="option"]') ?? []),
+    ].find((item) => item.textContent?.trim() === value);
+    if (!option) {
+      throw new Error(`Icon option "${value}" not found`);
+    }
+    await act(async () => {
+      option.focus();
+      option.dispatchEvent(keyDown('Enter'));
+    });
+    await settle(3);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  }
+
   async function reopenIcon(filePath: string): Promise<void> {
     await act(async () => root.unmount());
     await openJson(filePath);
@@ -2001,10 +2057,10 @@ describe('icon inspector', () => {
       ],
     });
     await selectLayer('icon');
-    expect(propertySelect('图标名称').value).toBe('Heart');
-    expect(propertySelect('图标库').value).toBe('lucide');
+    expect(iconSelect('图标名称').textContent).toBe('Heart');
+    expect(iconSelect('图标库').textContent).toBe('lucide');
 
-    await selectOption('图标名称', 'arrow-right');
+    await selectIconOption('图标名称', 'arrow-right');
     expect(sceneNode('icon').icon?.icon).toBe('arrow-right');
     await expect
       .poll(async () => {
@@ -2016,10 +2072,10 @@ describe('icon inspector', () => {
       .toEqual(['M5 12h14', 'm12 5 7 7-7 7']);
 
     await clickButton('撤销');
-    expect(propertySelect('图标名称').value).toBe('Heart');
+    expect(iconSelect('图标名称').textContent).toBe('Heart');
     expect(sceneNode('icon').element).toMatchObject({ icon: '$icon-name' });
     await clickButton('重做');
-    expect(propertySelect('图标名称').value).toBe('arrow-right');
+    expect(iconSelect('图标名称').textContent).toBe('arrow-right');
 
     await selectLayer('shape');
     expect(propertyControl('icon-section')).toBeNull();
@@ -2030,8 +2086,8 @@ describe('icon inspector', () => {
     });
 
     await reopenIcon(filePath);
-    expect(propertySelect('图标名称').value).toBe('arrow-right');
-    expect(propertySelect('图标库').value).toBe('lucide');
+    expect(iconSelect('图标名称').textContent).toBe('arrow-right');
+    expect(iconSelect('图标库').textContent).toBe('lucide');
   });
 
   it('replaces an unavailable icon when switching its library in one undo step', async () => {
@@ -2049,13 +2105,13 @@ describe('icon inspector', () => {
       ],
     });
     await selectLayer('icon');
-    expect(propertySelect('图标名称').value).toBe('old-icon');
-    expect(propertySelect('图标名称').disabled).toBe(true);
-    expect(propertySelect('图标库').value).toBe('other');
+    expect(iconSelect('图标名称').textContent).toBe('old-icon');
+    expect(iconSelect('图标名称').disabled).toBe(true);
+    expect(iconSelect('图标库').textContent).toBe('other');
 
-    await selectOption('图标库', 'lucide');
-    expect(propertySelect('图标名称').value).toBe('star');
-    expect(propertySelect('图标名称').disabled).toBe(false);
+    await selectIconOption('图标库', 'lucide');
+    expect(iconSelect('图标名称').textContent).toBe('star');
+    expect(iconSelect('图标名称').disabled).toBe(false);
     await expect
       .poll(async () => {
         await settle(1);
@@ -2064,8 +2120,8 @@ describe('icon inspector', () => {
       .toEqual(['Path']);
 
     await clickButton('撤销');
-    expect(propertySelect('图标库').value).toBe('other');
-    expect(propertySelect('图标名称').value).toBe('old-icon');
+    expect(iconSelect('图标库').textContent).toBe('other');
+    expect(iconSelect('图标名称').textContent).toBe('old-icon');
     expect(buttonByText('撤销').disabled).toBe(true);
 
     await clickButton('重做');
@@ -2075,8 +2131,8 @@ describe('icon inspector', () => {
       icon: 'star',
     });
     await reopenIcon(filePath);
-    expect(propertySelect('图标库').value).toBe('lucide');
-    expect(propertySelect('图标名称').value).toBe('star');
+    expect(iconSelect('图标库').textContent).toBe('lucide');
+    expect(iconSelect('图标名称').textContent).toBe('star');
   });
 });
 

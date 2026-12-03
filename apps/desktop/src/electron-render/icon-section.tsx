@@ -6,14 +6,22 @@ import {
 import type { ElementPatch } from '@design-ai/editor-core';
 import { toIconKey } from '@design-ai/editor-core/leafer';
 import { iconNames as lucideIconNames } from 'lucide-react/dynamic';
-import { InspectorSelect } from './inspector-select';
+import { useState } from 'react';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { isLucideLibrary, LUCIDE_LIBRARY } from './lucide-icon';
 
 const iconNames = new Set<string>(lucideIconNames);
 const iconOptions = lucideIconNames.map((name) => (
-  <option key={name} value={name}>
+  <SelectItem key={name} value={name}>
     {name}
-  </option>
+  </SelectItem>
 ));
 
 export default function IconSection({
@@ -25,6 +33,8 @@ export default function IconSection({
   variables: DesignDocument['variables'];
   onUpdate: (patch: ElementPatch) => void;
 }) {
+  // Radix keeps closed content mounted. Mount the Lucide catalog only when needed.
+  const [nameMenuOpen, setNameMenuOpen] = useState(false);
   const resolvedName = resolveVariableValue(element.icon, variables);
   const resolvedLibrary = resolveVariableValue(element.library, variables);
   const name = typeof resolvedName === 'string' ? resolvedName : element.icon;
@@ -40,23 +50,39 @@ export default function IconSection({
       <h2 className="flex h-[18px] items-center text-[13px]/[16px] font-medium text-[#1C1C1F]">
         图标
       </h2>
-      <InspectorSelect
-        label="图标名称"
+      <Select
         value={name}
         disabled={!isLucide}
-        onChange={(icon) => onUpdate({ icon })}
+        open={nameMenuOpen}
+        onOpenChange={setNameMenuOpen}
+        onValueChange={(icon) => onUpdate({ icon })}
       >
-        {isLucide && iconNames.has(name) ? null : (
-          <option value={name} disabled>
-            {name}
-          </option>
-        )}
-        {isLucide ? iconOptions : null}
-      </InspectorSelect>
-      <InspectorSelect
-        label="图标库"
+        <SelectTrigger
+          aria-label="图标名称"
+          variant="inspector"
+          className="w-full"
+        >
+          <SelectValue>
+            <span className="truncate">{name}</span>
+          </SelectValue>
+        </SelectTrigger>
+        <SelectContent
+          position="popper"
+          className="w-(--radix-select-trigger-width)"
+        >
+          <SelectGroup>
+            {name !== '' && !iconNames.has(name) ? (
+              <SelectItem value={name} disabled>
+                {name}
+              </SelectItem>
+            ) : null}
+            {nameMenuOpen ? iconOptions : null}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+      <Select
         value={library}
-        onChange={(value) =>
+        onValueChange={(value) =>
           onUpdate(
             iconNames.has(toIconKey(name))
               ? { library: value }
@@ -64,13 +90,29 @@ export default function IconSection({
           )
         }
       >
-        {library === LUCIDE_LIBRARY ? null : (
-          <option value={library} disabled>
-            {library}
-          </option>
-        )}
-        <option value={LUCIDE_LIBRARY}>{LUCIDE_LIBRARY}</option>
-      </InspectorSelect>
+        <SelectTrigger
+          aria-label="图标库"
+          variant="inspector"
+          className="w-full"
+        >
+          <SelectValue>
+            <span className="truncate">{library}</span>
+          </SelectValue>
+        </SelectTrigger>
+        <SelectContent
+          position="popper"
+          className="w-(--radix-select-trigger-width)"
+        >
+          <SelectGroup>
+            {library !== '' && library !== LUCIDE_LIBRARY ? (
+              <SelectItem value={library} disabled>
+                {library}
+              </SelectItem>
+            ) : null}
+            <SelectItem value={LUCIDE_LIBRARY}>{LUCIDE_LIBRARY}</SelectItem>
+          </SelectGroup>
+        </SelectContent>
+      </Select>
     </section>
   );
 }
