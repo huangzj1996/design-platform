@@ -22,6 +22,7 @@ import {
 import { elementOrientation } from '../document/transform';
 import {
   DEFAULT_IMAGE_FIT_MODE,
+  isValidHexColor,
   resolveShaderUniforms,
   type FillLayer,
   type GradientFillLayer,
@@ -147,11 +148,10 @@ const IMAGE_PAINT_MODES: Readonly<Record<ImageFitMode, SceneImagePaintMode>> = {
   stretch: 'stretch',
 };
 
-type Paint =
-  | string
-  | { type: 'solid'; color: string; opacity: number }
-  | SceneGradientPaint
-  | SceneImagePaint;
+type SolidPaintColor = string | { r: number; g: number; b: number; a?: number };
+type SolidPaint = { type: 'solid'; color: SolidPaintColor; opacity?: number };
+type PaintObject = SolidPaint | SceneGradientPaint | SceneImagePaint;
+type Paint = string | PaintObject;
 
 function resolvedString(
   value: unknown,
@@ -183,6 +183,19 @@ function paintOpacity(
 ): { opacity?: number } {
   const opacity = resolvedNumber(layer.opacity, variables) ?? 1;
   return opacity < 1 ? { opacity } : {};
+}
+
+/** Leafer applies paint opacity to channel objects, preserving color alpha. */
+function solidPaintColor(color: string): SolidPaintColor {
+  if (!isValidHexColor(color)) return color;
+  return {
+    r: Number.parseInt(color.slice(1, 3), 16),
+    g: Number.parseInt(color.slice(3, 5), 16),
+    b: Number.parseInt(color.slice(5, 7), 16),
+    ...(color.length === 9
+      ? { a: Number.parseInt(color.slice(7, 9), 16) / 255 }
+      : {}),
+  };
 }
 
 function gradientPoint(
@@ -350,7 +363,7 @@ function fillPaint(
   variables: Readonly<DesignVariables>,
   box: LayoutBox,
   options: LeaferSceneOptions,
-): Paint | Paint[] | undefined {
+): Paint | PaintObject[] | undefined {
   const paints: Paint[] = [];
   for (const layer of layers ?? []) {
     if (layer.type === 'color') {
@@ -360,7 +373,9 @@ function fillPaint(
       }
       const { opacity } = paintOpacity(layer, variables);
       paints.push(
-        opacity === undefined ? color : { type: 'solid', color, opacity },
+        opacity === undefined
+          ? color
+          : { type: 'solid', color: solidPaintColor(color), opacity },
       );
       continue;
     }
@@ -393,7 +408,11 @@ function fillPaint(
   if (paints.length === 0) {
     return undefined;
   }
-  return paints.length === 1 ? paints[0] : paints;
+  if (paints.length === 1) return paints[0];
+  // Leafer accepts a bare color only for a single paint.
+  return paints.map((paint) =>
+    typeof paint === 'string' ? { type: 'solid', color: paint } : paint,
+  );
 }
 
 /** First resolved color of an ordered fill layer list. */
@@ -440,7 +459,7 @@ function dashPatternFor(style: StrokeLineStyle): number[] | undefined {
 }
 
 interface StrokeInput {
-  stroke?: Paint | Paint[];
+  stroke?: Paint | PaintObject[];
   strokeWidth?: number;
   strokeAlign?: 'inside' | 'center' | 'outside';
   dashPattern?: number[];

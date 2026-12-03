@@ -25,6 +25,8 @@ import {
   type EditorState,
 } from '../src/electron-render/editor-state';
 
+let recordedFillColors: string[] | undefined;
+
 /**
  * jsdom has no 2D canvas, so the real LeaferJS renderer draws into a no-op
  * context. The scene graph, interaction, drag events and coordinate math are
@@ -34,6 +36,10 @@ function installLeaferPlatform(): void {
   const noop = () => {};
   const gradient = { addColorStop: noop };
   const contextSettings: Record<PropertyKey, unknown> = {
+    fill: () => {
+      const color = contextSettings.fillStyle;
+      if (typeof color === 'string') recordedFillColors?.push(color);
+    },
     measureText: () => ({ width: 10 }),
     createLinearGradient: () => gradient,
     createRadialGradient: () => gradient,
@@ -225,6 +231,7 @@ interface Harness {
 const engines: CanvasEngine[] = [];
 
 afterEach(() => {
+  recordedFillColors = undefined;
   for (const engine of engines.splice(0)) {
     engine.destroy();
   }
@@ -457,6 +464,43 @@ function layoutOf(state: EditorState, elementId: string) {
   return findSceneNodeBox(buildCanvasScene(document), elementId)?.box ?? null;
 }
 
+describe('real LeaferJS fill rendering', () => {
+  it('draws an opaque base and successive translucent solid overlays', async () => {
+    const colors: string[] = [];
+    recordedFillColors = colors;
+    await createHarness(
+      [],
+      documentFrom({
+        version: 2,
+        children: [
+          {
+            id: 'shape',
+            type: 'rectangle',
+            width: 80,
+            height: 40,
+            fill: [
+              { type: 'color', color: '#0000ff' },
+              { type: 'color', color: '#ff0000', opacity: 0.2 },
+              { type: 'color', color: '#00ff0080', opacity: 0.2 },
+            ],
+          },
+        ],
+      }),
+    );
+
+    await expect
+      .poll(() =>
+        colors.some(
+          (color, index) =>
+            color === '#0000ff' &&
+            colors[index + 1] === 'rgba(255,0,0,0.2)' &&
+            colors[index + 2] === 'rgba(0,255,0,0.10039215686274511)',
+        ),
+      )
+      .toBe(true);
+  });
+});
+
 describe('real LeaferJS creation preview', () => {
   it('places fixed-height text and its editor at the selected vertical alignment', async () => {
     const { Text } = await import('leafer-ui');
@@ -469,6 +513,7 @@ describe('real LeaferJS creation preview', () => {
         children: alignments.map((verticalAlign) => ({
           id: verticalAlign,
           type: 'text',
+          fill: [{ type: 'color', color: '#112233', opacity: 0.2 }],
           textStyle: {
             content: 'AB',
             fontSize: 10,
@@ -493,6 +538,7 @@ describe('real LeaferJS creation preview', () => {
     engine.setTextEditor?.({ input, target: { elementId: 'middle' } });
     expect(input.style.letterSpacing).toBe('4px');
     expect(input.style.paddingTop).toBe('30px');
+    expect(input.style.color).toBe('rgb(17, 34, 51)');
   });
 
   it('positions the new text input at the drag preview under zoom and pan', async () => {

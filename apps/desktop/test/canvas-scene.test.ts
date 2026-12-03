@@ -787,7 +787,7 @@ describe('canvas shader fills', () => {
     );
 
     expect(findSceneNode(scene, 'card').node.fill).toEqual([
-      '#ffffff',
+      { type: 'solid', color: '#ffffff' },
       {
         type: 'image',
         url: `data:image/png;base64,${shaderFillKey({

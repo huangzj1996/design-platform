@@ -1462,7 +1462,7 @@ describe('desktop editing workflow', () => {
     });
     expect(sceneNode('clipper').node.fill).toEqual({
       type: 'solid',
-      color: '#ffffff',
+      color: { r: 255, g: 255, b: 255 },
       opacity: 0.4,
     });
   });

@@ -50,6 +50,10 @@ import { Eye, GripVertical, ImagePlus, Minus, Plus } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ControlTooltip } from '@/components/control-tooltip';
 import {
+  RowDropIndicator,
+  type RowDropPosition,
+} from '@/components/row-drop-indicator';
+import {
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -1580,6 +1584,12 @@ export interface FillPropertyControlProps extends FillAssetControlProps {
   onCancel: () => void;
 }
 
+function fillDropPosition(row: HTMLElement, clientY: number): RowDropPosition {
+  const header = row.querySelector('[data-fill-row]') ?? row;
+  const { top, height } = header.getBoundingClientRect();
+  return clientY < top + height / 2 ? 'before' : 'after';
+}
+
 /**
  * Multi-layer fill editor for solid colors, gradients, images and shaders.
  * The panel lists the visually top-most layer first while the document keeps
@@ -1611,6 +1621,10 @@ export function FillPropertyControl({
   const elementsRef = useRef(elements);
   elementsRef.current = elements;
   const draggedLayer = useRef<number | null>(null);
+  const [dropTarget, setDropTarget] = useState<{
+    index: number;
+    position: RowDropPosition;
+  } | null>(null);
   const pickerContent = useRef<HTMLDivElement>(null);
   const pickerEditBase = useRef<{ layers: FillLayer[][] | null } | null>(null);
   const typeFocusIndex = useRef<number | null>(null);
@@ -1628,8 +1642,10 @@ export function FillPropertyControl({
 
   useEffect(() => {
     draftsRef.current = null;
+    draggedLayer.current = null;
     pickerEditBase.current = null;
     setDraftsState(null);
+    setDropTarget(null);
     setUnifyOpen(false);
     setUnifySourceId(null);
   }, [resetKey]);
@@ -1981,15 +1997,42 @@ export function FillPropertyControl({
           (current): current is GradientFillLayer =>
             current.type === 'gradient',
         );
+        const dropPosition =
+          dropTarget?.index === storageIndex ? dropTarget.position : undefined;
         return (
           <div
             key={`${firstElementId}:${storageIndex}`}
             data-testid={`fill-layer-${number}`}
             data-fill-layer=""
+            className="relative"
             onDragOver={(event) => {
-              if (draggedLayer.current === null) return;
+              const source = draggedLayer.current;
+              if (source === null) return;
+              if (source === storageIndex) {
+                setDropTarget(null);
+                return;
+              }
               event.preventDefault();
               event.dataTransfer.dropEffect = 'move';
+              const position = fillDropPosition(
+                event.currentTarget,
+                event.clientY,
+              );
+              setDropTarget((current) =>
+                current?.index === storageIndex && current.position === position
+                  ? current
+                  : { index: storageIndex, position },
+              );
+            }}
+            onDragLeave={(event) => {
+              if (
+                event.relatedTarget instanceof Node &&
+                event.currentTarget.contains(event.relatedTarget)
+              )
+                return;
+              setDropTarget((current) =>
+                current?.index === storageIndex ? null : current,
+              );
             }}
             onDrop={(event) => {
               const source = draggedLayer.current;
@@ -1997,10 +2040,28 @@ export function FillPropertyControl({
               event.preventDefault();
               event.stopPropagation();
               draggedLayer.current = null;
-              reorderLayer(source, storageIndex);
+              setDropTarget(null);
+              if (source === storageIndex) return;
+              const position = fillDropPosition(
+                event.currentTarget,
+                event.clientY,
+              );
+              // The inspector shows the stored bottom-to-top order in reverse.
+              // Removing the source shifts a later insertion boundary down.
+              const boundary = storageIndex + (position === 'before' ? 1 : 0);
+              reorderLayer(source, boundary - (source < boundary ? 1 : 0));
             }}
           >
-            <div className="group/fill relative flex h-[34px] items-center gap-1 px-3.5 hover:bg-[#EAF1FE]">
+            {dropPosition === undefined ? null : (
+              <RowDropIndicator
+                position={dropPosition}
+                testId={`fill-drop-${dropPosition}`}
+              />
+            )}
+            <div
+              data-fill-row=""
+              className="group/fill relative flex h-[34px] items-center gap-1 px-3.5 hover:bg-[#EAF1FE]"
+            >
               {layers.length > 1 ? (
                 <button
                   type="button"
@@ -2018,6 +2079,7 @@ export function FillPropertyControl({
                   }}
                   onDragEnd={() => {
                     draggedLayer.current = null;
+                    setDropTarget(null);
                   }}
                   onKeyDown={(event) => {
                     if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')

@@ -80,10 +80,10 @@ describe('fill color values', () => {
 });
 
 describe('fill layer order', () => {
-  it('appends new solid layers above the stored list', () => {
+  it('adds translucent overlays above existing fills and starts an empty stack opaque', () => {
     expect(addSolidFillLayer(layers)).toEqual([
       ...layers,
-      { type: 'color', color: DEFAULT_SOLID_FILL_COLOR },
+      { type: 'color', color: DEFAULT_SOLID_FILL_COLOR, opacity: 0.2 },
     ]);
     expect(addSolidFillLayer(undefined)).toEqual([
       { type: 'color', color: DEFAULT_SOLID_FILL_COLOR },

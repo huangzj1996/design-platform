@@ -103,7 +103,7 @@ describe('createLeaferScene', () => {
     expect(frame.node.fill).toBe('#ffffff');
     expect(rectangle.node.fill).toEqual({
       type: 'solid',
-      color: '#ff0000',
+      color: { r: 255, g: 0, b: 0 },
       opacity: 0.5,
     });
     expect(rectangle.node.stroke).toBe('#000000');
@@ -164,7 +164,7 @@ describe('createLeaferScene', () => {
           fill: [
             { type: 'color', color: '#112233' },
             { type: 'color', color: '#44556680' },
-            { type: 'color', color: '#778899', opacity: 0.25 },
+            { type: 'color', color: '#77889980', opacity: 0.25 },
           ],
         },
       ],
@@ -176,9 +176,13 @@ describe('createLeaferScene', () => {
     // puts the last layer on top. The alpha byte and layer opacity stay
     // independent in the adapted paint.
     expect(node.node.fill).toEqual([
-      '#112233',
-      '#44556680',
-      { type: 'solid', color: '#778899', opacity: 0.25 },
+      { type: 'solid', color: '#112233' },
+      { type: 'solid', color: '#44556680' },
+      {
+        type: 'solid',
+        color: { r: 119, g: 136, b: 153, a: 128 / 255 },
+        opacity: 0.25,
+      },
     ]);
   });
 
@@ -424,7 +428,7 @@ describe('five element types', () => {
     expect(rectangle.node.origin).toBe('center');
     expect(ellipse.node.fill).toEqual({
       type: 'solid',
-      color: '#00aa00',
+      color: { r: 0, g: 170, b: 0 },
       opacity: 0.5,
     });
 
@@ -803,9 +807,9 @@ describe('gradient paint adaptation', () => {
     const paints = node.node.fill as Array<Record<string, unknown>>;
 
     expect(paints).toHaveLength(3);
-    expect(paints[0]).toBe('#112233');
+    expect(paints[0]).toEqual({ type: 'solid', color: '#112233' });
     expect(paints[1]).toMatchObject({ type: 'linear', opacity: 0.5 });
-    expect(paints[2]).toBe('#ffffff80');
+    expect(paints[2]).toEqual({ type: 'solid', color: '#ffffff80' });
   });
 });
 
@@ -865,7 +869,7 @@ describe('image paint adaptation', () => {
     expect(
       findNode(createLeaferScene(imageDocument).roots, 'cover').node.fill,
     ).toEqual([
-      '#112233',
+      { type: 'solid', color: '#112233' },
       {
         type: 'image',
         url: 'assets/local.png',
@@ -910,7 +914,7 @@ describe('image paint adaptation', () => {
     });
 
     expect(findNode(scene.roots, 'cover').node.fill).toEqual([
-      '#112233',
+      { type: 'solid', color: '#112233' },
       {
         type: 'image',
         url: 'data:image/png;base64,AAAA',
@@ -1006,7 +1010,7 @@ describe('shader paint adaptation', () => {
       },
     ]);
     expect(findNode(scene.roots, 'shaded').node.fill).toEqual([
-      '#112233',
+      { type: 'solid', color: '#112233' },
       {
         type: 'image',
         url: 'data:image/png;base64,SHADER',

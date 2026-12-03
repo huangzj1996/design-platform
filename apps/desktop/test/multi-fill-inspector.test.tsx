@@ -363,7 +363,7 @@ describe('multi-selection fill editing', () => {
 
     await setInput('第 2 层 HEX', '#ff0000');
     expect(sceneFill('shape-a')).toMatchObject([
-      '#ff0000',
+      { type: 'solid', color: '#ff0000' },
       {
         type: 'linear',
         from: { type: 'percent', x: 0, y: 0 },
@@ -373,7 +373,7 @@ describe('multi-selection fill editing', () => {
     ]);
     // shape-b keeps its own layer opacity and gradient geometry.
     expect(sceneFill('shape-b')).toMatchObject([
-      { type: 'solid', color: '#ff0000', opacity: 0.25 },
+      { type: 'solid', color: { r: 255, g: 0, b: 0 }, opacity: 0.25 },
       {
         type: 'linear',
         from: { type: 'percent', x: 0, y: 0.5 },
@@ -388,11 +388,11 @@ describe('multi-selection fill editing', () => {
 
     await clickButton('撤销');
     expect(sceneFill('shape-a')).toMatchObject([
-      '#112233',
+      { type: 'solid', color: '#112233' },
       { type: 'linear', opacity: 0.5 },
     ]);
     expect(sceneFill('shape-b')).toMatchObject([
-      { type: 'solid', color: '#445566', opacity: 0.25 },
+      { type: 'solid', color: { r: 68, g: 85, b: 102 }, opacity: 0.25 },
       { type: 'linear', opacity: 0.7 },
     ]);
 
@@ -401,21 +401,21 @@ describe('multi-selection fill editing', () => {
     await setInput('第 2 层不透明度', '60');
     await pressKey('第 2 层不透明度', 'Enter');
     expect(sceneFill('shape-a')).toMatchObject([
-      { type: 'solid', color: '#112233', opacity: 0.6 },
+      { type: 'solid', color: { r: 17, g: 34, b: 51 }, opacity: 0.6 },
       { type: 'linear', opacity: 0.5 },
     ]);
     expect(sceneFill('shape-b')).toMatchObject([
-      { type: 'solid', color: '#445566', opacity: 0.6 },
+      { type: 'solid', color: { r: 68, g: 85, b: 102 }, opacity: 0.6 },
       { type: 'linear', opacity: 0.7 },
     ]);
 
     await clickButton('撤销');
     expect(sceneFill('shape-a')).toMatchObject([
-      '#112233',
+      { type: 'solid', color: '#112233' },
       { type: 'linear', opacity: 0.5 },
     ]);
     expect(sceneFill('shape-b')).toMatchObject([
-      { type: 'solid', color: '#445566', opacity: 0.25 },
+      { type: 'solid', color: { r: 68, g: 85, b: 102 }, opacity: 0.25 },
       { type: 'linear', opacity: 0.7 },
     ]);
   });
@@ -434,9 +434,12 @@ describe('multi-selection fill editing', () => {
     expect(red.placeholder).toBe('混合');
 
     await setNativeValue(red, '0', 'input');
-    expect(sceneFill('shape-a')).toMatchObject(['#002233', { type: 'linear' }]);
+    expect(sceneFill('shape-a')).toMatchObject([
+      { type: 'solid', color: '#002233' },
+      { type: 'linear' },
+    ]);
     expect(sceneFill('shape-b')).toMatchObject([
-      { type: 'solid', color: '#005566', opacity: 0.25 },
+      { type: 'solid', color: { r: 0, g: 85, b: 102 }, opacity: 0.25 },
       { type: 'linear' },
     ]);
     await act(async () => {
@@ -447,18 +450,24 @@ describe('multi-selection fill editing', () => {
     await clickButton('撤销');
 
     await setNativeValue(hue, '60', 'input');
-    expect(sceneFill('shape-a')).toMatchObject(['#331133', { type: 'linear' }]);
+    expect(sceneFill('shape-a')).toMatchObject([
+      { type: 'solid', color: '#331133' },
+      { type: 'linear' },
+    ]);
     expect(sceneFill('shape-b')).toMatchObject([
-      { type: 'solid', color: '#664466', opacity: 0.25 },
+      { type: 'solid', color: { r: 102, g: 68, b: 102 }, opacity: 0.25 },
       { type: 'linear' },
     ]);
     await act(async () => {
       hue.dispatchEvent(new Event('change', { bubbles: true }));
     });
     await clickButton('撤销');
-    expect(sceneFill('shape-a')).toMatchObject(['#112233', { type: 'linear' }]);
+    expect(sceneFill('shape-a')).toMatchObject([
+      { type: 'solid', color: '#112233' },
+      { type: 'linear' },
+    ]);
     expect(sceneFill('shape-b')).toMatchObject([
-      { type: 'solid', color: '#445566', opacity: 0.25 },
+      { type: 'solid', color: { r: 68, g: 85, b: 102 }, opacity: 0.25 },
       { type: 'linear' },
     ]);
   });
@@ -476,7 +485,7 @@ describe('multi-selection fill structure edits', () => {
     await pressKey('第 1 层色标 2 HEX', 'Enter');
 
     expect(sceneFill('shape-a')).toMatchObject([
-      '#112233',
+      { type: 'solid', color: '#112233' },
       {
         type: 'linear',
         from: { type: 'percent', x: 0, y: 0 },
@@ -489,7 +498,7 @@ describe('multi-selection fill structure edits', () => {
       },
     ]);
     expect(sceneFill('shape-b')).toMatchObject([
-      { type: 'solid', color: '#445566', opacity: 0.25 },
+      { type: 'solid', color: { r: 68, g: 85, b: 102 }, opacity: 0.25 },
       {
         type: 'linear',
         from: { type: 'percent', x: 0, y: 0.5 },
@@ -504,11 +513,11 @@ describe('multi-selection fill structure edits', () => {
 
     await clickButton('撤销');
     expect(sceneFill('shape-a')).toMatchObject([
-      '#112233',
+      { type: 'solid', color: '#112233' },
       { stops: [{ color: '#ffffff' }, { color: '#000000' }], opacity: 0.5 },
     ]);
     expect(sceneFill('shape-b')).toMatchObject([
-      { type: 'solid', color: '#445566', opacity: 0.25 },
+      { type: 'solid', color: { r: 68, g: 85, b: 102 }, opacity: 0.25 },
       { stops: [{ color: '#ff0000' }, { color: '#00ff00' }], opacity: 0.7 },
     ]);
   });
@@ -564,7 +573,7 @@ describe('multi-selection fill structure edits', () => {
     await selectOption('第 1 层图片适配', 'contain');
 
     expect(sceneFill('shape-a')).toMatchObject([
-      '#112233',
+      { type: 'solid', color: '#112233' },
       {
         type: 'image',
         url: 'https://example.com/shared.png',
@@ -573,7 +582,7 @@ describe('multi-selection fill structure edits', () => {
       },
     ]);
     expect(sceneFill('shape-b')).toMatchObject([
-      { type: 'solid', color: '#445566', opacity: 0.25 },
+      { type: 'solid', color: { r: 68, g: 85, b: 102 }, opacity: 0.25 },
       {
         type: 'image',
         url: 'https://example.com/shared.png',
@@ -631,7 +640,7 @@ describe('multi-selection fill structure edits', () => {
     );
     expect(propertySelect('第 1 层图片适配').value).toBe('contain');
     expect(sceneFill('shape-a')).toMatchObject([
-      '#112233',
+      { type: 'solid', color: '#112233' },
       { type: 'image', url: 'https://example.com/shared.png', mode: 'fit' },
     ]);
   });
@@ -786,12 +795,12 @@ describe('explicit fill unification', () => {
 
     expect(propertyControl('fill-unify-source')).toBeNull();
     expect(sceneFill('shape-a')).toMatchObject([
-      '#112233',
-      { type: 'solid', color: '#dbeafe', opacity: 0.5 },
+      { type: 'solid', color: '#112233' },
+      { type: 'solid', color: { r: 219, g: 234, b: 254 }, opacity: 0.5 },
     ]);
     expect(sceneFill('shape-b')).toMatchObject({
       type: 'solid',
-      color: '#445566',
+      color: { r: 68, g: 85, b: 102 },
       opacity: 0.25,
     });
     expect(buttonByText('撤销').disabled).toBe(true);
@@ -808,24 +817,24 @@ describe('explicit fill unification', () => {
     expect(propertyControl('fill-structure-mixed')).toBeNull();
     expect(sceneFill('shape-a')).toEqual({
       type: 'solid',
-      color: '#445566',
+      color: { r: 68, g: 85, b: 102 },
       opacity: 0.25,
     });
     expect(sceneFill('shape-b')).toEqual({
       type: 'solid',
-      color: '#445566',
+      color: { r: 68, g: 85, b: 102 },
       opacity: 0.25,
     });
     expect(buttonByText('撤销').disabled).toBe(false);
 
     await clickButton('撤销');
     expect(sceneFill('shape-a')).toMatchObject([
-      '#112233',
-      { type: 'solid', color: '#dbeafe', opacity: 0.5 },
+      { type: 'solid', color: '#112233' },
+      { type: 'solid', color: { r: 219, g: 234, b: 254 }, opacity: 0.5 },
     ]);
     expect(sceneFill('shape-b')).toMatchObject({
       type: 'solid',
-      color: '#445566',
+      color: { r: 68, g: 85, b: 102 },
       opacity: 0.25,
     });
     expect(propertyControl('fill-structure-mixed')).not.toBeNull();

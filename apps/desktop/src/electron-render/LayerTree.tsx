@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { ControlTooltip } from '@/components/control-tooltip';
+import { RowDropIndicator } from '@/components/row-drop-indicator';
 import { Button } from '@/components/ui/button';
 import {
   Collapsible,
@@ -166,10 +167,7 @@ function LayerTreeItem({
       className="layer-item relative"
     >
       {dropZone === 'before' ? (
-        <span
-          data-testid="layer-drop-before"
-          className="pointer-events-none absolute -top-px right-2 left-2 z-10 h-0.5 rounded-full bg-[#4592FF]"
-        />
+        <RowDropIndicator position="before" testId="layer-drop-before" />
       ) : null}
       <div
         className={cn(
@@ -311,10 +309,7 @@ function LayerTreeItem({
         </CollapsibleContent>
       ) : null}
       {dropZone === 'after' ? (
-        <span
-          data-testid="layer-drop-after"
-          className="pointer-events-none absolute right-2 -bottom-px left-2 z-10 h-0.5 rounded-full bg-[#4592FF]"
-        />
+        <RowDropIndicator position="after" testId="layer-drop-after" />
       ) : null}
     </li>
   );

@@ -781,7 +781,7 @@ export async function createLeaferEngine(
           typeof fill === 'string'
             ? fill
             : fill?.type === 'solid'
-              ? fill.color
+              ? leaferModule.ColorConvert.string(fill.color)
               : '',
         whiteSpace: growth === 'auto' ? 'pre' : 'pre-wrap',
       });

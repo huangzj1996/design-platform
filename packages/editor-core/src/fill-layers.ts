@@ -260,13 +260,19 @@ export function withHexColorAlpha(
 /**
  * Appends a solid color layer. The document stores layers bottom to top, so
  * the new layer is the visually top-most one while the panel shows it first.
+ * Additional layers are translucent so the lower layers show through.
  */
 export function addSolidFillLayer(
   layers: readonly FillLayer[] | undefined,
 ): FillLayer[] {
+  const existing = layers ?? [];
   return [
-    ...(layers ?? []),
-    { type: 'color', color: DEFAULT_SOLID_FILL_COLOR },
+    ...existing,
+    {
+      type: 'color',
+      color: DEFAULT_SOLID_FILL_COLOR,
+      ...(existing.length > 0 ? { opacity: 0.2 } : {}),
+    },
   ];
 }
 
