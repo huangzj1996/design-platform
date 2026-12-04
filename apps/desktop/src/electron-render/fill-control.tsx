@@ -41,7 +41,7 @@ import {
   type ShaderUniformType,
   type ShaderUniformValue,
 } from '@design-ai/editor-core';
-import { Eye, GripVertical, ImagePlus, Minus, Plus } from 'lucide-react';
+import { Eye, GripVertical, Image, Minus, Plus, Upload } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ControlTooltip } from '@/components/control-tooltip';
 import {
@@ -53,6 +53,14 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { elementLabel } from './element-labels';
 import { parseGradientNumber, parseHexDraft } from './fill-draft-values';
@@ -93,10 +101,17 @@ const SMALL_BUTTON_CLASS =
 const FILL_ERROR_CLASS = 'text-[10px] text-destructive';
 
 const IMAGE_FIT_LABELS: Readonly<Record<ImageFitMode, string>> = {
-  cover: '裁剪填充',
-  contain: '完整显示',
   stretch: '拉伸',
+  cover: '填满',
+  contain: '适应',
 };
+
+function blurFocusedInput(container: HTMLElement | null) {
+  const focused = container?.ownerDocument.activeElement;
+  if (focused instanceof HTMLInputElement && container?.contains(focused)) {
+    focused.blur();
+  }
+}
 
 const SHADER_UNIFORM_TYPE_LABELS: Readonly<Record<ShaderUniformType, string>> =
   {
@@ -370,6 +385,8 @@ interface ResourceUrlFieldProps {
   onEmpty: () => void;
   /** Placeholder shown while the resource reference is empty. */
   placeholder?: string;
+  /** Displays the address as an unlabeled field in the shared picker. */
+  inPicker?: boolean;
 }
 
 /**
@@ -387,7 +404,8 @@ function ResourceUrlField({
   onCommit,
   onCancel,
   onEmpty,
-  placeholder = '填写图片 URL 或选择本地图片',
+  placeholder,
+  inPicker = false,
 }: ResourceUrlFieldProps) {
   const [draft, setDraftState] = useState<string | null>(null);
   const draftRef = useRef<string | null>(null);
@@ -437,8 +455,8 @@ function ResourceUrlField({
   };
 
   return (
-    <label className={CONTROL_CLASS}>
-      <span className="shrink-0">{label}</span>
+    <label className={inPicker ? 'flex min-w-0 flex-1' : CONTROL_CLASS}>
+      {inPicker ? null : <span className="shrink-0">{label}</span>}
       <input
         type="text"
         aria-label={label}
@@ -468,9 +486,93 @@ function ResourceUrlField({
           }
           commit();
         }}
-        className={INPUT_CLASS}
+        className={
+          inPicker
+            ? 'h-8 w-full min-w-0 rounded-lg bg-[#F4F4F5] px-2.5 text-[11.5px] text-[#1C1C1F] placeholder:text-[#A5A5AB]'
+            : INPUT_CLASS
+        }
       />
     </label>
+  );
+}
+
+interface ImageFillPickerProps extends Omit<
+  ResourceUrlFieldProps,
+  'label' | 'testId' | 'placeholder' | 'inPicker'
+> {
+  number: number;
+  mode: ImageFitMode | '';
+  onModeChange: (mode: ImageFitMode) => void;
+  onChoose: () => void;
+}
+
+function ImageFillPicker({
+  number,
+  mode,
+  onModeChange,
+  onChoose,
+  ...address
+}: ImageFillPickerProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const addressRow = useRef<HTMLDivElement>(null);
+
+  return (
+    <div className="flex flex-col gap-3 px-4 pt-3.5 pb-4">
+      <Select
+        value={mode}
+        open={menuOpen}
+        onOpenChange={(open) => {
+          if (open) blurFocusedInput(addressRow.current);
+          setMenuOpen(open);
+        }}
+        onValueChange={(value) => onModeChange(value as ImageFitMode)}
+      >
+        <SelectTrigger
+          variant="inspector"
+          aria-label={`第 ${number} 层图片适配`}
+          data-testid={`fill-image-mode-${number}`}
+          className="w-full bg-[#F4F4F5] [&_svg]:size-[13px] [&_svg]:text-[#75757C]"
+        >
+          <SelectValue placeholder="混合" />
+        </SelectTrigger>
+        <SelectContent
+          inline
+          className="rounded-[10px] bg-white shadow-[0_8px_24px_#0000001A] inset-ring inset-ring-[#ECECEE] [&_[data-radix-select-viewport]]:p-1.5"
+        >
+          <SelectGroup className="flex flex-col gap-0.5">
+            {IMAGE_FIT_MODES.map((value) => (
+              <SelectItem
+                key={value}
+                value={value}
+                className="h-[34px] rounded-md py-0 pr-7 pl-2.5 text-[12px]/[15px] text-[#1C1C1F] focus:bg-[#F1F1F2] focus:text-[#1C1C1F] data-[state=checked]:bg-[#F1F1F2] [&_[data-slot=select-item-indicator]]:right-2.5 [&_svg]:size-[13px] [&_svg]:text-[#1C1C1F]"
+              >
+                {IMAGE_FIT_LABELS[value]}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+      {menuOpen ? null : (
+        <div ref={addressRow} className="flex items-center gap-2">
+          <ResourceUrlField
+            {...address}
+            label={`第 ${number} 层图片地址`}
+            testId={`fill-image-url-${number}`}
+            placeholder="图片路径或 URL"
+            inPicker
+          />
+          <button
+            type="button"
+            aria-label={`第 ${number} 层选择本地图片`}
+            data-testid={`fill-image-choose-${number}`}
+            onClick={onChoose}
+            className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-[#F4F4F5] text-[#54545A]"
+          >
+            <Upload size={14} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -1231,7 +1333,7 @@ export function FillPropertyControl({
     index: number;
     position: RowDropPosition;
   } | null>(null);
-  const pickerContent = useRef<HTMLDivElement>(null);
+  const pickerContents = useRef(new Map<number, HTMLDivElement>());
   const pickerEditBase = useRef<{ layers: FillLayer[][] | null } | null>(null);
   const typeFocusIndex = useRef<number | null>(null);
   const [openPicker, setOpenPicker] = useState<number | null>(null);
@@ -1389,7 +1491,7 @@ export function FillPropertyControl({
     keepPickerOpen = false,
   ) => {
     pickerEditBase.current = null;
-    if (!keepPickerOpen) setOpenPicker(null);
+    setOpenPicker(keepPickerOpen ? storageIndex : null);
     applyStructural((current) => setFillLayerType(current, storageIndex, type));
   };
 
@@ -1406,7 +1508,7 @@ export function FillPropertyControl({
     if (
       chosen === undefined ||
       elementsRef.current.length !== elements.length ||
-      elementsRef.current[0] !== firstElement
+      elements.some((element, index) => elementsRef.current[index] !== element)
     ) {
       return;
     }
@@ -1731,7 +1833,7 @@ export function FillPropertyControl({
                 </button>
               ) : null}
               <div className={cn(FILL_FIELD_CLASS, 'flex-1 gap-[7px]')}>
-                {layer.type === 'color' || layer.type === 'gradient' ? (
+                {layer.type !== 'shader' ? (
                   <>
                     <Popover
                       open={openPicker === storageIndex}
@@ -1750,14 +1852,19 @@ export function FillPropertyControl({
                       <PopoverTrigger asChild>
                         <button
                           type="button"
-                          aria-label={`第 ${number} 层${layer.type === 'gradient' ? '渐变填充' : '颜色'}`}
+                          aria-label={`第 ${number} 层${layer.type === 'image' ? '图片填充' : layer.type === 'gradient' ? '渐变填充' : '颜色'}`}
                           data-testid={`fill-${layer.type}-${number}`}
                           className={cn(
                             'flex min-w-0 cursor-pointer items-center gap-[7px]',
-                            layer.type === 'gradient' && 'flex-1',
+                            layer.type !== 'color' && 'flex-1',
                           )}
                         >
-                          {layer.type === 'gradient' ? (
+                          {layer.type === 'image' ? (
+                            <>
+                              <Image size={18} aria-hidden="true" />
+                              图片
+                            </>
+                          ) : layer.type === 'gradient' ? (
                             <>
                               <GradientPreviewPaint
                                 layer={layer}
@@ -1779,40 +1886,90 @@ export function FillPropertyControl({
                         </button>
                       </PopoverTrigger>
                       <PopoverContent
-                        ref={pickerContent}
+                        ref={(content) => {
+                          if (content === null)
+                            pickerContents.current.delete(storageIndex);
+                          else
+                            pickerContents.current.set(storageIndex, content);
+                        }}
                         data-testid="fill-picker"
                         aria-label="取色器"
                         side="left"
                         align="start"
                         sideOffset={20}
                         collisionPadding={8}
-                        className="w-[272px] max-w-[var(--radix-popover-content-available-width)] max-h-[var(--radix-popover-content-available-height)] overflow-auto rounded-[14px] border-0 bg-white p-0 shadow-[0_6px_22px_#00000014] inset-ring inset-ring-[#ECECEE]"
+                        className={cn(
+                          'w-[272px] max-w-[var(--radix-popover-content-available-width)] max-h-[var(--radix-popover-content-available-height)] overflow-auto rounded-[14px] border-0 bg-white p-0 shadow-[0_6px_22px_#00000014] inset-ring inset-ring-[#ECECEE]',
+                          layer.type === 'image' &&
+                            '[&_[role=group]_button[aria-pressed=true]]:shadow-[inset_0_0_0_1px_#E7E7EA,0_1px_2px_#00000014]',
+                        )}
                         onOpenAutoFocus={(event) => {
                           event.preventDefault();
-                          pickerContent.current?.focus();
+                          pickerContents.current.get(storageIndex)?.focus();
                         }}
-                        onEscapeKeyDown={cancelPickerEdit}
-                        onInteractOutside={() => {
-                          const focused = window.document.activeElement;
+                        onCloseAutoFocus={(event) => {
+                          // Keep focus in the newly opened picker when changing rows.
                           if (
-                            focused instanceof HTMLInputElement &&
-                            pickerContent.current?.contains(focused)
+                            [...pickerContents.current.values()].some(
+                              (content) => content.dataset.state === 'open',
+                            )
                           ) {
-                            focused.blur();
+                            event.preventDefault();
                           }
                         }}
+                        onEscapeKeyDown={cancelPickerEdit}
+                        onInteractOutside={() =>
+                          blurFocusedInput(
+                            pickerContents.current.get(storageIndex) ?? null,
+                          )
+                        }
                       >
                         <FillPickerTabs
                           activeType={layer.type}
                           onTypeChange={(type) => {
-                            const keepOpen =
-                              type === 'color' || type === 'gradient';
-                            if (keepOpen) pickerContent.current?.focus();
+                            const keepOpen = type !== 'shader';
+                            if (keepOpen)
+                              pickerContents.current.get(storageIndex)?.focus();
                             else typeFocusIndex.current = storageIndex;
                             changeLayerType(storageIndex, type, keepOpen);
                           }}
                         />
-                        {layer.type === 'gradient' ? (
+                        {layer.type === 'image' ? (
+                          <ImageFillPicker
+                            number={number}
+                            mode={
+                              imageModeMixed
+                                ? ''
+                                : (imageModes[0] ?? DEFAULT_IMAGE_FIT_MODE)
+                            }
+                            onModeChange={(mode) =>
+                              applyCommit((current) =>
+                                setFillLayerImageMode(
+                                  current,
+                                  storageIndex,
+                                  mode,
+                                ),
+                              )
+                            }
+                            url={imageUrl}
+                            mixed={imageUrlMixed}
+                            resetKey={resetKey}
+                            onPreview={(url) => {
+                              beginPickerEdit();
+                              applyPreview((current) =>
+                                setFillLayerImageUrl(
+                                  current,
+                                  storageIndex,
+                                  url,
+                                ),
+                              );
+                            }}
+                            onCommit={commitPickerEdit}
+                            onCancel={cancelPickerEdit}
+                            onEmpty={cancelPickerEdit}
+                            onChoose={() => void chooseLocalImage(storageIndex)}
+                          />
+                        ) : layer.type === 'gradient' ? (
                           <GradientFillPicker
                             layer={layer}
                             layers={gradientLayers}
@@ -1877,12 +2034,11 @@ export function FillPropertyControl({
                     aria-label={`第 ${number} 层填充类型`}
                     data-testid={`fill-type-${number}`}
                     value={layer.type}
-                    onChange={(event) =>
-                      changeLayerType(
-                        storageIndex,
-                        event.currentTarget.value as FillLayer['type'],
-                      )
-                    }
+                    onChange={(event) => {
+                      const type = event.currentTarget
+                        .value as FillLayer['type'];
+                      changeLayerType(storageIndex, type, type === 'image');
+                    }}
                     className="min-w-0 flex-1 cursor-pointer bg-transparent outline-none"
                   >
                     <option value="color">纯色</option>
@@ -1917,7 +2073,8 @@ export function FillPropertyControl({
                 <Minus size={14} />
               </button>
             </div>
-            {layer.type === 'color' ? null : (
+            {layer.type !== 'color' &&
+            (layer.type !== 'image' || imageError !== undefined) ? (
               <div className="flex flex-col gap-1.5 px-3.5">
                 {layer.type === 'gradient' && layer.gradientType !== 'mesh' ? (
                   <GradientGeometryFields
@@ -1933,77 +2090,13 @@ export function FillPropertyControl({
                   />
                 ) : null}
 
-                {layer.type === 'image' ? (
-                  <>
-                    <div className={ROW_CONTROLS_CLASS}>
-                      <ResourceUrlField
-                        label={`第 ${number} 层图片地址`}
-                        testId={`fill-image-url-${number}`}
-                        url={imageUrl}
-                        mixed={imageUrlMixed}
-                        resetKey={resetKey}
-                        onPreview={(url) =>
-                          applyPreview((current) =>
-                            setFillLayerImageUrl(current, storageIndex, url),
-                          )
-                        }
-                        onCommit={commitFill}
-                        onCancel={cancelFill}
-                        onEmpty={onCancel}
-                      />
-                      <ControlTooltip content="选择本地图片">
-                        <button
-                          type="button"
-                          aria-label={`第 ${number} 层选择本地图片`}
-                          data-testid={`fill-image-choose-${number}`}
-                          onClick={() => void chooseLocalImage(storageIndex)}
-                          className={SMALL_BUTTON_CLASS}
-                        >
-                          <ImagePlus size={12} />
-                          本地图片
-                        </button>
-                      </ControlTooltip>
-                    </div>
-                    <div className={ROW_CONTROLS_CLASS}>
-                      <select
-                        aria-label={`第 ${number} 层图片适配`}
-                        data-testid={`fill-image-mode-${number}`}
-                        value={
-                          imageModeMixed
-                            ? ''
-                            : (imageModes[0] ?? DEFAULT_IMAGE_FIT_MODE)
-                        }
-                        onChange={(event) => {
-                          if (event.target.value === '') {
-                            return;
-                          }
-                          applyCommit((current) =>
-                            setFillLayerImageMode(
-                              current,
-                              storageIndex,
-                              event.target.value as ImageFitMode,
-                            ),
-                          );
-                        }}
-                        className={SELECT_CLASS}
-                      >
-                        {imageModeMixed ? <option value="">混合</option> : null}
-                        {IMAGE_FIT_MODES.map((mode) => (
-                          <option key={mode} value={mode}>
-                            {IMAGE_FIT_LABELS[mode]}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    {imageError === undefined ? null : (
-                      <FillResourceError
-                        kind="image"
-                        number={number}
-                        message={imageError}
-                        onRetry={onRetryImage}
-                      />
-                    )}
-                  </>
+                {imageError !== undefined ? (
+                  <FillResourceError
+                    kind="image"
+                    number={number}
+                    message={imageError}
+                    onRetry={onRetryImage}
+                  />
                 ) : null}
 
                 {layer.type === 'shader' && shaderLayers[0] !== undefined ? (
@@ -2049,7 +2142,7 @@ export function FillPropertyControl({
                   </>
                 ) : null}
               </div>
-            )}
+            ) : null}
           </div>
         );
       })}

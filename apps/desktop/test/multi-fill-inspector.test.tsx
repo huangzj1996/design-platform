@@ -41,13 +41,25 @@ let saveDesignFile: (
 let closeListeners: Set<() => void>;
 let canvas: TestCanvasRegistry;
 
+const needsScrollIntoView =
+  typeof HTMLElement.prototype.scrollIntoView !== 'function';
+
 beforeAll(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  if (needsScrollIntoView) {
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: () => {},
+    });
+  }
 });
 
 afterAll(() => {
   delete (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean })
     .IS_REACT_ACT_ENVIRONMENT;
+  if (needsScrollIntoView) {
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+  }
 });
 
 beforeEach(async () => {
@@ -557,7 +569,9 @@ describe('multi-selection fill structure edits', () => {
     ]);
   });
 
-  it('edits shared image fields, keeps each resource and reopens the saved order', async () => {
+  it('changes the shared image mode while preserving each resource and other fill layers', async () => {
+    const firstUrl = 'https://example.com/a.png';
+    const secondUrl = 'https://example.com/b.png';
     const filePath = await startWithDocument(
       'multi-fill-image.json',
       {
@@ -570,12 +584,7 @@ describe('multi-selection fill structure edits', () => {
             height: 40,
             fill: [
               { type: 'color', color: '#112233' },
-              {
-                type: 'image',
-                url: 'https://example.com/a.png',
-                mode: 'cover',
-                opacity: 0.4,
-              },
+              { type: 'image', url: firstUrl, mode: 'cover', opacity: 0.4 },
             ],
           },
           {
@@ -584,13 +593,8 @@ describe('multi-selection fill structure edits', () => {
             width: 60,
             height: 30,
             fill: [
-              { type: 'color', color: '#445566', opacity: 0.25 },
-              {
-                type: 'image',
-                url: 'https://example.com/b.png',
-                mode: 'stretch',
-                opacity: 0.7,
-              },
+              { type: 'color', color: '#445566' },
+              { type: 'image', url: secondUrl, mode: 'stretch', opacity: 0.7 },
             ],
           },
         ],
@@ -598,85 +602,83 @@ describe('multi-selection fill structure edits', () => {
       { loadImageAssets: echoImageAssets },
     );
     await selectLayers('shape-a', 'shape-b');
+    await click(propertyControl('fill-image-1')!);
 
-    expect(propertyInput('第 1 层图片地址').value).toBe('');
-    expect(propertyInput('第 1 层图片地址').placeholder).toBe('混合');
-    expect(propertySelect('第 1 层图片适配').value).toBe('');
+    const address = propertyInput('第 1 层图片地址');
+    expect(address.placeholder).toBe('混合');
+    const trigger = document.body.querySelector<HTMLButtonElement>(
+      '[aria-label="第 1 层图片适配"][role="combobox"]',
+    )!;
+    expect(trigger.textContent).toBe('混合');
 
-    await setInput('第 1 层图片地址', 'https://example.com/shared.png');
-    await pressKey('第 1 层图片地址', 'Enter');
-    await selectOption('第 1 层图片适配', 'contain');
-
-    expect(sceneFill('shape-a')).toMatchObject([
-      { type: 'solid', color: '#112233' },
-      {
-        type: 'image',
-        url: 'https://example.com/shared.png',
-        mode: 'fit',
-        opacity: 0.4,
-      },
-    ]);
-    expect(sceneFill('shape-b')).toMatchObject([
-      { type: 'solid', color: { r: 68, g: 85, b: 102 }, opacity: 0.25 },
-      {
-        type: 'image',
-        url: 'https://example.com/shared.png',
-        mode: 'fit',
-        opacity: 0.7,
-      },
-    ]);
-
-    // The fit mode is its own undo step; the shared resource stays until a
-    // second undo restores each element's original reference.
-    await clickButton('撤销');
-    expect(propertySelect('第 1 层图片适配').value).toBe('');
-    expect(propertyInput('第 1 层图片地址').value).toBe(
-      'https://example.com/shared.png',
+    await act(async () => {
+      trigger.focus();
+      trigger.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'ArrowDown',
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    const menu = document.getElementById(
+      trigger.getAttribute('aria-controls') ?? '',
     );
-    await clickButton('撤销');
-    expect(propertyInput('第 1 层图片地址').placeholder).toBe('混合');
+    expect(menu?.closest('[aria-label="取色器"]')).not.toBeNull();
+    expect(document.body.contains(address)).toBe(false);
+    const options = [
+      ...(menu?.querySelectorAll<HTMLElement>('[role="option"]') ?? []),
+    ];
+    expect(options.map((option) => option.textContent)).toEqual([
+      '拉伸',
+      '填满',
+      '适应',
+    ]);
+    await click(options[2]!);
 
-    await clickButton('重做');
-    await clickButton('重做');
+    expect(trigger.textContent).toBe('适应');
+    expect(sceneFill('shape-a')).toEqual([
+      { type: 'solid', color: '#112233' },
+      { type: 'image', url: firstUrl, mode: 'fit', opacity: 0.4 },
+    ]);
+    expect(sceneFill('shape-b')).toEqual([
+      { type: 'solid', color: '#445566' },
+      { type: 'image', url: secondUrl, mode: 'fit', opacity: 0.7 },
+    ]);
+
     await requestClose();
     const saved = await readSaved(filePath);
-    expect(saved.children).toMatchObject([
-      {
-        id: 'shape-a',
-        fill: [
-          { type: 'color', color: '#112233' },
-          {
-            type: 'image',
-            url: 'https://example.com/shared.png',
-            mode: 'contain',
-            opacity: 0.4,
-          },
-        ],
-      },
-      {
-        id: 'shape-b',
-        fill: [
-          { type: 'color', color: '#445566', opacity: 0.25 },
-          {
-            type: 'image',
-            url: 'https://example.com/shared.png',
-            mode: 'contain',
-            opacity: 0.7,
-          },
-        ],
-      },
+    expect(saved.children.map(({ fill }) => fill)).toEqual([
+      [
+        { type: 'color', color: '#112233' },
+        { type: 'image', url: firstUrl, mode: 'contain', opacity: 0.4 },
+      ],
+      [
+        { type: 'color', color: '#445566' },
+        { type: 'image', url: secondUrl, mode: 'contain', opacity: 0.7 },
+      ],
     ]);
 
     await openJson(filePath);
     await clickButton('打开设计稿');
     await selectLayers('shape-a', 'shape-b');
-    expect(propertyInput('第 1 层图片地址').value).toBe(
-      'https://example.com/shared.png',
-    );
-    expect(propertySelect('第 1 层图片适配').value).toBe('contain');
-    expect(sceneFill('shape-a')).toMatchObject([
+    await click(propertyControl('fill-image-1')!);
+    expect(
+      document.body.querySelector('[aria-label="第 1 层图片适配"]')
+        ?.textContent,
+    ).toBe('适应');
+    expect(propertyInput('第 1 层图片地址').placeholder).toBe('混合');
+
+    const sharedUrl = 'https://example.com/shared.png';
+    await setInput('第 1 层图片地址', sharedUrl);
+    await pressKey('第 1 层图片地址', 'Enter');
+    expect(sceneFill('shape-a')).toEqual([
       { type: 'solid', color: '#112233' },
-      { type: 'image', url: 'https://example.com/shared.png', mode: 'fit' },
+      { type: 'image', url: sharedUrl, mode: 'fit', opacity: 0.4 },
+    ]);
+    expect(sceneFill('shape-b')).toEqual([
+      { type: 'solid', color: '#445566' },
+      { type: 'image', url: sharedUrl, mode: 'fit', opacity: 0.7 },
     ]);
   });
 

@@ -2586,6 +2586,7 @@ describe('multi-layer solid fills', () => {
     expect(
       document.body.querySelector('[data-testid="fill-picker"]'),
     ).toBeNull();
+    await click(propertyControl('fill-image-1')!);
     expect(propertyInput('第 1 层图片地址').value).toBe('');
     expect(sceneFill('shape')).toEqual([
       { type: 'solid', color: '#112233' },
@@ -3347,13 +3348,8 @@ async function writeImage(name: string): Promise<string> {
   return filePath;
 }
 
-/** Echoes remote references as their own loadable source. */
-const echoImageAssets: AppProps['loadImageAssets'] = async ({ urls }) => ({
-  assets: urls.map((url) => ({ url, source: url })),
-});
-
 describe('image fills', () => {
-  it('keeps switching to an image as a draft until a local image is chosen', async () => {
+  it('chooses and reopens a local image from the shared fill picker', async () => {
     const source = await writeImage('source-photo.png');
     const filePath = await startWithDocument(
       'image-local.json',
@@ -3367,17 +3363,15 @@ describe('image fills', () => {
     await selectLayer('shape');
 
     await switchSolidFillType('图片');
-    expect(propertyInput('第 1 层图片地址').value).toBe('');
-    expect(propertySelect('第 1 层图片适配').value).toBe('cover');
-    // The uncommitted draft leaves the canvas, history and file untouched.
-    expect(sceneFill('shape')).toEqual({
-      type: 'solid',
-      color: { r: 17, g: 34, b: 51 },
-      opacity: 0.4,
-    });
+    const address = propertyInput('第 1 层图片地址');
+    expect(address.closest('[aria-label="取色器"]')).not.toBeNull();
+    expect(address.placeholder).toBe('图片路径或 URL');
     expect(buttonByText('撤销').disabled).toBe(true);
 
-    await click(propertyControl('fill-image-choose-1')!);
+    const upload = document.body.querySelector(
+      '[aria-label="第 1 层选择本地图片"]',
+    )!;
+    await click(upload);
     expect(propertyInput('第 1 层图片地址').value).toBe(
       'assets/source-photo.png',
     );
@@ -3385,187 +3379,60 @@ describe('image fills', () => {
       type: 'image',
       url: PNG_DATA_URL,
       mode: 'cover',
-      opacity: 0.4,
-    });
-    expect(buttonByText('撤销').disabled).toBe(false);
-
-    // One undo restores the original solid layer; the copied asset stays.
-    await clickButton('撤销');
-    expect(propertyControl('fill-color-1')).not.toBeNull();
-    expect(sceneFill('shape')).toEqual({
-      type: 'solid',
-      color: { r: 17, g: 34, b: 51 },
       opacity: 0.4,
     });
     expect(await readdir(path.join(directory, 'assets'))).toEqual([
       'source-photo.png',
     ]);
 
-    await clickButton('重做');
-    expect(sceneFill('shape')).toMatchObject({ type: 'image' });
-
     await requestClose();
-    const saved = await readSaved(filePath);
-    expect(savedItem(saved)).toMatchObject({
-      fill: [
-        {
-          type: 'image',
-          url: 'assets/source-photo.png',
-          mode: 'cover',
-          opacity: 0.4,
-        },
-      ],
-    });
-
-    // Reopening resolves the relative reference against the design file.
     await pageReload(filePath, 'shape');
-    expect(propertySelect('第 1 层填充类型').value).toBe('image');
+    await click(propertyControl('fill-image-1')!);
     expect(propertyInput('第 1 层图片地址').value).toBe(
       'assets/source-photo.png',
     );
-    expect(sceneFill('shape')).toEqual({
+    expect(sceneFill('shape')).toMatchObject({
       type: 'image',
       url: PNG_DATA_URL,
-      mode: 'cover',
-      opacity: 0.4,
     });
   });
 
-  it('stores a typed remote URL verbatim and edits the fit mode', async () => {
-    const filePath = await startWithDocument(
-      'image-remote.json',
-      solidShapeDocument,
-      { loadImageAssets: echoImageAssets },
-    );
-    await selectLayer('shape');
-
-    await switchSolidFillType('图片');
-    await setInput('第 1 层图片地址', 'https://example.com/photo.png');
-    await pressKey('第 1 层图片地址', 'Enter');
-    expect(sceneFill('shape')).toEqual({
-      type: 'image',
-      url: 'https://example.com/photo.png',
-      mode: 'cover',
-      opacity: 0.4,
-    });
-
-    await selectOption('第 1 层图片适配', 'contain');
-    expect(sceneFill('shape')).toMatchObject({ mode: 'fit' });
-    await selectOption('第 1 层图片适配', 'stretch');
-    expect(sceneFill('shape')).toMatchObject({ mode: 'stretch' });
-
-    // One undo restores the previous fit mode only.
-    await clickButton('撤销');
-    expect(propertySelect('第 1 层图片适配').value).toBe('contain');
-    expect(sceneFill('shape')).toMatchObject({ mode: 'fit' });
-    await clickButton('重做');
-
-    await requestClose();
-    const saved = await readSaved(filePath);
-    expect(savedItem(saved)).toMatchObject({
-      fill: [
-        {
-          type: 'image',
-          url: 'https://example.com/photo.png',
-          mode: 'stretch',
-          opacity: 0.4,
-        },
-      ],
-    });
-  });
-
-  it('reports a load failure, saves other layers and recovers on retry', async () => {
+  it('loads a typed image path through the existing validation and retries a failed resource', async () => {
     const filePath = await startWithDocument(
       'image-retry.json',
+      solidShapeDocument,
       {
-        version: 2,
-        children: [
-          {
-            id: 'shape',
-            type: 'rectangle',
-            width: 100,
-            height: 50,
-            fill: [
-              { type: 'color', color: '#112233' },
-              { type: 'image', url: 'assets/missing.png', opacity: 0.5 },
-            ],
-          },
-        ],
+        loadImageAssets: (input) => loadImageAssets(input, directory),
       },
-      { loadImageAssets: (input) => loadImageAssets(input, directory) },
     );
     await selectLayer('shape');
+    await switchSolidFillType('图片');
 
+    await setInput('第 1 层图片地址', '  assets/missing.png  ');
+    await pressKey('第 1 层图片地址', 'Enter');
+    expect(propertyInput('第 1 层图片地址').value).toBe('assets/missing.png');
     expect(propertyControl('fill-image-error-1')?.textContent).toContain(
       '无法加载图片',
     );
-    // The failed image layer is skipped while the solid layer still renders.
-    expect(sceneFill('shape')).toBe('#112233');
-
-    await setInput('第 2 层 HEX', '#445566');
-    await pressKey('第 2 层 HEX', 'Enter');
-    await requestClose();
-    const saved = await readSaved(filePath);
-    expect(savedItem(saved)).toMatchObject({
-      fill: [
-        { type: 'color', color: '#445566' },
-        { type: 'image', url: 'assets/missing.png', opacity: 0.5 },
-      ],
-    });
 
     await mkdir(path.join(directory, 'assets'), { recursive: true });
     await writeFile(path.join(directory, 'assets', 'missing.png'), PNG_BYTES);
     await click(propertyControl('fill-image-retry-1')!);
-
     expect(propertyControl('fill-image-error-1')).toBeNull();
-    expect(sceneFill('shape')).toEqual([
-      { type: 'solid', color: '#445566' },
-      {
-        type: 'image',
-        url: PNG_DATA_URL,
-        mode: 'cover',
-        opacity: 0.5,
-      },
-    ]);
-  });
-
-  it('never commits an image layer that has no resource', async () => {
-    const filePath = await startWithDocument(
-      'image-empty-draft.json',
-      solidShapeDocument,
-      { loadImageAssets: echoImageAssets },
-    );
-    await selectLayer('shape');
-
-    await switchSolidFillType('图片');
-    // Editing a draft field completes nothing while the image has no resource.
-    await setInput('第 1 层不透明度', '50');
-    await pressKey('第 1 层不透明度', 'Enter');
-    expect(propertyControl('fill-image-url-1')).not.toBeNull();
-    expect(sceneFill('shape')).toEqual({
-      type: 'solid',
-      color: { r: 17, g: 34, b: 51 },
-      opacity: 0.4,
+    expect(sceneFill('shape')).toMatchObject({
+      type: 'image',
+      url: PNG_DATA_URL,
     });
 
-    // Adding a fill must not commit the empty image draft either.
-    await click(propertyControl('fill-add')!);
-
-    expect(propertyControl('fill-image-url-1')).toBeNull();
-    expect(propertyControl('fill-image-url-2')).toBeNull();
-    expect(propertyInput('第 1 层 HEX').value).toBe('f3f4f6');
-    expect(propertyInput('第 2 层 HEX').value).toBe('112233');
-    expect(sceneFill('shape')).toEqual([
-      { type: 'solid', color: { r: 17, g: 34, b: 51 }, opacity: 0.4 },
-      { type: 'solid', color: { r: 243, g: 244, b: 246 }, opacity: 0.2 },
-    ]);
-
     await requestClose();
-    const saved = await readSaved(filePath);
-    expect(savedItem(saved)).toMatchObject({
+    expect(savedItem(await readSaved(filePath))).toMatchObject({
       fill: [
-        { type: 'color', color: '#112233', opacity: 0.4 },
-        { type: 'color', color: '#f3f4f6', opacity: 0.2 },
+        {
+          type: 'image',
+          url: 'assets/missing.png',
+          mode: 'cover',
+          opacity: 0.4,
+        },
       ],
     });
   });

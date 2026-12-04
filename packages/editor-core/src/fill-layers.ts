@@ -116,9 +116,9 @@ export type ImageFitMode = NonNullable<ImageFillLayer['mode']>;
 
 /** Fit modes offered by the inspector, in display order. */
 export const IMAGE_FIT_MODES: readonly ImageFitMode[] = [
+  'stretch',
   'cover',
   'contain',
-  'stretch',
 ];
 
 /** Fit mode of a newly created image layer. */
