@@ -529,9 +529,12 @@ describe('real LeaferJS creation preview', () => {
     );
     for (const [index, alignment] of alignments.entries()) {
       const leaf = findLeaf(leafer.children, alignment);
-      if (!(leaf instanceof Text)) throw new Error(`Expected text ${alignment}`);
+      if (!(leaf instanceof Text))
+        throw new Error(`Expected text ${alignment}`);
       expect(leaf.getBounds('content', 'inner').y).toBe(index * 30);
-      expect(leaf.textDrawData.rows[0]?.data?.map(({ x }) => x)).toEqual([0, 14]);
+      expect(leaf.textDrawData.rows[0]?.data?.map(({ x }) => x)).toEqual([
+        0, 14,
+      ]);
     }
 
     const input = document.createElement('textarea');
@@ -595,25 +598,50 @@ describe('real LeaferJS creation preview', () => {
     const { leafer, engine } = harness;
     await setViewport(harness, { scale: 2, x: 30, y: 45 });
     const center = clientPoint(leafer, 430, 260);
-    expect(engine.scenePoint?.({ clientX: center.x, clientY: center.y })).toEqual({
-      x: 430, y: 260,
+    expect(
+      engine.scenePoint?.({ clientX: center.x, clientY: center.y }),
+    ).toEqual({
+      x: 430,
+      y: 260,
     });
     const bounds = { x: 425, y: 255, width: 10, height: 10 };
     engine.setCreationPreview?.({ type: 'icon', bounds });
-    expect(leafer.children?.find((node) => node.data?.creationPreview === 'icon')).toMatchObject({
-      x: 425 + CANVAS_STAGE_PADDING, y: 255 + CANVAS_STAGE_PADDING,
-      width: 10, height: 10, dashPattern: [2, 2], hittable: false,
+    expect(
+      leafer.children?.find((node) => node.data?.creationPreview === 'icon'),
+    ).toMatchObject({
+      x: 425 + CANVAS_STAGE_PADDING,
+      y: 255 + CANVAS_STAGE_PADDING,
+      width: 10,
+      height: 10,
+      dashPattern: [2, 2],
+      hittable: false,
     });
     engine.setCreationPreview?.(null);
-    engine.setScene(buildCanvasScene(documentFrom({
-      version: 2,
-      children: [{ id: 'icon-1', type: 'icon', library: 'lucide', icon: 'star', ...bounds }],
-    })), ['icon-1'], true);
+    engine.setScene(
+      buildCanvasScene(
+        documentFrom({
+          version: 2,
+          children: [
+            {
+              id: 'icon-1',
+              type: 'icon',
+              library: 'lucide',
+              icon: 'star',
+              ...bounds,
+            },
+          ],
+        }),
+      ),
+      ['icon-1'],
+      true,
+    );
     leafer.unlockLayout();
     await flush();
 
     expect(clientPoint(leafer, 430, 260)).toEqual(center);
-    expect(leafer.children?.find((node) => node.data?.creationPreview === 'icon')).toBeUndefined();
+    expect(
+      leafer.children?.find((node) => node.data?.creationPreview === 'icon'),
+    ).toBeUndefined();
     expect(findLeaf(leafer.children, 'icon-1')).toMatchObject(bounds);
   });
 });

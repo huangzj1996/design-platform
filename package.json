@@ -12,8 +12,8 @@
     "sandcastle": "tsx .sandcastle/main.mts",
     "lint": "eslint . && pnpm --filter @design-ai/desktop lint",
     "lint:fix": "eslint . --fix && pnpm --filter @design-ai/desktop lint:fix",
-    "format": "prettier --write .",
-    "format:check": "prettier --check .",
+    "format": "prettier --write . && pnpm --filter @design-ai/desktop exec oxfmt --write",
+    "format:check": "prettier --check . && pnpm --filter @design-ai/desktop exec oxfmt --check",
     "spellcheck": "cspell lint --no-progress",
     "typecheck": "pnpm build && pnpm -r typecheck",
     "prepare": "husky"
