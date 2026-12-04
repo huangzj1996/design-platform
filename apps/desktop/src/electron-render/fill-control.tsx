@@ -11,7 +11,6 @@ import {
   addSolidFillLayer,
   cloneFillLayers,
   fillStructure,
-  hexColorRgb,
   moveFillLayer,
   normalizeHexColor,
   removeFillLayer,
@@ -29,17 +28,13 @@ import {
   setGradientPoint,
   setGradientRadius,
   setGradientRotation,
-  setGradientStop,
-  setMeshPoint,
   setShaderUniformComponent,
   setShaderUniformType,
   setShaderUniformValue,
   shaderUniformTypeOfValue,
-  withHexColorRgb,
   type ElementPreview,
   type FillLayer,
   type GradientFillLayer,
-  type GradientType,
   type ImageFillLayer,
   type ImageFitMode,
   type ShaderFillLayer,
@@ -60,9 +55,15 @@ import {
 } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 import { elementLabel } from './element-labels';
+import { parseGradientNumber, parseHexDraft } from './fill-draft-values';
+import {
+  GradientFillPicker,
+  GradientPreviewPaint,
+} from './gradient-fill-picker';
 import { CONTROL_CLASS, INPUT_CLASS, UNIT_CLASS } from './inspector-styles';
 import { displayNumber } from './lib/format';
-import { SolidFillPicker } from './solid-fill-picker';
+import { resolvedNumber } from './property-context';
+import { FillPickerTabs, SolidFillPicker } from './solid-fill-picker';
 import { useDraftInput, type DraftParseResult } from './use-draft-input';
 
 const FILL_SECTION_CLASS =
@@ -76,9 +77,6 @@ const FILL_ROW_ACTION_CLASS =
 const ROW_HEADER_CLASS = 'flex items-center justify-between gap-1';
 const LAYER_KIND_CLASS = 'text-[11px] font-medium text-[#777777]';
 const ROW_CONTROLS_CLASS = 'flex min-w-0 items-center gap-1';
-const SWATCH_CLASS =
-  'size-6 shrink-0 cursor-pointer rounded border border-[#D5D9E0] p-0 [&::-webkit-color-swatch]:rounded-sm [&::-webkit-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0';
-const HEX_CLASS = `${INPUT_CLASS} min-w-0 flex-1 font-mono uppercase`;
 const PERCENT_LABEL_CLASS =
   'flex min-w-0 flex-1 items-center gap-1 rounded border border-[#E4E4E4] bg-white px-1.5';
 const PERCENT_INPUT_CLASS =
@@ -99,20 +97,6 @@ const IMAGE_FIT_LABELS: Readonly<Record<ImageFitMode, string>> = {
   contain: '完整显示',
   stretch: '拉伸',
 };
-
-const GRADIENT_TYPE_LABELS: Readonly<Record<GradientType, string>> = {
-  linear: '线性',
-  radial: '径向',
-  angular: '角度',
-  mesh: '网格',
-};
-
-const GRADIENT_TYPE_OPTIONS: readonly GradientType[] = [
-  'linear',
-  'radial',
-  'angular',
-  'mesh',
-];
 
 const SHADER_UNIFORM_TYPE_LABELS: Readonly<Record<ShaderUniformType, string>> =
   {
@@ -144,24 +128,6 @@ function resolvedColor(
   }
   const value = resolveVariableValue(layer.color, variables);
   return typeof value === 'string' ? value : layer.color;
-}
-
-/** Resolved numeric value, or undefined when it is missing or bound away. */
-function resolvedNumber(
-  value: unknown,
-  variables: Readonly<DesignVariables>,
-): number | undefined {
-  const resolved = resolveVariableValue(value, variables);
-  return typeof resolved === 'number' ? resolved : undefined;
-}
-
-/** Resolved color used by a gradient stop or mesh vertex. */
-function resolvedFillColor(
-  value: unknown,
-  variables: Readonly<DesignVariables>,
-): string {
-  const resolved = resolveVariableValue(value, variables);
-  return typeof resolved === 'string' ? resolved : '#000000';
 }
 
 /** Resolved string value, or undefined when it is missing or bound away. */
@@ -242,26 +208,6 @@ function gradientPointFor(
   }
 }
 
-/** Stops of one gradient layer, empty for mesh geometry. */
-function gradientStopsFor(
-  layer: GradientFillLayer,
-): readonly { readonly offset: unknown; readonly color: unknown }[] {
-  return layer.gradientType === 'mesh' ? [] : layer.stops;
-}
-
-/** One mesh vertex of a gradient layer, or undefined for other geometry. */
-function meshPointFor(
-  layer: GradientFillLayer,
-  row: number,
-  column: number,
-):
-  | { readonly x: unknown; readonly y: unknown; readonly color: unknown }
-  | undefined {
-  return layer.gradientType === 'mesh'
-    ? layer.points[row]?.[column]
-    : undefined;
-}
-
 /** First value of a non-empty multi-selection display list. */
 function firstValue<T>(values: readonly T[]): T {
   if (values.length === 0) {
@@ -281,14 +227,6 @@ function parseUniformNumber(text: string): DraftParseResult<number> {
     : { status: 'invalid' };
 }
 
-/** Parses one HEX keystroke; incomplete colors cannot be previewed. */
-function parseHexDraft(text: string): DraftParseResult<string> {
-  const normalized = normalizeHexColor(text);
-  return normalized === undefined
-    ? { status: 'invalid' }
-    : { status: 'valid', value: normalized };
-}
-
 /** Parses one 0–100 percentage keystroke; empty clears the field. */
 function parsePercentDraft(text: string): DraftParseResult<number | undefined> {
   if (text === '') {
@@ -298,32 +236,6 @@ function parsePercentDraft(text: string): DraftParseResult<number | undefined> {
   return !Number.isFinite(parsed) || parsed < 0 || parsed > 100
     ? { status: 'invalid' }
     : { status: 'valid', value: parsed };
-}
-
-/**
- * Parses one gradient number from its displayed unit into the stored value.
- * The range is checked in displayed units so percentage inputs stay readable.
- */
-function parseGradientNumber(
-  text: string,
-  options: {
-    readonly scale: number;
-    readonly min?: number;
-    readonly max?: number;
-  },
-): DraftParseResult<number> {
-  if (text.trim() === '') {
-    return { status: 'invalid' };
-  }
-  const parsed = Number(text);
-  if (
-    !Number.isFinite(parsed) ||
-    (options.min !== undefined && parsed < options.min * options.scale) ||
-    (options.max !== undefined && parsed > options.max * options.scale)
-  ) {
-    return { status: 'invalid' };
-  }
-  return { status: 'valid', value: parsed / options.scale };
 }
 
 interface GradientNumberFieldProps {
@@ -391,68 +303,6 @@ function GradientNumberField({
   );
 }
 
-interface FillColorPickerProps {
-  label: string;
-  testId: string;
-  color: string;
-  onPreview: (rgb: string) => void;
-  onCommit: () => void;
-}
-
-/**
- * Native color picker. Browsers fire `input` while the picker moves and
- * `change` when it closes, so the canvas previews continuously and the edit
- * completes exactly once. The native listeners keep the close event separate
- * from React's normalized change handling.
- */
-function FillColorPicker({
-  label,
-  testId,
-  color,
-  onPreview,
-  onCommit,
-}: FillColorPickerProps) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const previewRef = useRef(onPreview);
-  const commitRef = useRef(onCommit);
-  previewRef.current = onPreview;
-  commitRef.current = onCommit;
-
-  useEffect(() => {
-    const input = inputRef.current;
-    if (input === null) {
-      return;
-    }
-    const handleInput = () => previewRef.current(input.value);
-    // Some browsers only report the confirmed color as `change`; previewing
-    // it first keeps a change-only interaction from committing stale data.
-    const handleChange = () => {
-      previewRef.current(input.value);
-      commitRef.current();
-    };
-    input.addEventListener('input', handleInput);
-    input.addEventListener('change', handleChange);
-    return () => {
-      input.removeEventListener('input', handleInput);
-      input.removeEventListener('change', handleChange);
-    };
-  }, []);
-
-  return (
-    <input
-      ref={inputRef}
-      type="color"
-      aria-label={label}
-      data-testid={testId}
-      value={hexColorRgb(color)}
-      // The native listeners above own editing; React only keeps the input
-      // controlled so undo and external edits update the swatch.
-      onChange={() => {}}
-      className={SWATCH_CLASS}
-    />
-  );
-}
-
 interface FillHexFieldProps {
   label: string;
   testId: string;
@@ -461,7 +311,6 @@ interface FillHexFieldProps {
   mixed?: boolean;
   /** Committed element identity; a new object discards the local draft. */
   resetKey: unknown;
-  inline?: boolean;
   onPreview: (color: string) => void;
   onCommit: () => void;
   onCancel: () => void;
@@ -474,7 +323,6 @@ function FillHexField({
   color,
   mixed = false,
   resetKey,
-  inline = false,
   onPreview,
   onCommit,
   onCancel,
@@ -488,32 +336,20 @@ function FillHexField({
       onCancel,
     });
 
-  const shownColor = inline ? color.replace(/^#/, '') : color;
-  const input = (
+  return (
     <input
       type="text"
       aria-label={label}
       aria-invalid={invalid || undefined}
       data-testid={testId}
       placeholder={mixed ? '混合' : undefined}
-      value={draft ?? (mixed ? '' : shownColor)}
+      value={draft ?? (mixed ? '' : color.replace(/^#/, ''))}
       spellCheck={false}
       onChange={handleChange}
       onKeyDown={handleKeyDown}
       onBlur={handleBlur}
-      className={
-        inline
-          ? 'min-w-0 flex-1 bg-transparent uppercase outline-none aria-invalid:text-destructive'
-          : HEX_CLASS
-      }
+      className="min-w-0 flex-1 bg-transparent uppercase outline-none aria-invalid:text-destructive"
     />
-  );
-  return inline ? (
-    input
-  ) : (
-    <label className={cn(CONTROL_CLASS, invalid && 'border-destructive')}>
-      {input}
-    </label>
   );
 }
 
@@ -747,7 +583,7 @@ function FillPercentField({
   );
 }
 
-interface GradientFillFieldsProps {
+interface GradientGeometryFieldsProps {
   /** First selected element's layer, used for the displayed fields. */
   layer: GradientFillLayer;
   /** The same stored layer index from every selected element. */
@@ -765,8 +601,8 @@ interface GradientFillFieldsProps {
   onCancel: () => void;
 }
 
-/** Geometry and stop editors for one gradient layer. */
-function GradientFillFields({
+/** Geometry editors for a linear, radial, or angular gradient. */
+function GradientGeometryFields({
   layer,
   layers,
   number,
@@ -776,7 +612,7 @@ function GradientFillFields({
   onPreviewEdit,
   onCommit,
   onCancel,
-}: GradientFillFieldsProps) {
+}: GradientGeometryFieldsProps) {
   const updatePoint = (
     key: 'start' | 'end' | 'center',
     axis: 'x' | 'y',
@@ -786,28 +622,6 @@ function GradientFillFields({
       setGradientPoint(current, storageIndex, key, axis, value),
     );
   };
-  const updateStop = (
-    stopIndex: number,
-    patch: { readonly offset?: number; readonly color?: string },
-  ) => {
-    onPreviewEdit((current) =>
-      setGradientStop(current, storageIndex, stopIndex, patch),
-    );
-  };
-  const updateMeshPoint = (
-    row: number,
-    column: number,
-    patch: {
-      readonly x?: number;
-      readonly y?: number;
-      readonly color?: string;
-    },
-  ) => {
-    onPreviewEdit((current) =>
-      setMeshPoint(current, storageIndex, row, column, patch),
-    );
-  };
-
   const pointFields = (
     key: 'start' | 'end' | 'center',
     prefix: string,
@@ -848,294 +662,86 @@ function GradientFillFields({
     );
   };
 
-  const renderGeometry = () => {
-    switch (layer.gradientType) {
-      case 'linear':
-        return (
-          <>
-            {pointFields('start', '起点', 'fill-start')}
-            {pointFields('end', '终点', 'fill-end')}
-          </>
-        );
-      case 'radial': {
-        const radii = layers.map(
-          (currentLayer) =>
-            resolvedNumber(
-              currentLayer.gradientType === 'radial'
-                ? currentLayer.radius
-                : undefined,
-              variables,
-            ) ?? 0,
-        );
-        return (
-          <>
-            {pointFields('center', '中心', 'fill-center')}
-            <div className={ROW_CONTROLS_CLASS}>
-              <GradientNumberField
-                label={`第 ${number} 层半径`}
-                testId={`fill-radius-${number}`}
-                value={firstValue(radii)}
-                mixed={mixedValues(radii)}
-                scale={100}
-                unit="%"
-                min={0}
-                resetKey={resetKey}
-                onPreview={(value) =>
-                  onPreviewEdit((current) =>
-                    setGradientRadius(current, storageIndex, value),
-                  )
-                }
-                onCommit={onCommit}
-                onCancel={onCancel}
-              />
-            </div>
-          </>
-        );
-      }
-      case 'angular': {
-        const rotations = layers.map(
-          (currentLayer) =>
-            resolvedNumber(
-              currentLayer.gradientType === 'angular'
-                ? currentLayer.rotation
-                : undefined,
-              variables,
-            ) ?? 0,
-        );
-        return (
-          <>
-            {pointFields('center', '中心', 'fill-center')}
-            <div className={ROW_CONTROLS_CLASS}>
-              <GradientNumberField
-                label={`第 ${number} 层旋转`}
-                testId={`fill-rotation-${number}`}
-                value={firstValue(rotations)}
-                mixed={mixedValues(rotations)}
-                scale={1}
-                unit="°"
-                resetKey={resetKey}
-                onPreview={(value) =>
-                  onPreviewEdit((current) =>
-                    setGradientRotation(current, storageIndex, value),
-                  )
-                }
-                onCommit={onCommit}
-                onCancel={onCancel}
-              />
-            </div>
-          </>
-        );
-      }
-      case 'mesh':
-        return layer.points.map((row, rowIndex) =>
-          row.map((_, columnIndex) => {
-            const vertices = layers.map((currentLayer) =>
-              meshPointFor(currentLayer, rowIndex, columnIndex),
-            );
-            const vertexMissing = vertices.some(
-              (vertex) => vertex === undefined,
-            );
-            const colors = vertices.map((vertex) =>
-              resolvedFillColor(vertex?.color, variables),
-            );
-            const xs = vertices.map(
-              (vertex) => resolvedNumber(vertex?.x, variables) ?? 0,
-            );
-            const ys = vertices.map(
-              (vertex) => resolvedNumber(vertex?.y, variables) ?? 0,
-            );
-            const color = firstValue(colors);
-            const vertex = `${rowIndex + 1}-${columnIndex + 1}`;
-            const updateColor = (colorFor: (current: string) => string) =>
-              onPreviewEdit((current) => {
-                const currentLayer = current[storageIndex];
-                if (
-                  currentLayer?.type !== 'gradient' ||
-                  currentLayer.gradientType !== 'mesh'
-                ) {
-                  return current;
-                }
-                const currentColor = resolvedFillColor(
-                  currentLayer.points[rowIndex]?.[columnIndex]?.color,
-                  variables,
-                );
-                return setMeshPoint(
-                  current,
-                  storageIndex,
-                  rowIndex,
-                  columnIndex,
-                  {
-                    color: colorFor(currentColor),
-                  },
-                );
-              });
-            return (
-              <div key={columnIndex} className="flex flex-col gap-1">
-                <div className={ROW_CONTROLS_CLASS}>
-                  <span className={LAYER_KIND_CLASS}>{vertex}</span>
-                  <FillColorPicker
-                    label={`第 ${number} 层网格点 ${vertex} 颜色`}
-                    testId={`fill-mesh-color-${number}-${vertex}`}
-                    color={color}
-                    onPreview={(rgb) =>
-                      updateColor((current) => withHexColorRgb(current, rgb))
-                    }
-                    onCommit={onCommit}
-                  />
-                  <FillHexField
-                    label={`第 ${number} 层网格点 ${vertex} HEX`}
-                    testId={`fill-mesh-hex-${number}-${vertex}`}
-                    color={color}
-                    mixed={vertexMissing || mixedValues(colors)}
-                    resetKey={resetKey}
-                    onPreview={(next) =>
-                      updateMeshPoint(rowIndex, columnIndex, {
-                        color: next,
-                      })
-                    }
-                    onCommit={onCommit}
-                    onCancel={onCancel}
-                  />
-                </div>
-                <div className={ROW_CONTROLS_CLASS}>
-                  <GradientNumberField
-                    label={`第 ${number} 层网格点 ${vertex} X`}
-                    testId={`fill-mesh-x-${number}-${vertex}`}
-                    value={firstValue(xs)}
-                    mixed={vertexMissing || mixedValues(xs)}
-                    scale={100}
-                    unit="%"
-                    min={0}
-                    max={1}
-                    resetKey={resetKey}
-                    onPreview={(value) =>
-                      updateMeshPoint(rowIndex, columnIndex, { x: value })
-                    }
-                    onCommit={onCommit}
-                    onCancel={onCancel}
-                  />
-                  <GradientNumberField
-                    label={`第 ${number} 层网格点 ${vertex} Y`}
-                    testId={`fill-mesh-y-${number}-${vertex}`}
-                    value={firstValue(ys)}
-                    mixed={vertexMissing || mixedValues(ys)}
-                    scale={100}
-                    unit="%"
-                    min={0}
-                    max={1}
-                    resetKey={resetKey}
-                    onPreview={(value) =>
-                      updateMeshPoint(rowIndex, columnIndex, { y: value })
-                    }
-                    onCommit={onCommit}
-                    onCancel={onCancel}
-                  />
-                </div>
-              </div>
-            );
-          }),
-        );
-    }
-  };
-
-  const stopsByLayer = layers.map(gradientStopsFor);
-  const stopFields =
-    layer.gradientType === 'mesh'
-      ? null
-      : layer.stops.map((_, stopIndex) => {
-          const offsets = stopsByLayer.map(
-            (stops) => resolvedNumber(stops[stopIndex]?.offset, variables) ?? 0,
-          );
-          const colors = stopsByLayer.map((stops) =>
-            resolvedFillColor(stops[stopIndex]?.color, variables),
-          );
-          const stopMissing = stopsByLayer.some(
-            (stops) => stops[stopIndex] === undefined,
-          );
-          const offset = firstValue(offsets);
-          const color = firstValue(colors);
-          // Bound the offset by every element's neighbours so one typed value
-          // stays valid, and cannot reorder the stops, on the whole selection.
-          const lowers = stopsByLayer.map((stops) =>
-            stopIndex === 0
-              ? 0
-              : (resolvedNumber(stops[stopIndex - 1]?.offset, variables) ?? 0),
-          );
-          const uppers = stopsByLayer.map((stops) =>
-            stopIndex >= stops.length - 1
-              ? 1
-              : (resolvedNumber(stops[stopIndex + 1]?.offset, variables) ?? 1),
-          );
-          const lower = Math.max(...lowers);
-          const upper = Math.min(...uppers);
-          const updateColor = (colorFor: (current: string) => string) =>
-            onPreviewEdit((current) => {
-              const currentLayer = current[storageIndex];
-              if (
-                currentLayer?.type !== 'gradient' ||
-                currentLayer.gradientType === 'mesh'
-              ) {
-                return current;
+  switch (layer.gradientType) {
+    case 'linear':
+      return (
+        <>
+          {pointFields('start', '起点', 'fill-start')}
+          {pointFields('end', '终点', 'fill-end')}
+        </>
+      );
+    case 'radial': {
+      const radii = layers.map(
+        (currentLayer) =>
+          resolvedNumber(
+            currentLayer.gradientType === 'radial'
+              ? currentLayer.radius
+              : undefined,
+            variables,
+          ) ?? 0,
+      );
+      return (
+        <>
+          {pointFields('center', '中心', 'fill-center')}
+          <div className={ROW_CONTROLS_CLASS}>
+            <GradientNumberField
+              label={`第 ${number} 层半径`}
+              testId={`fill-radius-${number}`}
+              value={firstValue(radii)}
+              mixed={mixedValues(radii)}
+              scale={100}
+              unit="%"
+              min={0}
+              resetKey={resetKey}
+              onPreview={(value) =>
+                onPreviewEdit((current) =>
+                  setGradientRadius(current, storageIndex, value),
+                )
               }
-              const currentColor = resolvedFillColor(
-                currentLayer.stops?.[stopIndex]?.color,
-                variables,
-              );
-              return setGradientStop(current, storageIndex, stopIndex, {
-                color: colorFor(currentColor),
-              });
-            });
-          return (
-            <div key={stopIndex} className="flex flex-col gap-1">
-              <div className={ROW_CONTROLS_CLASS}>
-                <GradientNumberField
-                  label={`第 ${number} 层色标 ${stopIndex + 1} 位置`}
-                  testId={`fill-stop-offset-${number}-${stopIndex + 1}`}
-                  value={offset}
-                  mixed={stopMissing || mixedValues(offsets)}
-                  scale={100}
-                  unit="%"
-                  min={lower}
-                  max={upper}
-                  resetKey={resetKey}
-                  onPreview={(value) =>
-                    updateStop(stopIndex, { offset: value })
-                  }
-                  onCommit={onCommit}
-                  onCancel={onCancel}
-                />
-              </div>
-              <div className={ROW_CONTROLS_CLASS}>
-                <FillColorPicker
-                  label={`第 ${number} 层色标 ${stopIndex + 1} 颜色`}
-                  testId={`fill-stop-color-${number}-${stopIndex + 1}`}
-                  color={color}
-                  onPreview={(rgb) =>
-                    updateColor((current) => withHexColorRgb(current, rgb))
-                  }
-                  onCommit={onCommit}
-                />
-                <FillHexField
-                  label={`第 ${number} 层色标 ${stopIndex + 1} HEX`}
-                  testId={`fill-stop-hex-${number}-${stopIndex + 1}`}
-                  color={color}
-                  mixed={stopMissing || mixedValues(colors)}
-                  resetKey={resetKey}
-                  onPreview={(next) => updateStop(stopIndex, { color: next })}
-                  onCommit={onCommit}
-                  onCancel={onCancel}
-                />
-              </div>
-            </div>
-          );
-        });
-
-  return (
-    <>
-      {renderGeometry()}
-      {stopFields}
-    </>
-  );
+              onCommit={onCommit}
+              onCancel={onCancel}
+            />
+          </div>
+        </>
+      );
+    }
+    case 'angular': {
+      const rotations = layers.map(
+        (currentLayer) =>
+          resolvedNumber(
+            currentLayer.gradientType === 'angular'
+              ? currentLayer.rotation
+              : undefined,
+            variables,
+          ) ?? 0,
+      );
+      return (
+        <>
+          {pointFields('center', '中心', 'fill-center')}
+          <div className={ROW_CONTROLS_CLASS}>
+            <GradientNumberField
+              label={`第 ${number} 层旋转`}
+              testId={`fill-rotation-${number}`}
+              value={firstValue(rotations)}
+              mixed={mixedValues(rotations)}
+              scale={1}
+              unit="°"
+              resetKey={resetKey}
+              onPreview={(value) =>
+                onPreviewEdit((current) =>
+                  setGradientRotation(current, storageIndex, value),
+                )
+              }
+              onCommit={onCommit}
+              onCancel={onCancel}
+            />
+          </div>
+        </>
+      );
+    }
+    case 'mesh':
+      return null;
+  }
 }
 
 interface ShaderUniformNumberFieldProps {
@@ -1742,6 +1348,19 @@ export function FillPropertyControl({
     if (draftsRef.current === null) pickerEditBase.current = null;
   };
 
+  const beginPickerEdit = () =>
+    (pickerEditBase.current ??= { layers: draftsRef.current });
+
+  // Replacing an intermediate HEX draft must preserve the initial alpha.
+  const previewGradientEdit = (transform: FillTransform) => {
+    const { layers: base } = beginPickerEdit();
+    publish(
+      elements.map((element, index) =>
+        transform(base?.[index] ?? element.fill ?? []),
+      ),
+    );
+  };
+
   /** Transforms each element's current stack and leaves the edit pending. */
   const applyPreview = (transform: FillTransform) => {
     publish(elements.map((_, index) => transform(currentLayersAt(index))));
@@ -1764,9 +1383,13 @@ export function FillPropertyControl({
    * resource exists, so an empty resource fill never reaches the document or
    * its history.
    */
-  const changeLayerType = (storageIndex: number, type: FillLayer['type']) => {
+  const changeLayerType = (
+    storageIndex: number,
+    type: FillLayer['type'],
+    keepPickerOpen = false,
+  ) => {
     pickerEditBase.current = null;
-    setOpenPicker(null);
+    if (!keepPickerOpen) setOpenPicker(null);
     applyStructural((current) => setFillLayerType(current, storageIndex, type));
   };
 
@@ -1923,7 +1546,7 @@ export function FillPropertyControl({
         const colorMixed = mixedValues(colors);
         /** Previews an edit of each element's own color at this layer. */
         const previewColor = (colorFor: (current: string) => string) => {
-          pickerEditBase.current ??= { layers: draftsRef.current };
+          beginPickerEdit();
           applyPreview((current) => {
             const currentLayer = current[storageIndex];
             if (currentLayer?.type !== 'color') {
@@ -2108,7 +1731,7 @@ export function FillPropertyControl({
                 </button>
               ) : null}
               <div className={cn(FILL_FIELD_CLASS, 'flex-1 gap-[7px]')}>
-                {layer.type === 'color' ? (
+                {layer.type === 'color' || layer.type === 'gradient' ? (
                   <>
                     <Popover
                       open={openPicker === storageIndex}
@@ -2127,14 +1750,33 @@ export function FillPropertyControl({
                       <PopoverTrigger asChild>
                         <button
                           type="button"
-                          aria-label={`第 ${number} 层颜色`}
-                          data-testid={`fill-color-${number}`}
-                          className="size-[18px] shrink-0 cursor-pointer rounded-full shadow-[inset_0_0_0_1px_#0000001a]"
-                          style={{
-                            backgroundColor:
-                              normalizeHexColor(color) ?? '#000000',
-                          }}
-                        />
+                          aria-label={`第 ${number} 层${layer.type === 'gradient' ? '渐变填充' : '颜色'}`}
+                          data-testid={`fill-${layer.type}-${number}`}
+                          className={cn(
+                            'flex min-w-0 cursor-pointer items-center gap-[7px]',
+                            layer.type === 'gradient' && 'flex-1',
+                          )}
+                        >
+                          {layer.type === 'gradient' ? (
+                            <>
+                              <GradientPreviewPaint
+                                layer={layer}
+                                variables={variables}
+                                className="size-[18px] shrink-0 rounded-full shadow-[inset_0_0_0_1px_#0000001a]"
+                              />
+                              渐变
+                            </>
+                          ) : (
+                            <span
+                              aria-hidden="true"
+                              className="size-[18px] shrink-0 rounded-full shadow-[inset_0_0_0_1px_#0000001a]"
+                              style={{
+                                backgroundColor:
+                                  normalizeHexColor(color) ?? '#000000',
+                              }}
+                            />
+                          )}
+                        </button>
                       </PopoverTrigger>
                       <PopoverContent
                         ref={pickerContent}
@@ -2160,35 +1802,66 @@ export function FillPropertyControl({
                           }
                         }}
                       >
-                        <SolidFillPicker
-                          number={number}
-                          colors={colors}
-                          resetKey={resetKey}
+                        <FillPickerTabs
+                          activeType={layer.type}
                           onTypeChange={(type) => {
-                            typeFocusIndex.current = storageIndex;
-                            changeLayerType(storageIndex, type);
+                            const keepOpen =
+                              type === 'color' || type === 'gradient';
+                            if (keepOpen) pickerContent.current?.focus();
+                            else typeFocusIndex.current = storageIndex;
+                            changeLayerType(storageIndex, type, keepOpen);
                           }}
-                          onPreview={previewColor}
-                          onCommit={commitPickerEdit}
-                          onCancel={cancelPickerEdit}
                         />
+                        {layer.type === 'gradient' ? (
+                          <GradientFillPicker
+                            layer={layer}
+                            layers={gradientLayers}
+                            number={number}
+                            storageIndex={storageIndex}
+                            variables={variables}
+                            resetKey={resetKey}
+                            onTypeChange={(type) =>
+                              applyStructural((current) =>
+                                setGradientFillType(
+                                  current,
+                                  storageIndex,
+                                  type,
+                                ),
+                              )
+                            }
+                            onPreviewEdit={previewGradientEdit}
+                            onCommitEdit={applyCommit}
+                            onCommit={commitPickerEdit}
+                            onCancel={cancelPickerEdit}
+                          />
+                        ) : (
+                          <SolidFillPicker
+                            number={number}
+                            colors={colors}
+                            resetKey={resetKey}
+                            onPreview={previewColor}
+                            onCommit={commitPickerEdit}
+                            onCancel={cancelPickerEdit}
+                          />
+                        )}
                       </PopoverContent>
                     </Popover>
-                    <FillHexField
-                      label={`第 ${number} 层 HEX`}
-                      testId={`fill-hex-${number}`}
-                      color={color}
-                      mixed={colorMixed}
-                      resetKey={resetKey}
-                      inline
-                      onPreview={(next) =>
-                        applyPreview((current) =>
-                          setFillLayerColor(current, storageIndex, next),
-                        )
-                      }
-                      onCommit={commitFill}
-                      onCancel={cancelFill}
-                    />
+                    {layer.type === 'color' ? (
+                      <FillHexField
+                        label={`第 ${number} 层 HEX`}
+                        testId={`fill-hex-${number}`}
+                        color={color}
+                        mixed={colorMixed}
+                        resetKey={resetKey}
+                        onPreview={(next) =>
+                          applyPreview((current) =>
+                            setFillLayerColor(current, storageIndex, next),
+                          )
+                        }
+                        onCommit={commitFill}
+                        onCancel={cancelFill}
+                      />
+                    ) : null}
                   </>
                 ) : (
                   <select
@@ -2246,44 +1919,18 @@ export function FillPropertyControl({
             </div>
             {layer.type === 'color' ? null : (
               <div className="flex flex-col gap-1.5 px-3.5">
-                {layer.type === 'gradient' ? (
-                  <select
-                    aria-label={`第 ${number} 层渐变类型`}
-                    data-testid={`fill-gradient-type-${number}`}
-                    value={layer.gradientType}
-                    onChange={(event) =>
-                      applyStructural((current) =>
-                        setGradientFillType(
-                          current,
-                          storageIndex,
-                          event.target.value as GradientType,
-                        ),
-                      )
-                    }
-                    className={SELECT_CLASS}
-                  >
-                    {GRADIENT_TYPE_OPTIONS.map((gradientType) => (
-                      <option key={gradientType} value={gradientType}>
-                        {GRADIENT_TYPE_LABELS[gradientType]}
-                      </option>
-                    ))}
-                  </select>
-                ) : null}
-                {layer.type === 'gradient' &&
-                gradientLayers[0] !== undefined ? (
-                  <>
-                    <GradientFillFields
-                      layer={gradientLayers[0]}
-                      layers={gradientLayers}
-                      number={number}
-                      storageIndex={storageIndex}
-                      variables={variables}
-                      resetKey={resetKey}
-                      onPreviewEdit={applyPreview}
-                      onCommit={commitFill}
-                      onCancel={cancelFill}
-                    />
-                  </>
+                {layer.type === 'gradient' && layer.gradientType !== 'mesh' ? (
+                  <GradientGeometryFields
+                    layer={layer}
+                    layers={gradientLayers}
+                    number={number}
+                    storageIndex={storageIndex}
+                    variables={variables}
+                    resetKey={resetKey}
+                    onPreviewEdit={applyPreview}
+                    onCommit={commitFill}
+                    onCancel={cancelFill}
+                  />
                 ) : null}
 
                 {layer.type === 'image' ? (

@@ -224,9 +224,13 @@ async function selectLayers(...ids: string[]): Promise<void> {
 }
 
 function propertyInput(label: string): HTMLInputElement {
-  const input = container.querySelector<HTMLInputElement>(
-    `[data-testid="property-panel"] [aria-label="${label}"]`,
-  );
+  const input =
+    container.querySelector<HTMLInputElement>(
+      `[data-testid="property-panel"] [aria-label="${label}"]`,
+    ) ??
+    document.body.querySelector<HTMLInputElement>(
+      `[data-testid="fill-picker"] input[aria-label="${label}"]`,
+    );
   if (input === null) {
     throw new Error(`Property input "${label}" not found`);
   }
@@ -359,7 +363,10 @@ describe('multi-selection fill editing', () => {
     expect(propertyInput('第 1 层起点 X').value).toBe('0');
     expect(propertyInput('第 1 层起点 Y').value).toBe('');
     expect(propertyInput('第 1 层起点 Y').placeholder).toBe('混合');
+    const gradientPicker = propertyControl('fill-gradient-1')!;
+    await click(gradientPicker);
     expect(propertyInput('第 1 层色标 1 HEX').placeholder).toBe('混合');
+    await click(gradientPicker);
 
     await setInput('第 2 层 HEX', '#ff0000');
     expect(sceneFill('shape-a')).toMatchObject([
@@ -475,8 +482,11 @@ describe('multi-selection fill editing', () => {
 
 describe('multi-selection fill structure edits', () => {
   it('edits a gradient stop on each element and restores both with one undo', async () => {
-    await startWithDocument('multi-fill-gradient.json', mixedStructureDocument);
+    const design = structuredClone(mixedStructureDocument);
+    design.children[1].fill[1].stops![1].offset = 0.6;
+    await startWithDocument('multi-fill-gradient.json', design);
     await selectLayers('shape-a', 'shape-b');
+    await click(propertyControl('fill-gradient-1')!);
 
     expect(propertyInput('第 1 层色标 2 HEX').value).toBe('');
     expect(propertyInput('第 1 层色标 2 HEX').placeholder).toBe('混合');
@@ -505,7 +515,7 @@ describe('multi-selection fill structure edits', () => {
         to: { type: 'percent', x: 1, y: 0.5 },
         stops: [
           { offset: 0, color: '#ff0000' },
-          { offset: 1, color: '#123456' },
+          { offset: 0.6, color: '#123456' },
         ],
         opacity: 0.7,
       },
@@ -519,6 +529,31 @@ describe('multi-selection fill structure edits', () => {
     expect(sceneFill('shape-b')).toMatchObject([
       { type: 'solid', color: { r: 68, g: 85, b: 102 }, opacity: 0.25 },
       { stops: [{ color: '#ff0000' }, { color: '#00ff00' }], opacity: 0.7 },
+    ]);
+
+    const handle = document.body.querySelector<HTMLElement>(
+      '[role="slider"][aria-label="第 1 层色标 2 滑块"]',
+    )!;
+    await act(async () => {
+      handle.focus();
+      for (const type of ['keydown', 'keyup']) {
+        handle.dispatchEvent(
+          new KeyboardEvent(type, {
+            key: 'End',
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      }
+    });
+    expect(sceneFill('shape-b')).toMatchObject([
+      {},
+      { stops: [{ offset: 0 }, { offset: 1 }] },
+    ]);
+    await clickButton('撤销');
+    expect(sceneFill('shape-b')).toMatchObject([
+      {},
+      { stops: [{ offset: 0 }, { offset: 0.6 }] },
     ]);
   });
 

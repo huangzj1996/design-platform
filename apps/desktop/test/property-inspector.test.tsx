@@ -61,13 +61,25 @@ let confirmCloseCalls: number;
 let closeListeners: Set<() => void>;
 let canvas: TestCanvasRegistry;
 
+const needsScrollIntoView =
+  typeof HTMLElement.prototype.scrollIntoView !== 'function';
+
 beforeAll(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  if (needsScrollIntoView) {
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: () => {},
+    });
+  }
 });
 
 afterAll(() => {
   delete (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean })
     .IS_REACT_ACT_ENVIRONMENT;
+  if (needsScrollIntoView) {
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+  }
 });
 
 beforeEach(async () => {
@@ -2123,24 +2135,6 @@ describe('text typography inspector', () => {
 });
 
 describe('icon inspector', () => {
-  const needsScrollIntoView =
-    typeof HTMLElement.prototype.scrollIntoView !== 'function';
-
-  beforeAll(() => {
-    if (needsScrollIntoView) {
-      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
-        configurable: true,
-        value: () => {},
-      });
-    }
-  });
-
-  afterAll(() => {
-    if (needsScrollIntoView) {
-      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
-    }
-  });
-
   function iconSelect(label: string): HTMLButtonElement {
     const trigger = propertyControl(
       'icon-section',
@@ -2372,6 +2366,53 @@ async function switchSolidFillType(label: '渐变' | '图片' | '着色器') {
   );
   if (tab === null) throw new Error('Fill type "' + label + '" not found');
   await click(tab);
+}
+
+async function openGradientPicker() {
+  if (
+    document.body.querySelector(
+      '[data-testid="fill-picker"] [data-testid="fill-gradient-type-1"]',
+    )
+  )
+    return;
+  await click(propertyControl('fill-gradient-1')!);
+}
+
+async function chooseGradientType(label: string) {
+  const trigger = gradientTypeTrigger();
+  const keyDown = (key: string) =>
+    new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+  await act(async () => {
+    trigger.focus();
+    trigger.dispatchEvent(keyDown('ArrowDown'));
+  });
+  const listbox = document.getElementById(
+    trigger.getAttribute('aria-controls') ?? '',
+  );
+  const options = [
+    ...(listbox?.querySelectorAll<HTMLElement>('[role="option"]') ?? []),
+  ];
+  expect(options.map((option) => option.textContent)).toEqual([
+    '线性',
+    '径向',
+    '角度',
+    '网格',
+  ]);
+  const option = options.find((option) => option.textContent === label);
+  if (!option) throw new Error(`Gradient type "${label}" not found`);
+  await act(async () => {
+    option.focus();
+    option.dispatchEvent(keyDown('Enter'));
+  });
+  await settle(3);
+}
+
+function gradientTypeTrigger(): HTMLButtonElement {
+  const trigger = document.body.querySelector<HTMLButtonElement>(
+    '[data-testid="fill-picker"] [aria-label="第 1 层渐变类型"]',
+  );
+  if (!trigger) throw new Error('Gradient type trigger not found');
+  return trigger;
 }
 
 function sceneFill(id: string): unknown {
@@ -2848,15 +2889,15 @@ describe('gradient fills', () => {
     );
     await selectLayer('shape');
 
-    expect(propertySelect('第 1 层填充类型').value).toBe('gradient');
-    expect(propertySelect('第 1 层渐变类型').value).toBe('linear');
+    await openGradientPicker();
+    expect(gradientTypeTrigger().textContent).toBe('线性');
     expect(propertyInput('第 1 层起点 X').value).toBe('0');
     expect(propertyInput('第 1 层起点 Y').value).toBe('0');
     expect(propertyInput('第 1 层终点 X').value).toBe('100');
     expect(propertyInput('第 1 层终点 Y').value).toBe('100');
     expect(propertyInput('第 1 层色标 1 位置').value).toBe('0');
-    expect(propertyInput('第 1 层色标 1 HEX').value).toBe('#ffffff');
-    expect(propertyInput('第 1 层色标 2 HEX').value).toBe('#000000');
+    expect(propertyInput('第 1 层色标 1 HEX').value).toBe('ffffff');
+    expect(propertyInput('第 1 层色标 2 HEX').value).toBe('000000');
     expect(gradientPaint('shape')).toMatchObject({
       type: 'linear',
       from: { type: 'percent', x: 0, y: 0 },
@@ -2883,12 +2924,30 @@ describe('gradient fills', () => {
 
     await setInput('第 1 层色标 2 HEX', '#ff0000');
     await pressKey('第 1 层色标 2 HEX', 'Enter');
+    await setInput('第 1 层色标 2 透明度', '50');
+    expect(gradientPaint('shape')).toMatchObject({
+      stops: [
+        { offset: 0.25, color: '#ffffff' },
+        { offset: 1, color: '#ff000080' },
+      ],
+    });
+    await pressKey('第 1 层色标 2 透明度', 'Enter');
+
+    await setInput('第 1 层色标 2 HEX', '#ff000040');
+    expect(gradientPaint('shape')).toMatchObject({
+      stops: [{ offset: 0.25 }, { offset: 1, color: '#ff000040' }],
+    });
+    await setInput('第 1 层色标 2 HEX', '#ff0000');
+    await pressKey('第 1 层色标 2 HEX', 'Enter');
+    expect(gradientPaint('shape')).toMatchObject({
+      stops: [{ offset: 0.25 }, { offset: 1, color: '#ff000080' }],
+    });
 
     await clickButton('撤销');
     expect(gradientPaint('shape')).toMatchObject({
       stops: [
         { offset: 0.25, color: '#ffffff' },
-        { offset: 1, color: '#000000' },
+        { offset: 1, color: '#ff0000' },
       ],
     });
     await clickButton('重做');
@@ -2905,7 +2964,7 @@ describe('gradient fills', () => {
           end: { x: 1, y: 1 },
           stops: [
             { offset: 0.25, color: '#ffffff' },
-            { offset: 1, color: '#ff0000' },
+            { offset: 1, color: '#ff000080' },
           ],
           opacity: 0.5,
         },
@@ -2913,9 +2972,40 @@ describe('gradient fills', () => {
     });
 
     await pageReload(filePath, 'shape');
+    await openGradientPicker();
     expect(propertyInput('第 1 层起点 X').value).toBe('25');
     expect(propertyInput('第 1 层色标 1 位置').value).toBe('25');
-    expect(propertyInput('第 1 层色标 2 HEX').value).toBe('#ff0000');
+    expect(propertyInput('第 1 层色标 2 HEX').value).toBe('ff0000');
+    expect(propertyInput('第 1 层色标 2 透明度').value).toBe('50');
+  });
+
+  it('adds and removes a gradient stop through the picker with undo', async () => {
+    await startWithDocument('gradient-stops.json', linearGradientDocument);
+    await selectLayer('shape');
+    await openGradientPicker();
+
+    const remove = (number: number) =>
+      document.body.querySelector<HTMLButtonElement>(
+        `[data-testid="fill-picker"] button[aria-label="删除第 1 层色标 ${number}"]`,
+      )!;
+    const add = document.body.querySelector<HTMLButtonElement>(
+      '[data-testid="fill-picker"] button[aria-label="添加色标"]',
+    )!;
+    expect(remove(1).disabled).toBe(true);
+    await click(add);
+    const stops = [
+      { offset: 0, color: '#ffffff' },
+      { offset: 0.5, color: '#808080' },
+      { offset: 1, color: '#000000' },
+    ];
+    expect(gradientPaint('shape')).toMatchObject({ stops });
+
+    await click(remove(2));
+    expect(gradientPaint('shape')).toMatchObject({
+      stops: [stops[0], stops[2]],
+    });
+    await clickButton('撤销');
+    expect(gradientPaint('shape')).toMatchObject({ stops });
   });
 
   it('rejects a stop offset that would overtake the next stop', async () => {
@@ -2944,6 +3034,7 @@ describe('gradient fills', () => {
     });
     await selectLayer('shape');
 
+    await openGradientPicker();
     await setInput('第 1 层色标 1 位置', '60');
     expect(
       propertyInput('第 1 层色标 1 位置').getAttribute('aria-invalid'),
@@ -2976,10 +3067,10 @@ describe('gradient fills', () => {
     await selectLayer('shape');
 
     expect(propertyControl('fill-color-1')).not.toBeNull();
-    expect(propertyControl('fill-gradient-type-1')).toBeNull();
+    expect(propertyControl('fill-gradient-1')).toBeNull();
     await switchSolidFillType('渐变');
 
-    expect(propertySelect('第 1 层渐变类型').value).toBe('linear');
+    expect(gradientTypeTrigger().textContent).toBe('线性');
     expect(propertyInput('第 1 层不透明度').value).toBe('40');
     expect(sceneFill('shape')).toMatchObject({
       type: 'linear',
@@ -2990,7 +3081,7 @@ describe('gradient fills', () => {
 
     await clickButton('撤销');
     expect(propertyControl('fill-color-1')).not.toBeNull();
-    expect(propertyControl('fill-gradient-type-1')).toBeNull();
+    expect(propertyControl('fill-gradient-1')).toBeNull();
     expect(sceneFill('shape')).toEqual({
       type: 'solid',
       color: { r: 17, g: 34, b: 51 },
@@ -2998,7 +3089,8 @@ describe('gradient fills', () => {
     });
 
     await clickButton('重做');
-    await selectOption('第 1 层渐变类型', 'radial');
+    await openGradientPicker();
+    await chooseGradientType('径向');
     expect(sceneFill('shape')).toMatchObject({
       type: 'radial',
       from: { type: 'percent', x: 0.5, y: 0.5 },
@@ -3007,7 +3099,7 @@ describe('gradient fills', () => {
     });
 
     await clickButton('撤销');
-    expect(propertySelect('第 1 层渐变类型').value).toBe('linear');
+    expect(gradientTypeTrigger().textContent).toBe('线性');
     expect(sceneFill('shape')).toMatchObject({
       type: 'linear',
       from: { type: 'percent', x: 0, y: 0.5 },
@@ -3031,8 +3123,8 @@ describe('gradient fills', () => {
     });
 
     await pageReload(filePath, 'shape');
-    expect(propertySelect('第 1 层填充类型').value).toBe('gradient');
-    expect(propertySelect('第 1 层渐变类型').value).toBe('radial');
+    await openGradientPicker();
+    expect(gradientTypeTrigger().textContent).toBe('径向');
     expect(propertyInput('第 1 层不透明度').value).toBe('40');
   });
 
@@ -3043,8 +3135,13 @@ describe('gradient fills', () => {
     );
     await selectLayer('shape');
 
-    await selectOption('第 1 层填充类型', 'color');
-    expect(propertyControl('fill-gradient-type-1')).toBeNull();
+    await openGradientPicker();
+    await click(
+      document.body.querySelector(
+        '[data-testid="fill-picker"] button[aria-label="纯色"]',
+      )!,
+    );
+    expect(propertyControl('fill-gradient-1')).toBeNull();
     expect(sceneFill('shape')).toEqual([
       { type: 'solid', color: '#112233' },
       { type: 'solid', color: { r: 243, g: 244, b: 246 }, opacity: 0.5 },
@@ -3180,9 +3277,10 @@ describe('gradient fills', () => {
     });
     await selectLayer('shape');
 
-    expect(propertySelect('第 1 层渐变类型').value).toBe('mesh');
+    await openGradientPicker();
+    expect(gradientTypeTrigger().textContent).toBe('网格');
     expect(propertyInput('第 1 层网格点 1-1 X').value).toBe('0');
-    expect(propertyInput('第 1 层网格点 2-2 HEX').value).toBe('#ffffff');
+    expect(propertyInput('第 1 层网格点 2-2 HEX').value).toBe('ffffff');
     expect(sceneFill('shape')).toMatchObject({ type: 'image' });
 
     const before = meshSvgMarkup('shape');
@@ -3221,8 +3319,9 @@ describe('gradient fills', () => {
     });
 
     await pageReload(filePath, 'shape');
+    await openGradientPicker();
     expect(propertyInput('第 1 层网格点 1-1 X').value).toBe('50');
-    expect(propertyInput('第 1 层网格点 2-2 HEX').value).toBe('#000000');
+    expect(propertyInput('第 1 层网格点 2-2 HEX').value).toBe('000000');
   });
 });
 

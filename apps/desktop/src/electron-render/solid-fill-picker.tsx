@@ -22,6 +22,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { applyPickerHex, parseHexDraft } from './fill-draft-values';
 import { useDraftInput } from './use-draft-input';
 
 const CHANNEL_LABELS = [
@@ -210,16 +211,9 @@ function PickerHexField({
   const { draft, invalid, handleChange, handleKeyDown, handleBlur } =
     useDraftInput<string>({
       resetKey,
-      parse: (text) => {
-        const hex = normalizeHexColor(text);
-        return hex === undefined
-          ? { status: 'invalid' }
-          : { status: 'valid', value: hex };
-      },
+      parse: parseHexDraft,
       onPreview: (next) =>
-        onPreview((current) =>
-          next.length === 9 ? next : withHexColorRgb(current, next),
-        ),
+        onPreview((current) => applyPickerHex(current, next)),
       onCommit,
       onCancel,
     });
@@ -275,16 +269,74 @@ const FILL_TYPES = [
   ['shader', '着色器'],
 ] as const;
 
+export function FillPickerTabs({
+  activeType,
+  onTypeChange,
+}: {
+  activeType: FillLayer['type'];
+  onTypeChange: (type: FillLayer['type']) => void;
+}) {
+  return (
+    <>
+      <div className="flex items-center gap-2.5 px-4 pt-4 pb-2.5">
+        <div
+          role="group"
+          aria-label="填充类型"
+          className="flex h-[30px] min-w-0 flex-1 gap-[3px] rounded-lg bg-[#F1F1F2] p-[3px]"
+        >
+          {FILL_TYPES.map(([type, label]) => {
+            const tab = (
+              <button
+                key={type}
+                type="button"
+                aria-label={label}
+                aria-pressed={type === activeType}
+                onClick={() => {
+                  if (type !== activeType) onTypeChange(type);
+                }}
+                className="flex min-w-0 flex-1 cursor-pointer items-center justify-center rounded-md text-[#75757C] aria-pressed:bg-white aria-pressed:text-[#1C1C1F] aria-pressed:shadow-[inset_0_0_0_1px_#E7E7EA]"
+              >
+                <FillTypeIcon type={type} />
+              </button>
+            );
+            return type === activeType ? (
+              <Tooltip key={type}>
+                <TooltipTrigger asChild>{tab}</TooltipTrigger>
+                <TooltipContent
+                  side="top"
+                  sideOffset={25}
+                  className="relative grid h-7 w-[58px] place-items-center overflow-visible bg-[#1C1C1F] p-0 text-[11.5px] text-white after:absolute after:top-full after:left-1/2 after:-translate-x-1/2 after:border-x-4 after:border-x-transparent after:border-t-[6px] after:border-t-[#1C1C1F] data-[side=bottom]:after:top-auto data-[side=bottom]:after:bottom-full data-[side=bottom]:after:rotate-180"
+                >
+                  {type === 'color' ? '颜色' : label}
+                </TooltipContent>
+              </Tooltip>
+            ) : (
+              tab
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          aria-label="混合模式"
+          disabled
+          className="shrink-0 text-[#75757C]"
+        >
+          <Droplet size={16} />
+        </button>
+      </div>
+      <Separator className="bg-[#EFEFF1]" />
+    </>
+  );
+}
+
 interface SolidFillPickerProps extends ColorEditProps {
   number: number;
-  onTypeChange: (type: FillLayer['type']) => void;
 }
 
 export function SolidFillPicker({
   number,
   colors,
   resetKey,
-  onTypeChange,
   onPreview,
   onCommit,
   onCancel,
@@ -365,149 +417,96 @@ export function SolidFillPicker({
   };
 
   return (
-    <>
-      <div className="flex items-center gap-2.5 px-4 pt-4 pb-2.5">
-        <div
-          role="group"
-          aria-label="填充类型"
-          className="flex h-[30px] min-w-0 flex-1 gap-[3px] rounded-lg bg-[#F1F1F2] p-[3px]"
-        >
-          {FILL_TYPES.map(([type, label]) => {
-            const tab = (
-              <button
-                key={type}
-                type="button"
-                aria-label={label}
-                aria-pressed={type === 'color'}
-                onClick={() => {
-                  if (type !== 'color') onTypeChange(type);
-                }}
-                className="flex min-w-0 flex-1 cursor-pointer items-center justify-center rounded-md text-[#75757C] aria-pressed:bg-white aria-pressed:text-[#1C1C1F] aria-pressed:shadow-[inset_0_0_0_1px_#E7E7EA]"
-              >
-                <FillTypeIcon type={type} />
-              </button>
-            );
-            return type === 'color' ? (
-              <Tooltip key={type}>
-                <TooltipTrigger asChild>{tab}</TooltipTrigger>
-                <TooltipContent
-                  side="top"
-                  sideOffset={25}
-                  className="relative grid h-7 w-[58px] place-items-center overflow-visible bg-[#1C1C1F] p-0 text-[11.5px] text-white after:absolute after:top-full after:left-1/2 after:-translate-x-1/2 after:border-x-4 after:border-x-transparent after:border-t-[6px] after:border-t-[#1C1C1F] data-[side=bottom]:after:top-auto data-[side=bottom]:after:bottom-full data-[side=bottom]:after:rotate-180"
-                >
-                  颜色
-                </TooltipContent>
-              </Tooltip>
-            ) : (
-              tab
-            );
-          })}
-        </div>
+    <div className="flex flex-col gap-3 px-4 pt-3.5 pb-4">
+      <div
+        {...planeProps}
+        role="slider"
+        aria-label="色板"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(hsv.saturation * 100)}
+        aria-valuetext={
+          '饱和度 ' +
+          Math.round(hsv.saturation * 100) +
+          '%，明度 ' +
+          Math.round(hsv.value * 100) +
+          '%'
+        }
+        className="relative h-[196px] touch-none cursor-crosshair rounded-[10px]"
+        style={{
+          background:
+            'linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent), hsl(' +
+            hsv.hue +
+            ' 100% 50%)',
+        }}
+      >
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-[2.5px] border-white shadow-[0_1px_4px_#00000059]"
+          style={{
+            left: hsv.saturation * 100 + '%',
+            top: (1 - hsv.value) * 100 + '%',
+          }}
+        />
+      </div>
+      <PickerRange
+        label="色相"
+        value={Math.round(360 - hsv.hue)}
+        max={360}
+        background={HUE_GRADIENT}
+        onPreview={(track) =>
+          previewHsv((current) => ({ ...current, hue: 360 - track }))
+        }
+        onCommit={onCommit}
+        onCancel={onCancel}
+      />
+      <PickerRange
+        label={'第 ' + number + ' 层颜色透明度'}
+        value={alpha}
+        max={100}
+        background="linear-gradient(to right, transparent, white)"
+        alpha
+        onPreview={(percent) =>
+          onPreview((current) => withHexColorAlpha(current, percent) ?? current)
+        }
+        onCommit={onCommit}
+        onCancel={onCancel}
+      />
+      <div className="flex items-center gap-2">
         <button
           type="button"
-          aria-label="混合模式"
+          aria-label="吸管"
           disabled
-          className="shrink-0 text-[#75757C]"
+          className="flex size-8 items-center justify-center rounded-lg bg-[#F4F4F5] text-[#54545A]"
         >
-          <Droplet size={16} />
+          <Pipette size={15} />
         </button>
-      </div>
-      <Separator className="bg-[#EFEFF1]" />
-      <div className="flex flex-col gap-3 px-4 pt-3.5 pb-4">
-        <div
-          {...planeProps}
-          role="slider"
-          aria-label="色板"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(hsv.saturation * 100)}
-          aria-valuetext={
-            '饱和度 ' +
-            Math.round(hsv.saturation * 100) +
-            '%，明度 ' +
-            Math.round(hsv.value * 100) +
-            '%'
-          }
-          className="relative h-[196px] touch-none cursor-crosshair rounded-[10px]"
-          style={{
-            background:
-              'linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent), hsl(' +
-              hsv.hue +
-              ' 100% 50%)',
-          }}
-        >
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-[2.5px] border-white shadow-[0_1px_4px_#00000059]"
-            style={{
-              left: hsv.saturation * 100 + '%',
-              top: (1 - hsv.value) * 100 + '%',
-            }}
-          />
-        </div>
-        <PickerRange
-          label="色相"
-          value={Math.round(360 - hsv.hue)}
-          max={360}
-          background={HUE_GRADIENT}
-          onPreview={(track) =>
-            previewHsv((current) => ({ ...current, hue: 360 - track }))
-          }
-          onCommit={onCommit}
-          onCancel={onCancel}
-        />
-        <PickerRange
-          label={'第 ' + number + ' 层颜色透明度'}
-          value={alpha}
-          max={100}
-          background="linear-gradient(to right, transparent, white)"
-          alpha
-          onPreview={(percent) =>
-            onPreview(
-              (current) => withHexColorAlpha(current, percent) ?? current,
-            )
-          }
-          onCommit={onCommit}
-          onCancel={onCancel}
-        />
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            aria-label="吸管"
-            disabled
-            className="flex size-8 items-center justify-center rounded-lg bg-[#F4F4F5] text-[#54545A]"
+        <label className="relative h-8 w-[68px]">
+          <select
+            aria-label="颜色格式"
+            value={format}
+            onChange={(event) => setFormat(event.currentTarget.value as Format)}
+            className="h-full w-full cursor-pointer appearance-none rounded-lg bg-[#F4F4F5] pl-2.5 text-[12px] text-[#1C1C1F]"
           >
-            <Pipette size={15} />
-          </button>
-          <label className="relative h-8 w-[68px]">
-            <select
-              aria-label="颜色格式"
-              value={format}
-              onChange={(event) =>
-                setFormat(event.currentTarget.value as Format)
-              }
-              className="h-full w-full cursor-pointer appearance-none rounded-lg bg-[#F4F4F5] pl-2.5 text-[12px] text-[#1C1C1F]"
-            >
-              <option value="RGBA">RGBA</option>
-              <option value="HEX">HEX</option>
-            </select>
-            <ChevronDown
-              aria-hidden="true"
-              size={13}
-              className="pointer-events-none absolute top-[9.5px] right-2.5 text-[#75757C]"
-            />
-          </label>
-        </div>
-        {format === 'RGBA' ? (
-          <div className="grid grid-cols-4 gap-2">
-            {CHANNEL_LABELS.map((label, index) => (
-              <ColorChannelField key={label} index={index} {...fieldProps} />
-            ))}
-          </div>
-        ) : (
-          <PickerHexField {...fieldProps} />
-        )}
+            <option value="RGBA">RGBA</option>
+            <option value="HEX">HEX</option>
+          </select>
+          <ChevronDown
+            aria-hidden="true"
+            size={13}
+            className="pointer-events-none absolute top-[9.5px] right-2.5 text-[#75757C]"
+          />
+        </label>
       </div>
-    </>
+      {format === 'RGBA' ? (
+        <div className="grid grid-cols-4 gap-2">
+          {CHANNEL_LABELS.map((label, index) => (
+            <ColorChannelField key={label} index={index} {...fieldProps} />
+          ))}
+        </div>
+      ) : (
+        <PickerHexField {...fieldProps} />
+      )}
+    </div>
   );
 }

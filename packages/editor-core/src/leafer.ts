@@ -11,6 +11,7 @@ export {
   type ElementPosition,
 } from './document/move';
 export { drawFrame } from './leafer/draw-frame';
+export { meshGradientImageUrl } from './leafer/mesh-gradient';
 export {
   createLeaferScene,
   selectedElementId,

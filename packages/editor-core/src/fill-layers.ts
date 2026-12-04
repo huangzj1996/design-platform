@@ -898,7 +898,7 @@ export function setGradientFillType(
   gradientType: GradientType,
 ): FillLayer[] {
   return replaceFillLayer(layers, index, (layer) =>
-    layer.type === 'gradient'
+    layer.type === 'gradient' && layer.gradientType !== gradientType
       ? createGradientFillLayer(gradientType, {
           opacity: layer.opacity,
           ...(layer.gradientType === 'mesh' ? {} : { stops: layer.stops }),
@@ -1005,6 +1005,98 @@ export function setGradientStop(
       ),
     };
   });
+}
+
+/** Mixes two colors at the midpoint using premultiplied alpha. */
+function interpolateGradientStopColor(start: string, end: string): string {
+  const alphaByte = (color: string) =>
+    color.length === 9 ? Number.parseInt(color.slice(7, 9), 16) : 255;
+  const startAlpha = alphaByte(start);
+  const endAlpha = alphaByte(end);
+  const totalAlpha = startAlpha + endAlpha;
+  const rgb = [1, 3, 5].map((channel) => {
+    const from = Number.parseInt(start.slice(channel, channel + 2), 16);
+    const to = Number.parseInt(end.slice(channel, channel + 2), 16);
+    const value =
+      totalAlpha === 0
+        ? (from + to) / 2
+        : (from * startAlpha + to * endAlpha) / totalAlpha;
+    return Math.round(value).toString(16).padStart(2, '0');
+  });
+  return (
+    withHexColorAlpha(`#${rgb.join('')}`, (totalAlpha / (2 * 255)) * 100) ??
+    start
+  );
+}
+
+/** Samples one stop halfway between the stops flanking the insertion position. */
+export function addGradientStop(
+  layers: readonly FillLayer[],
+  index: number,
+  stopIndex: number,
+  variables: Readonly<DesignVariables>,
+): FillLayer[] {
+  return replaceFillLayer(layers, index, (layer) => {
+    if (
+      layer.type !== 'gradient' ||
+      layer.gradientType === 'mesh' ||
+      layer.stops.length < 2 ||
+      !Number.isInteger(stopIndex) ||
+      stopIndex < 0 ||
+      stopIndex > layer.stops.length
+    ) {
+      return layer;
+    }
+    const { stops } = layer;
+    const before = stops[Math.max(0, stopIndex - 1)];
+    const after = stops[Math.min(stopIndex, stops.length - 1)];
+    const startOffset =
+      stopIndex === 0 ? 0 : resolveVariableValue(before.offset, variables);
+    const endOffset =
+      stopIndex === stops.length
+        ? 1
+        : resolveVariableValue(after.offset, variables);
+    const startColor = resolveVariableValue(before.color, variables);
+    const endColor = resolveVariableValue(after.color, variables);
+    if (
+      typeof startOffset !== 'number' ||
+      typeof endOffset !== 'number' ||
+      startOffset > endOffset ||
+      typeof startColor !== 'string' ||
+      typeof endColor !== 'string'
+    ) {
+      return layer;
+    }
+    const startHex = normalizeHexColor(startColor);
+    const endHex = normalizeHexColor(endColor);
+    if (startHex === undefined || endHex === undefined) return layer;
+    const stop: GradientStop = {
+      offset: (startOffset + endOffset) / 2,
+      color: interpolateGradientStopColor(startHex, endHex),
+    };
+    return {
+      ...layer,
+      stops: [...stops.slice(0, stopIndex), stop, ...stops.slice(stopIndex)],
+    };
+  });
+}
+
+/** Removes a stop from a gradient with at least three stops. */
+export function removeGradientStop(
+  layers: readonly FillLayer[],
+  index: number,
+  stopIndex: number,
+): FillLayer[] {
+  return replaceFillLayer(layers, index, (layer) =>
+    layer.type === 'gradient' &&
+    layer.gradientType !== 'mesh' &&
+    layer.stops.length > 2 &&
+    Number.isInteger(stopIndex) &&
+    stopIndex >= 0 &&
+    stopIndex < layer.stops.length
+      ? { ...layer, stops: layer.stops.filter((_, i) => i !== stopIndex) }
+      : layer,
+  );
 }
 
 /** Replaces one mesh vertex's position, color, or both. */
