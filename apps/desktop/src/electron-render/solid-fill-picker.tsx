@@ -233,7 +233,7 @@ function PickerHexField({
   );
 }
 
-function FillTypeIcon({ type }: { type: FillLayer['type'] }) {
+export function FillTypeIcon({ type }: { type: FillLayer['type'] }) {
   if (type === 'color') {
     return <span className="size-3.5 rounded-[3px] bg-current" />;
   }
@@ -305,7 +305,10 @@ export function FillPickerTabs({
                 <TooltipContent
                   side="top"
                   sideOffset={25}
-                  className="relative grid h-7 w-[58px] place-items-center overflow-visible bg-[#1C1C1F] p-0 text-[11.5px] text-white after:absolute after:top-full after:left-1/2 after:-translate-x-1/2 after:border-x-4 after:border-x-transparent after:border-t-[6px] after:border-t-[#1C1C1F] data-[side=bottom]:after:top-auto data-[side=bottom]:after:bottom-full data-[side=bottom]:after:rotate-180"
+                  className={cn(
+                    'relative grid h-7 place-items-center overflow-visible bg-[#1C1C1F] p-0 text-[11.5px] text-white after:absolute after:top-full after:left-1/2 after:-translate-x-1/2 after:border-x-4 after:border-x-transparent after:border-t-[6px] after:border-t-[#1C1C1F] data-[side=bottom]:after:top-auto data-[side=bottom]:after:bottom-full data-[side=bottom]:after:rotate-180',
+                    type === 'shader' ? 'w-[70px]' : 'w-[58px]',
+                  )}
                 >
                   {type === 'color' ? '颜色' : label}
                 </TooltipContent>

@@ -6,17 +6,12 @@ import {
 import {
   DEFAULT_IMAGE_FIT_MODE,
   IMAGE_FIT_MODES,
-  SHADER_UNIFORM_TYPES,
-  addShaderUniform,
   addSolidFillLayer,
   cloneFillLayers,
   fillStructure,
   moveFillLayer,
   normalizeHexColor,
   removeFillLayer,
-  removeShaderUniform,
-  renameShaderUniform,
-  resolveShaderUniforms,
   sameFillStructure,
   setFillLayerColor,
   setFillLayerImageMode,
@@ -29,17 +24,13 @@ import {
   setGradientRadius,
   setGradientRotation,
   setShaderUniformComponent,
-  setShaderUniformType,
   setShaderUniformValue,
-  shaderUniformTypeOfValue,
   type ElementPreview,
   type FillLayer,
   type GradientFillLayer,
   type ImageFillLayer,
   type ImageFitMode,
   type ShaderFillLayer,
-  type ShaderUniformType,
-  type ShaderUniformValue,
 } from '@design-ai/editor-core';
 import { Eye, GripVertical, Image, Minus, Plus, Upload } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -68,10 +59,21 @@ import {
   GradientFillPicker,
   GradientPreviewPaint,
 } from './gradient-fill-picker';
-import { CONTROL_CLASS, INPUT_CLASS, UNIT_CLASS } from './inspector-styles';
+import { CONTROL_CLASS, UNIT_CLASS } from './inspector-styles';
 import { displayNumber } from './lib/format';
+import {
+  ResourceUrlField,
+  type ResourceUrlFieldProps,
+} from './resource-url-field';
+import { ShaderContent } from './shader-content';
+import { ShaderUniformFields } from './shader-uniform-fields';
+
 import { resolvedNumber } from './property-context';
-import { FillPickerTabs, SolidFillPicker } from './solid-fill-picker';
+import {
+  FillPickerTabs,
+  FillTypeIcon,
+  SolidFillPicker,
+} from './solid-fill-picker';
 import { useDraftInput, type DraftParseResult } from './use-draft-input';
 
 const FILL_SECTION_CLASS =
@@ -82,17 +84,11 @@ const FILL_FIELD_CLASS =
   'flex h-[30px] min-w-0 items-center rounded-md bg-[#F4F4F5] px-1.5 text-[11.5px]/[14px] text-[#1C1C1F] focus-within:ring-1 focus-within:ring-ring';
 const FILL_ROW_ACTION_CLASS =
   'flex shrink-0 items-center justify-center text-[#9A9AA0] group-hover/fill:text-[#3A3A40]';
-const ROW_HEADER_CLASS = 'flex items-center justify-between gap-1';
-const LAYER_KIND_CLASS = 'text-[11px] font-medium text-[#777777]';
 const ROW_CONTROLS_CLASS = 'flex min-w-0 items-center gap-1';
 const PERCENT_LABEL_CLASS =
   'flex min-w-0 flex-1 items-center gap-1 rounded border border-[#E4E4E4] bg-white px-1.5';
 const PERCENT_INPUT_CLASS =
   'min-w-0 flex-1 bg-transparent py-0.5 text-[12px] text-[#171717] outline-none';
-const ICON_BUTTON_CLASS =
-  'flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-[#6B7280] hover:bg-[#ECEDEF] disabled:cursor-not-allowed disabled:opacity-40';
-const ADD_BUTTON_CLASS =
-  'flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-[#6B7280] hover:bg-[#ECEDEF]';
 
 const SELECT_CLASS =
   'min-w-0 flex-1 cursor-pointer rounded border border-[#E4E4E4] bg-white px-1.5 py-0.5 text-[11px] text-[#333333] outline-none';
@@ -112,26 +108,6 @@ function blurFocusedInput(container: HTMLElement | null) {
     focused.blur();
   }
 }
-
-const SHADER_UNIFORM_TYPE_LABELS: Readonly<Record<ShaderUniformType, string>> =
-  {
-    number: '数值',
-    boolean: '布尔',
-    vector2: '二维向量',
-    vector3: '三维向量',
-    vector4: '四维向量',
-  };
-
-const SHADER_UNIFORM_VECTOR_SIZE: Readonly<Record<ShaderUniformType, number>> =
-  {
-    number: 1,
-    boolean: 1,
-    vector2: 2,
-    vector3: 3,
-    vector4: 4,
-  };
-
-const VECTOR_COMPONENT_LABELS = ['X', 'Y', 'Z', 'W'] as const;
 
 /** Resolved color of one solid fill layer, or undefined for other layer types. */
 function resolvedColor(
@@ -229,17 +205,6 @@ function firstValue<T>(values: readonly T[]): T {
     throw new Error('多选填充控件需要至少一个选中元素');
   }
   return values[0];
-}
-
-/** Parses one finite shader uniform number keystroke. */
-function parseUniformNumber(text: string): DraftParseResult<number> {
-  if (text.trim() === '') {
-    return { status: 'invalid' };
-  }
-  const parsed = Number(text);
-  return Number.isFinite(parsed)
-    ? { status: 'valid', value: parsed }
-    : { status: 'invalid' };
 }
 
 /** Parses one 0–100 percentage keystroke; empty clears the field. */
@@ -368,137 +333,9 @@ function FillHexField({
   );
 }
 
-interface ResourceUrlFieldProps {
-  label: string;
-  testId: string;
-  /** Stored reference; empty while the layer is still a draft. */
-  url: string;
-  /** Whether the selected elements hold different references. */
-  mixed?: boolean;
-  /** Committed element identity; a new object discards the local draft. */
-  resetKey: unknown;
-  onPreview: (url: string) => void;
-  onCommit: () => void;
-  /** Clears the local draft and the session preview. */
-  onCancel: () => void;
-  /** Drops the session preview but keeps the uncommitted resource draft. */
-  onEmpty: () => void;
-  /** Placeholder shown while the resource reference is empty. */
-  placeholder?: string;
-  /** Displays the address as an unlabeled field in the shared picker. */
-  inPicker?: boolean;
-}
-
-/**
- * Local asset reference editor shared by image and shader layers. A non-empty
- * reference previews as it is typed and commits on Enter or blur; an empty
- * field keeps the layer as a draft without writing it to the design.
- */
-function ResourceUrlField({
-  label,
-  testId,
-  url,
-  mixed = false,
-  resetKey,
-  onPreview,
-  onCommit,
-  onCancel,
-  onEmpty,
-  placeholder,
-  inPicker = false,
-}: ResourceUrlFieldProps) {
-  const [draft, setDraftState] = useState<string | null>(null);
-  const draftRef = useRef<string | null>(null);
-  const cancelledRef = useRef(false);
-
-  useEffect(() => {
-    draftRef.current = null;
-    cancelledRef.current = false;
-    setDraftState(null);
-  }, [resetKey]);
-
-  const setDraft = (next: string | null) => {
-    draftRef.current = next;
-    setDraftState(next);
-  };
-
-  const preview = (text: string) => {
-    cancelledRef.current = false;
-    setDraft(text);
-    const trimmed = text.trim();
-    if (trimmed === '') {
-      onEmpty();
-    } else {
-      onPreview(trimmed);
-    }
-  };
-
-  const commit = () => {
-    if (draftRef.current === null) {
-      return;
-    }
-    const trimmed = draftRef.current.trim();
-    // Without a resource the layer stays an uncommitted draft.
-    if (trimmed === '') {
-      onEmpty();
-      return;
-    }
-    onPreview(trimmed);
-    onCommit();
-    setDraft(null);
-  };
-
-  const cancel = () => {
-    cancelledRef.current = true;
-    setDraft(null);
-    onCancel();
-  };
-
-  return (
-    <label className={inPicker ? 'flex min-w-0 flex-1' : CONTROL_CLASS}>
-      {inPicker ? null : <span className="shrink-0">{label}</span>}
-      <input
-        type="text"
-        aria-label={label}
-        data-testid={testId}
-        value={draft ?? (mixed ? '' : url)}
-        placeholder={mixed ? '混合' : placeholder}
-        spellCheck={false}
-        onChange={(event) => preview(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') {
-            event.preventDefault();
-            commit();
-            event.currentTarget.blur();
-            return;
-          }
-          if (event.key === 'Escape') {
-            event.preventDefault();
-            event.stopPropagation();
-            cancel();
-            event.currentTarget.blur();
-          }
-        }}
-        onBlur={() => {
-          if (cancelledRef.current) {
-            cancelledRef.current = false;
-            return;
-          }
-          commit();
-        }}
-        className={
-          inPicker
-            ? 'h-8 w-full min-w-0 rounded-lg bg-[#F4F4F5] px-2.5 text-[11.5px] text-[#1C1C1F] placeholder:text-[#A5A5AB]'
-            : INPUT_CLASS
-        }
-      />
-    </label>
-  );
-}
-
 interface ImageFillPickerProps extends Omit<
   ResourceUrlFieldProps,
-  'label' | 'testId' | 'placeholder' | 'inPicker'
+  'label' | 'testId' | 'placeholder'
 > {
   number: number;
   mode: ImageFitMode | '';
@@ -559,7 +396,6 @@ function ImageFillPicker({
             label={`第 ${number} 层图片地址`}
             testId={`fill-image-url-${number}`}
             placeholder="图片路径或 URL"
-            inPicker
           />
           <button
             type="button"
@@ -576,33 +412,30 @@ function ImageFillPicker({
   );
 }
 
-interface FillResourceErrorProps {
-  /** Resource kind the failure belongs to, used by the test ids. */
-  kind: 'image' | 'shader';
+interface ImageResourceErrorProps {
   /** Display number of the layer, counted from the visual top. */
   number: number;
   message: string;
   onRetry: () => void;
 }
 
-/** Failure reason and retry entry for one image or shader layer. */
-function FillResourceError({
-  kind,
+/** Failure reason and retry entry for one image layer. */
+function ImageResourceError({
   number,
   message,
   onRetry,
-}: FillResourceErrorProps) {
+}: ImageResourceErrorProps) {
   return (
     <div className="flex flex-col gap-1">
       <span
-        data-testid={`fill-${kind}-error-${number}`}
+        data-testid={`fill-image-error-${number}`}
         className={FILL_ERROR_CLASS}
       >
         {message}
       </span>
       <button
         type="button"
-        data-testid={`fill-${kind}-retry-${number}`}
+        data-testid={`fill-image-retry-${number}`}
         onClick={onRetry}
         className={`${SMALL_BUTTON_CLASS} self-start`}
       >
@@ -846,424 +679,6 @@ function GradientGeometryFields({
   }
 }
 
-interface ShaderUniformNumberFieldProps {
-  label: string;
-  testId: string;
-  value: number;
-  /** Whether the selected elements hold different values. */
-  mixed?: boolean;
-  resetKey: unknown;
-  /** Short visible name for one vector component. */
-  prefix?: string;
-  onPreview: (value: number) => void;
-  onCommit: () => void;
-  onCancel: () => void;
-}
-
-/** Finite numeric input for one shader uniform component. */
-function ShaderUniformNumberField({
-  label,
-  testId,
-  value,
-  mixed = false,
-  resetKey,
-  prefix,
-  onPreview,
-  onCommit,
-  onCancel,
-}: ShaderUniformNumberFieldProps) {
-  const { draft, invalid, handleChange, handleKeyDown, handleBlur } =
-    useDraftInput({
-      resetKey,
-      parse: parseUniformNumber,
-      onPreview,
-      onCommit,
-      onCancel,
-    });
-
-  return (
-    <label
-      className={`${PERCENT_LABEL_CLASS} ${invalid ? 'border-destructive' : ''}`}
-    >
-      {prefix === undefined ? null : (
-        <span
-          aria-hidden="true"
-          className="shrink-0 text-[10px] text-[#8A8C93]"
-        >
-          {prefix}
-        </span>
-      )}
-      <input
-        type="number"
-        aria-label={label}
-        aria-invalid={invalid || undefined}
-        data-testid={testId}
-        step="any"
-        placeholder={mixed ? '混合' : undefined}
-        value={draft ?? (mixed ? '' : displayNumber(value))}
-        onChange={handleChange}
-        onKeyDown={handleKeyDown}
-        onBlur={handleBlur}
-        className={PERCENT_INPUT_CLASS}
-      />
-    </label>
-  );
-}
-
-/** Why a typed uniform name cannot be applied, if it cannot. */
-function shaderUniformNameError(
-  text: string,
-  current: string,
-  names: readonly string[],
-): string | undefined {
-  const trimmed = text.trim();
-  if (trimmed === '') {
-    return '参数名不能为空';
-  }
-  if (trimmed !== current && names.includes(trimmed)) {
-    return '参数名不能重复';
-  }
-  return undefined;
-}
-
-interface ShaderUniformNameFieldProps {
-  name: string;
-  names: readonly string[];
-  label: string;
-  testId: string;
-  resetKey: unknown;
-  onRename: (from: string, to: string) => void;
-}
-
-/**
- * Renames one uniform on Enter or blur. Empty and duplicate names stay in the
- * input with an explanation and never reach the design.
- */
-function ShaderUniformNameField({
-  name,
-  names,
-  label,
-  testId,
-  resetKey,
-  onRename,
-}: ShaderUniformNameFieldProps) {
-  const [draft, setDraftState] = useState<string | null>(null);
-  const draftRef = useRef<string | null>(null);
-
-  const setDraft = (next: string | null) => {
-    draftRef.current = next;
-    setDraftState(next);
-  };
-
-  useEffect(() => {
-    draftRef.current = null;
-    setDraftState(null);
-  }, [resetKey]);
-
-  const error =
-    draft === null ? undefined : shaderUniformNameError(draft, name, names);
-
-  /** Applies the typed name when it is valid; returns whether it applied. */
-  const commit = (): boolean => {
-    const current = draftRef.current;
-    if (
-      current === null ||
-      shaderUniformNameError(current, name, names) !== undefined
-    ) {
-      return false;
-    }
-    const next = current.trim();
-    setDraft(null);
-    if (next !== name) {
-      onRename(name, next);
-    }
-    return true;
-  };
-
-  return (
-    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-      <label
-        className={`${CONTROL_CLASS} min-w-0 ${
-          error === undefined ? '' : 'border-destructive'
-        }`}
-      >
-        <input
-          type="text"
-          aria-label={label}
-          aria-invalid={error === undefined ? undefined : true}
-          data-testid={testId}
-          value={draft ?? name}
-          spellCheck={false}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              if (commit()) {
-                event.currentTarget.blur();
-              }
-              return;
-            }
-            if (event.key === 'Escape') {
-              event.preventDefault();
-              event.stopPropagation();
-              setDraft(null);
-              event.currentTarget.blur();
-            }
-          }}
-          onBlur={() => {
-            if (draftRef.current === null) {
-              return;
-            }
-            if (!commit()) {
-              setDraft(null);
-            }
-          }}
-          className={INPUT_CLASS}
-        />
-      </label>
-      {error === undefined ? null : (
-        <span
-          data-testid={`${testId}-error`}
-          className="text-[10px] text-destructive"
-        >
-          {error}
-        </span>
-      )}
-    </div>
-  );
-}
-
-interface ShaderFillFieldsProps {
-  /** First selected element's layer, used for the displayed fields. */
-  layer: ShaderFillLayer;
-  /** The same stored layer index from every selected element. */
-  layers: readonly ShaderFillLayer[];
-  /** Display number of the layer, counted from the visual top. */
-  number: number;
-  /** Stored bottom-to-top index used by the layer helpers. */
-  storageIndex: number;
-  variables: Readonly<DesignVariables>;
-  /** Committed element identity; a new object discards local drafts. */
-  resetKey: unknown;
-  /** Applies one previewed edit to every selected element's own layers. */
-  onPreviewEdit: (transform: FillTransform) => void;
-  /** Applies a structural uniform edit as one history step. */
-  onApplyEdit: (transform: FillTransform) => void;
-  onCommit: () => void;
-  onCancel: () => void;
-}
-
-/** Uniform names, types and values for one shader fill layer. */
-function ShaderFillFields({
-  layer,
-  layers,
-  number,
-  storageIndex,
-  variables,
-  resetKey,
-  onPreviewEdit,
-  onApplyEdit,
-  onCommit,
-  onCancel,
-}: ShaderFillFieldsProps) {
-  const entries = Object.entries(layer.uniforms ?? {});
-  const names = entries.map(([name]) => name);
-  // Resolve every selected element's uniforms once for all displayed fields.
-  const resolvedUniforms = layers.map(
-    (currentLayer) =>
-      resolveShaderUniforms(currentLayer.uniforms, variables) ?? {},
-  );
-  const valuesOf = (name: string) =>
-    resolvedUniforms.map((uniforms) => uniforms[name]);
-
-  const updateValue = (name: string, value: ShaderUniformValue) => {
-    onPreviewEdit((current) =>
-      setShaderUniformValue(current, storageIndex, name, value),
-    );
-  };
-
-  return (
-    <div className="flex flex-col gap-1">
-      <div className={ROW_HEADER_CLASS}>
-        <span className={LAYER_KIND_CLASS}>参数</span>
-        <ControlTooltip content="添加参数">
-          <button
-            type="button"
-            aria-label={`添加第 ${number} 层参数`}
-            data-testid={`shader-uniform-add-${number}`}
-            onClick={() =>
-              onApplyEdit((current) => addShaderUniform(current, storageIndex))
-            }
-            className={ADD_BUTTON_CLASS}
-          >
-            <Plus size={12} />
-          </button>
-        </ControlTooltip>
-      </div>
-
-      {entries.map(([name, value], uniformIndex) => {
-        const row = uniformIndex + 1;
-        const type = shaderUniformTypeOfValue(value);
-        const uniformTypes = layers.map((currentLayer) =>
-          shaderUniformTypeOfValue(currentLayer.uniforms?.[name]),
-        );
-        const typeMixed = mixedValues(uniformTypes);
-        const resolvedValues = valuesOf(name);
-        const resolved = firstValue(resolvedValues);
-        const valueMixed = typeMixed || mixedValues(resolvedValues);
-        const valueLabel = `第 ${number} 层参数 ${row} 值`;
-        const valueTestId = `shader-uniform-value-${number}-${row}`;
-        const vectorSize =
-          type === undefined ? 0 : SHADER_UNIFORM_VECTOR_SIZE[type];
-        const numbers = Array.isArray(resolved) ? resolved : [];
-        const componentValues = (componentIndex: number) =>
-          resolvedValues.map((resolvedValue) =>
-            Array.isArray(resolvedValue)
-              ? resolvedValue[componentIndex]
-              : undefined,
-          );
-        return (
-          <div
-            key={uniformIndex}
-            data-testid={`shader-uniform-${number}-${row}`}
-            className="flex flex-col gap-1 rounded border border-[#ECEDEF] p-1.5"
-          >
-            <div className={ROW_CONTROLS_CLASS}>
-              <ShaderUniformNameField
-                name={name}
-                names={names}
-                label={`第 ${number} 层参数 ${row} 名称`}
-                testId={`shader-uniform-name-${number}-${row}`}
-                resetKey={resetKey}
-                onRename={(from, to) =>
-                  onApplyEdit((current) =>
-                    renameShaderUniform(current, storageIndex, from, to),
-                  )
-                }
-              />
-              <select
-                aria-label={`第 ${number} 层参数 ${row} 类型`}
-                data-testid={`shader-uniform-type-${number}-${row}`}
-                value={typeMixed ? '' : (type ?? 'number')}
-                onChange={(event) => {
-                  if (event.target.value === '') {
-                    return;
-                  }
-                  onApplyEdit((current) =>
-                    setShaderUniformType(
-                      current,
-                      storageIndex,
-                      name,
-                      event.target.value as ShaderUniformType,
-                    ),
-                  );
-                }}
-                className={SELECT_CLASS}
-              >
-                {typeMixed ? <option value="">混合</option> : null}
-                {SHADER_UNIFORM_TYPES.map((uniformType) => (
-                  <option key={uniformType} value={uniformType}>
-                    {SHADER_UNIFORM_TYPE_LABELS[uniformType]}
-                  </option>
-                ))}
-              </select>
-              <ControlTooltip content="删除参数">
-                <button
-                  type="button"
-                  aria-label={`删除第 ${number} 层参数 ${row}`}
-                  data-testid={`shader-uniform-remove-${number}-${row}`}
-                  onClick={() =>
-                    onApplyEdit((current) =>
-                      removeShaderUniform(current, storageIndex, name),
-                    )
-                  }
-                  className={ICON_BUTTON_CLASS}
-                >
-                  <Minus size={12} />
-                </button>
-              </ControlTooltip>
-            </div>
-
-            {type === 'boolean' ? (
-              <div className={ROW_CONTROLS_CLASS}>
-                <input
-                  type="checkbox"
-                  aria-label={valueLabel}
-                  data-testid={valueTestId}
-                  checked={resolved === true}
-                  onChange={(event) =>
-                    onApplyEdit((current) =>
-                      setShaderUniformValue(
-                        current,
-                        storageIndex,
-                        name,
-                        event.target.checked,
-                      ),
-                    )
-                  }
-                  className="size-3.5 accent-[#0066FF]"
-                />
-                {valueMixed ? (
-                  <span className="text-[10px] text-[#8A8C93]">混合</span>
-                ) : null}
-              </div>
-            ) : null}
-
-            {type === 'number' ? (
-              <div className={ROW_CONTROLS_CLASS}>
-                <ShaderUniformNumberField
-                  label={valueLabel}
-                  testId={valueTestId}
-                  value={typeof resolved === 'number' ? resolved : 0}
-                  mixed={valueMixed}
-                  resetKey={resetKey}
-                  onPreview={(next) => updateValue(name, next)}
-                  onCommit={onCommit}
-                  onCancel={onCancel}
-                />
-              </div>
-            ) : null}
-
-            {type !== undefined && vectorSize > 1 ? (
-              <div className={ROW_CONTROLS_CLASS}>
-                {VECTOR_COMPONENT_LABELS.slice(0, vectorSize).map(
-                  (component, componentIndex) => {
-                    const components = componentValues(componentIndex);
-                    return (
-                      <ShaderUniformNumberField
-                        key={component}
-                        label={`${valueLabel} ${component}`}
-                        testId={`${valueTestId}-${component.toLowerCase()}`}
-                        prefix={component}
-                        value={numbers[componentIndex] ?? 0}
-                        mixed={typeMixed || mixedValues(components)}
-                        resetKey={resetKey}
-                        onPreview={(next) =>
-                          onPreviewEdit((current) =>
-                            setShaderUniformComponent(
-                              current,
-                              storageIndex,
-                              name,
-                              componentIndex,
-                              next,
-                            ),
-                          )
-                        }
-                        onCommit={onCommit}
-                        onCancel={onCancel}
-                      />
-                    );
-                  },
-                )}
-              </div>
-            ) : null}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 /** Image and shader assets shared by the inspector's fill controls. */
 export interface FillAssetControlProps {
   /** Image load failures keyed by the stored reference. */
@@ -1335,7 +750,6 @@ export function FillPropertyControl({
   } | null>(null);
   const pickerContents = useRef(new Map<number, HTMLDivElement>());
   const pickerEditBase = useRef<{ layers: FillLayer[][] | null } | null>(null);
-  const typeFocusIndex = useRef<number | null>(null);
   const [openPicker, setOpenPicker] = useState<number | null>(null);
   const [unifyOpen, setUnifyOpen] = useState(false);
   const [unifySourceId, setUnifySourceId] = useState<string | null>(null);
@@ -1485,13 +899,8 @@ export function FillPropertyControl({
    * resource exists, so an empty resource fill never reaches the document or
    * its history.
    */
-  const changeLayerType = (
-    storageIndex: number,
-    type: FillLayer['type'],
-    keepPickerOpen = false,
-  ) => {
+  const changeLayerType = (storageIndex: number, type: FillLayer['type']) => {
     pickerEditBase.current = null;
-    setOpenPicker(keepPickerOpen ? storageIndex : null);
     applyStructural((current) => setFillLayerType(current, storageIndex, type));
   };
 
@@ -1502,16 +911,14 @@ export function FillPropertyControl({
     applyStructural((current) => moveFillLayer(current, from, to));
   };
 
+  const selectionStillMatches = () =>
+    elementsRef.current.length === elements.length &&
+    elements.every((element, index) => elementsRef.current[index] === element);
+
   /** Copies the chosen local image and commits the reference as one edit. */
   const chooseLocalImage = async (storageIndex: number) => {
     const chosen = await onChooseImage();
-    if (
-      chosen === undefined ||
-      elementsRef.current.length !== elements.length ||
-      elements.some((element, index) => elementsRef.current[index] !== element)
-    ) {
-      return;
-    }
+    if (chosen === undefined || !selectionStillMatches()) return;
     applyCommit((current) =>
       setFillLayerImageUrl(current, storageIndex, chosen),
     );
@@ -1833,131 +1240,185 @@ export function FillPropertyControl({
                 </button>
               ) : null}
               <div className={cn(FILL_FIELD_CLASS, 'flex-1 gap-[7px]')}>
-                {layer.type !== 'shader' ? (
-                  <>
-                    <Popover
-                      open={openPicker === storageIndex}
-                      onOpenChange={(open) => {
-                        if (!open && openPicker === storageIndex)
-                          cancelPickerEdit();
-                        setOpenPicker((current) =>
-                          open
-                            ? storageIndex
-                            : current === storageIndex
-                              ? null
-                              : current,
-                        );
-                      }}
-                    >
-                      <PopoverTrigger asChild>
-                        <button
-                          type="button"
-                          aria-label={`第 ${number} 层${layer.type === 'image' ? '图片填充' : layer.type === 'gradient' ? '渐变填充' : '颜色'}`}
-                          data-testid={`fill-${layer.type}-${number}`}
-                          className={cn(
-                            'flex min-w-0 cursor-pointer items-center gap-[7px]',
-                            layer.type !== 'color' && 'flex-1',
-                          )}
-                        >
-                          {layer.type === 'image' ? (
-                            <>
-                              <Image size={18} aria-hidden="true" />
-                              图片
-                            </>
-                          ) : layer.type === 'gradient' ? (
-                            <>
-                              <GradientPreviewPaint
-                                layer={layer}
-                                variables={variables}
-                                className="size-[18px] shrink-0 rounded-full shadow-[inset_0_0_0_1px_#0000001a]"
-                              />
-                              渐变
-                            </>
-                          ) : (
-                            <span
-                              aria-hidden="true"
-                              className="size-[18px] shrink-0 rounded-full shadow-[inset_0_0_0_1px_#0000001a]"
-                              style={{
-                                backgroundColor:
-                                  normalizeHexColor(color) ?? '#000000',
-                              }}
-                            />
-                          )}
-                        </button>
-                      </PopoverTrigger>
-                      <PopoverContent
-                        ref={(content) => {
-                          if (content === null)
-                            pickerContents.current.delete(storageIndex);
-                          else
-                            pickerContents.current.set(storageIndex, content);
-                        }}
-                        data-testid="fill-picker"
-                        aria-label="取色器"
-                        side="left"
-                        align="start"
-                        sideOffset={20}
-                        collisionPadding={8}
+                <>
+                  <Popover
+                    open={openPicker === storageIndex}
+                    onOpenChange={(open) => {
+                      if (!open && openPicker === storageIndex)
+                        cancelPickerEdit();
+                      setOpenPicker((current) =>
+                        open
+                          ? storageIndex
+                          : current === storageIndex
+                            ? null
+                            : current,
+                      );
+                    }}
+                  >
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
+                        aria-label={`第 ${number} 层${
+                          layer.type === 'image'
+                            ? '图片填充'
+                            : layer.type === 'shader'
+                              ? '着色器填充'
+                              : layer.type === 'gradient'
+                                ? '渐变填充'
+                                : '颜色'
+                        }`}
+                        data-testid={`fill-${layer.type}-${number}`}
                         className={cn(
-                          'w-[272px] max-w-[var(--radix-popover-content-available-width)] max-h-[var(--radix-popover-content-available-height)] overflow-auto rounded-[14px] border-0 bg-white p-0 shadow-[0_6px_22px_#00000014] inset-ring inset-ring-[#ECECEE]',
-                          layer.type === 'image' &&
-                            '[&_[role=group]_button[aria-pressed=true]]:shadow-[inset_0_0_0_1px_#E7E7EA,0_1px_2px_#00000014]',
+                          'flex min-w-0 cursor-pointer items-center gap-[7px]',
+                          layer.type !== 'color' && 'flex-1',
                         )}
-                        onOpenAutoFocus={(event) => {
-                          event.preventDefault();
-                          pickerContents.current.get(storageIndex)?.focus();
-                        }}
-                        onCloseAutoFocus={(event) => {
-                          // Keep focus in the newly opened picker when changing rows.
-                          if (
-                            [...pickerContents.current.values()].some(
-                              (content) => content.dataset.state === 'open',
-                            )
-                          ) {
-                            event.preventDefault();
-                          }
-                        }}
-                        onEscapeKeyDown={cancelPickerEdit}
-                        onInteractOutside={() =>
-                          blurFocusedInput(
-                            pickerContents.current.get(storageIndex) ?? null,
-                          )
-                        }
                       >
-                        <FillPickerTabs
-                          activeType={layer.type}
-                          onTypeChange={(type) => {
-                            const keepOpen = type !== 'shader';
-                            if (keepOpen)
-                              pickerContents.current.get(storageIndex)?.focus();
-                            else typeFocusIndex.current = storageIndex;
-                            changeLayerType(storageIndex, type, keepOpen);
-                          }}
-                        />
                         {layer.type === 'image' ? (
-                          <ImageFillPicker
-                            number={number}
-                            mode={
-                              imageModeMixed
-                                ? ''
-                                : (imageModes[0] ?? DEFAULT_IMAGE_FIT_MODE)
-                            }
-                            onModeChange={(mode) =>
-                              applyCommit((current) =>
-                                setFillLayerImageMode(
-                                  current,
-                                  storageIndex,
-                                  mode,
-                                ),
-                              )
-                            }
-                            url={imageUrl}
-                            mixed={imageUrlMixed}
+                          <>
+                            <Image size={18} aria-hidden="true" />
+                            图片
+                          </>
+                        ) : layer.type === 'shader' ? (
+                          <>
+                            <FillTypeIcon type="shader" />
+                            着色器
+                          </>
+                        ) : layer.type === 'gradient' ? (
+                          <>
+                            <GradientPreviewPaint
+                              layer={layer}
+                              variables={variables}
+                              className="size-[18px] shrink-0 rounded-full shadow-[inset_0_0_0_1px_#0000001a]"
+                            />
+                            渐变
+                          </>
+                        ) : (
+                          <span
+                            aria-hidden="true"
+                            className="size-[18px] shrink-0 rounded-full shadow-[inset_0_0_0_1px_#0000001a]"
+                            style={{
+                              backgroundColor:
+                                normalizeHexColor(color) ?? '#000000',
+                            }}
+                          />
+                        )}
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent
+                      ref={(content) => {
+                        if (content === null)
+                          pickerContents.current.delete(storageIndex);
+                        else pickerContents.current.set(storageIndex, content);
+                      }}
+                      data-testid="fill-picker"
+                      aria-label="取色器"
+                      side="left"
+                      align="start"
+                      sideOffset={20}
+                      collisionPadding={8}
+                      className={cn(
+                        'w-[272px] max-w-[var(--radix-popover-content-available-width)] max-h-[var(--radix-popover-content-available-height)] overflow-auto rounded-[14px] border-0 bg-white p-0 shadow-[0_6px_22px_#00000014] inset-ring inset-ring-[#ECECEE]',
+                        (layer.type === 'image' || layer.type === 'shader') &&
+                          '[&_[role=group]_button[aria-pressed=true]]:shadow-[inset_0_0_0_1px_#E7E7EA,0_1px_2px_#00000014]',
+                      )}
+                      onOpenAutoFocus={(event) => {
+                        event.preventDefault();
+                        pickerContents.current.get(storageIndex)?.focus();
+                      }}
+                      onCloseAutoFocus={(event) => {
+                        // Keep focus in the newly opened picker when changing rows.
+                        if (
+                          [...pickerContents.current.values()].some(
+                            (content) => content.dataset.state === 'open',
+                          )
+                        ) {
+                          event.preventDefault();
+                        }
+                      }}
+                      onEscapeKeyDown={(event) => {
+                        if (
+                          layer.type === 'shader' &&
+                          event.target instanceof HTMLInputElement &&
+                          (event.target.type === 'text' ||
+                            event.target.type === 'number') &&
+                          pickerContents.current
+                            .get(storageIndex)
+                            ?.contains(event.target)
+                        ) {
+                          event.preventDefault();
+                          return;
+                        }
+                        cancelPickerEdit();
+                      }}
+                      onInteractOutside={() =>
+                        blurFocusedInput(
+                          pickerContents.current.get(storageIndex) ?? null,
+                        )
+                      }
+                    >
+                      <FillPickerTabs
+                        activeType={layer.type}
+                        onTypeChange={(type) => {
+                          pickerContents.current.get(storageIndex)?.focus();
+                          changeLayerType(storageIndex, type);
+                        }}
+                      />
+                      {layer.type === 'image' ? (
+                        <ImageFillPicker
+                          number={number}
+                          mode={
+                            imageModeMixed
+                              ? ''
+                              : (imageModes[0] ?? DEFAULT_IMAGE_FIT_MODE)
+                          }
+                          onModeChange={(mode) =>
+                            applyCommit((current) =>
+                              setFillLayerImageMode(
+                                current,
+                                storageIndex,
+                                mode,
+                              ),
+                            )
+                          }
+                          url={imageUrl}
+                          mixed={imageUrlMixed}
+                          resetKey={resetKey}
+                          onPreview={(url) => {
+                            beginPickerEdit();
+                            applyPreview((current) =>
+                              setFillLayerImageUrl(current, storageIndex, url),
+                            );
+                          }}
+                          onCommit={commitPickerEdit}
+                          onCancel={cancelPickerEdit}
+                          onEmpty={cancelPickerEdit}
+                          onChoose={() => void chooseLocalImage(storageIndex)}
+                        />
+                      ) : layer.type === 'shader' ? (
+                        <div className="px-4 pt-3.5 pb-4">
+                          <ShaderContent
+                            label={`第 ${number} 层着色器地址`}
+                            testId={`fill-shader-url-${number}`}
+                            uploadLabel={`第 ${number} 层上传着色器`}
+                            url={shaderUrl}
+                            mixed={shaderUrlMixed}
                             resetKey={resetKey}
+                            error={shaderError}
+                            onRetry={onRetryShader}
                             onPreview={(url) => {
                               beginPickerEdit();
                               applyPreview((current) =>
-                                setFillLayerImageUrl(
+                                setFillLayerShaderUrl(
+                                  current,
+                                  storageIndex,
+                                  url,
+                                ),
+                              );
+                            }}
+                            onUpload={(url) => {
+                              if (!selectionStillMatches()) return;
+                              applyCommit((current) =>
+                                setFillLayerShaderUrl(
                                   current,
                                   storageIndex,
                                   url,
@@ -1967,86 +1428,85 @@ export function FillPropertyControl({
                             onCommit={commitPickerEdit}
                             onCancel={cancelPickerEdit}
                             onEmpty={cancelPickerEdit}
-                            onChoose={() => void chooseLocalImage(storageIndex)}
-                          />
-                        ) : layer.type === 'gradient' ? (
-                          <GradientFillPicker
-                            layer={layer}
-                            layers={gradientLayers}
-                            number={number}
-                            storageIndex={storageIndex}
-                            variables={variables}
-                            resetKey={resetKey}
-                            onTypeChange={(type) =>
-                              applyStructural((current) =>
-                                setGradientFillType(
-                                  current,
-                                  storageIndex,
-                                  type,
-                                ),
-                              )
-                            }
-                            onPreviewEdit={previewGradientEdit}
-                            onCommitEdit={applyCommit}
-                            onCommit={commitPickerEdit}
-                            onCancel={cancelPickerEdit}
-                          />
-                        ) : (
-                          <SolidFillPicker
-                            number={number}
-                            colors={colors}
-                            resetKey={resetKey}
-                            onPreview={previewColor}
-                            onCommit={commitPickerEdit}
-                            onCancel={cancelPickerEdit}
-                          />
-                        )}
-                      </PopoverContent>
-                    </Popover>
-                    {layer.type === 'color' ? (
-                      <FillHexField
-                        label={`第 ${number} 层 HEX`}
-                        testId={`fill-hex-${number}`}
-                        color={color}
-                        mixed={colorMixed}
-                        resetKey={resetKey}
-                        onPreview={(next) =>
-                          applyPreview((current) =>
-                            setFillLayerColor(current, storageIndex, next),
-                          )
-                        }
-                        onCommit={commitFill}
-                        onCancel={cancelFill}
-                      />
-                    ) : null}
-                  </>
-                ) : (
-                  <select
-                    ref={(select) => {
-                      if (
-                        select !== null &&
-                        typeFocusIndex.current === storageIndex
-                      ) {
-                        typeFocusIndex.current = null;
-                        select.focus();
+                          >
+                            <ShaderUniformFields
+                              labelPrefix={`第 ${number} 层参数`}
+                              uniforms={shaderLayers.map(
+                                (current) => current.uniforms,
+                              )}
+                              variables={variables}
+                              resetKey={resetKey}
+                              onPreview={(name, component, value) => {
+                                beginPickerEdit();
+                                applyPreview((current) =>
+                                  component === undefined
+                                    ? setShaderUniformValue(
+                                        current,
+                                        storageIndex,
+                                        name,
+                                        value,
+                                      )
+                                    : setShaderUniformComponent(
+                                        current,
+                                        storageIndex,
+                                        name,
+                                        component,
+                                        value,
+                                      ),
+                                );
+                              }}
+                              onCommit={commitPickerEdit}
+                              onCancel={cancelPickerEdit}
+                            />
+                          </ShaderContent>
+                        </div>
+                      ) : layer.type === 'gradient' ? (
+                        <GradientFillPicker
+                          layer={layer}
+                          layers={gradientLayers}
+                          number={number}
+                          storageIndex={storageIndex}
+                          variables={variables}
+                          resetKey={resetKey}
+                          onTypeChange={(type) =>
+                            applyStructural((current) =>
+                              setGradientFillType(current, storageIndex, type),
+                            )
+                          }
+                          onPreviewEdit={previewGradientEdit}
+                          onCommitEdit={applyCommit}
+                          onCommit={commitPickerEdit}
+                          onCancel={cancelPickerEdit}
+                        />
+                      ) : (
+                        <SolidFillPicker
+                          number={number}
+                          colors={colors}
+                          resetKey={resetKey}
+                          onPreview={previewColor}
+                          onCommit={commitPickerEdit}
+                          onCancel={cancelPickerEdit}
+                        />
+                      )}
+                    </PopoverContent>
+                  </Popover>
+                  {layer.type === 'color' ? (
+                    <FillHexField
+                      label={`第 ${number} 层 HEX`}
+                      testId={`fill-hex-${number}`}
+                      color={color}
+                      mixed={colorMixed}
+                      resetKey={resetKey}
+                      onPreview={(next) =>
+                        applyPreview((current) =>
+                          setFillLayerColor(current, storageIndex, next),
+                        )
                       }
-                    }}
-                    aria-label={`第 ${number} 层填充类型`}
-                    data-testid={`fill-type-${number}`}
-                    value={layer.type}
-                    onChange={(event) => {
-                      const type = event.currentTarget
-                        .value as FillLayer['type'];
-                      changeLayerType(storageIndex, type, type === 'image');
-                    }}
-                    className="min-w-0 flex-1 cursor-pointer bg-transparent outline-none"
-                  >
-                    <option value="color">纯色</option>
-                    <option value="gradient">渐变</option>
-                    <option value="image">图片</option>
-                    <option value="shader">着色器</option>
-                  </select>
-                )}
+                      onCommit={commitFill}
+                      onCancel={cancelFill}
+                    />
+                  ) : null}
+                </>
               </div>
               {opacityField}
               <button
@@ -2073,8 +1533,7 @@ export function FillPropertyControl({
                 <Minus size={14} />
               </button>
             </div>
-            {layer.type !== 'color' &&
-            (layer.type !== 'image' || imageError !== undefined) ? (
+            {layer.type === 'gradient' || imageError !== undefined ? (
               <div className="flex flex-col gap-1.5 px-3.5">
                 {layer.type === 'gradient' && layer.gradientType !== 'mesh' ? (
                   <GradientGeometryFields
@@ -2091,55 +1550,11 @@ export function FillPropertyControl({
                 ) : null}
 
                 {imageError !== undefined ? (
-                  <FillResourceError
-                    kind="image"
+                  <ImageResourceError
                     number={number}
                     message={imageError}
                     onRetry={onRetryImage}
                   />
-                ) : null}
-
-                {layer.type === 'shader' && shaderLayers[0] !== undefined ? (
-                  <>
-                    <div className={ROW_CONTROLS_CLASS}>
-                      <ResourceUrlField
-                        label={`第 ${number} 层着色器地址`}
-                        testId={`fill-shader-url-${number}`}
-                        url={shaderUrl}
-                        mixed={shaderUrlMixed}
-                        resetKey={resetKey}
-                        placeholder="填写着色器 GLSL 地址"
-                        onPreview={(url) =>
-                          applyPreview((current) =>
-                            setFillLayerShaderUrl(current, storageIndex, url),
-                          )
-                        }
-                        onCommit={commitFill}
-                        onCancel={cancelFill}
-                        onEmpty={onCancel}
-                      />
-                    </div>
-                    <ShaderFillFields
-                      layer={shaderLayers[0]}
-                      layers={shaderLayers}
-                      number={number}
-                      storageIndex={storageIndex}
-                      variables={variables}
-                      resetKey={resetKey}
-                      onPreviewEdit={applyPreview}
-                      onApplyEdit={applyCommit}
-                      onCommit={commitFill}
-                      onCancel={cancelFill}
-                    />
-                    {shaderError === undefined ? null : (
-                      <FillResourceError
-                        kind="shader"
-                        number={number}
-                        message={shaderError}
-                        onRetry={onRetryShader}
-                      />
-                    )}
-                  </>
                 ) : null}
               </div>
             ) : null}

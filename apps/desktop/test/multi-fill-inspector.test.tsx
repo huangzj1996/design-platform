@@ -682,7 +682,7 @@ describe('multi-selection fill structure edits', () => {
     ]);
   });
 
-  it('edits a shader URL and one vector component, keeping other uniforms', async () => {
+  it('edits a shared shader path and one vector component from the picker', async () => {
     const shaderSourceA = 'shader-a';
     const shaderSourceB = 'shader-b';
     const shaderSourceShared = 'shader-shared';
@@ -703,10 +703,11 @@ describe('multi-selection fill structure edits', () => {
       'utf8',
     );
 
-    await startWithDocument(
+    const filePath = await startWithDocument(
       'multi-fill-shader.json',
       {
         version: 2,
+        variables: { strength: { type: 'number', value: 0.25 } },
         children: [
           {
             id: 'shape-a',
@@ -718,7 +719,7 @@ describe('multi-selection fill structure edits', () => {
               {
                 type: 'shader',
                 url: 'shaders/a.frag',
-                uniforms: { strength: 0.25, offset: [0, 1] },
+                uniforms: { strength: '$strength', offset: [0, 1] },
               },
             ],
           },
@@ -744,9 +745,10 @@ describe('multi-selection fill structure edits', () => {
       },
     );
     await selectLayers('shape-a', 'shape-b');
+    await click(propertyControl('fill-shader-1')!);
 
     expect(propertyInput('第 1 层着色器地址').placeholder).toBe('混合');
-    expect(propertyInput('第 1 层参数 1 值').placeholder).toBe('混合');
+    expect(propertyInput('第 1 层参数 strength').placeholder).toBe('混合');
 
     await setInput('第 1 层着色器地址', 'shaders/shared.frag');
     await pressKey('第 1 层着色器地址', 'Enter');
@@ -762,9 +764,8 @@ describe('multi-selection fill structure edits', () => {
       offset: [1, 0],
     });
 
-    expect(propertyInput('第 1 层参数 2 值 X').placeholder).toBe('混合');
-    await setInput('第 1 层参数 2 值 X', '0.5');
-    await pressKey('第 1 层参数 2 值 X', 'Enter');
+    expect(propertyInput('第 1 层参数 offset X').placeholder).toBe('混合');
+    await setInput('第 1 层参数 offset X', '0.5');
     await settle(10);
 
     expect(shaderRequest('shape-a').uniforms).toEqual({
@@ -776,6 +777,7 @@ describe('multi-selection fill structure edits', () => {
       offset: [0.5, 0],
     });
 
+    await pressKey('第 1 层参数 offset X', 'Enter');
     await clickButton('撤销');
     expect(shaderRequest('shape-a').uniforms).toEqual({
       strength: 0.25,
@@ -785,8 +787,30 @@ describe('multi-selection fill structure edits', () => {
       strength: 0.75,
       offset: [1, 0],
     });
-    // The URL edit survives the single uniform-component undo.
     expect(shaderRequest('shape-a').source).toBe(shaderSourceShared);
+
+    await clickButton('重做');
+    await requestClose();
+    expect(
+      (await readSaved(filePath)).children.map((element) => element.fill),
+    ).toEqual([
+      [
+        { type: 'color', color: '#112233' },
+        {
+          type: 'shader',
+          url: 'shaders/shared.frag',
+          uniforms: { strength: '$strength', offset: [0.5, 1] },
+        },
+      ],
+      [
+        { type: 'color', color: '#445566' },
+        {
+          type: 'shader',
+          url: 'shaders/shared.frag',
+          uniforms: { strength: 0.75, offset: [0.5, 0] },
+        },
+      ],
+    ]);
   });
 });
 
