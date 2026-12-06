@@ -42,6 +42,12 @@ export {
 } from './document/move';
 export type { ElementTransform } from './document/transform';
 export {
+  DEFAULT_CUSTOM_DASH_PATTERN,
+  DEFAULT_DASH_PATTERN,
+  strokeCap,
+  strokeDashPattern,
+} from './stroke-style';
+export {
   PencilDiagnosticCodes,
   type PencilDiagnosticCode,
 } from './pencil/diagnostics';

@@ -142,42 +142,6 @@ const defaultsDocument = {
   ],
 };
 
-const strokedDocument = {
-  version: 2,
-  children: [
-    {
-      id: 'stroke-item',
-      type: 'rectangle',
-      x: 10,
-      y: 20,
-      width: 80,
-      height: 40,
-      fill: [{ type: 'color', color: '#ffffff' }],
-      stroke: {
-        fill: [{ type: 'color', color: '#123456' }],
-        width: 2,
-        alignment: 'center',
-        style: 'solid',
-      },
-    },
-    {
-      id: 'plain-item',
-      type: 'rectangle',
-      width: 20,
-      height: 20,
-    },
-    {
-      id: 'caption',
-      type: 'text',
-      textStyle: { content: '描边文字' },
-      stroke: {
-        fill: [{ type: 'color', color: '#000000' }],
-        width: 1,
-      },
-    },
-  ],
-};
-
 const autoLayoutDocument = {
   version: 2,
   children: [
@@ -484,14 +448,6 @@ async function setNativeValue(
 
 async function selectOption(label: string, value: string): Promise<void> {
   await setNativeValue(propertySelect(label), value, 'change');
-}
-
-async function confirmColor(label: string): Promise<void> {
-  const input = propertyInput(label);
-  await act(async () => {
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-  });
-  await settle(3);
 }
 
 function propertyControl(testId: string): HTMLElement | null {
@@ -1011,210 +967,164 @@ describe('config-driven property inspector', () => {
   });
 });
 
-describe('config-driven stroke inspector', () => {
-  it('shows stored stroke fields in the shape group and maps them to the canvas', async () => {
-    await startWithDocument('stroke-values.json', strokedDocument);
-    await selectLayer('stroke-item');
+describe('stroke inspector', () => {
+  function strokeButton(label: string): HTMLButtonElement {
+    const button = propertyControl(
+      'stroke-section',
+    )?.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+    if (!button) throw new Error(`Stroke control "${label}" not found`);
+    return button;
+  }
 
-    expect(propertyInput('描边颜色').value).toBe('#123456');
-    expect(propertyInput('描边宽度').value).toBe('2');
-    expect(propertySelect('描边位置').value).toBe('center');
-    expect(propertySelect('描边线型').value).toBe('solid');
-    expect(propertyControl('property-group-shape')).not.toBeNull();
-    expect(sceneNode('stroke-item').node).toMatchObject({
-      stroke: '#123456',
-      strokeWidth: 2,
-      strokeAlign: 'center',
-      dashPattern: undefined,
+  async function chooseStrokeOption(
+    label: string,
+    value: string,
+    choices?: string[],
+  ): Promise<void> {
+    const trigger = strokeButton(label);
+    const keydown = (key: string) =>
+      new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+    await act(async () => {
+      trigger.focus();
+      trigger.dispatchEvent(keydown('ArrowDown'));
     });
-    expect(propertyControl('stroke-section')).toBeNull();
+    const listbox = document.getElementById(
+      trigger.getAttribute('aria-controls') ?? '',
+    );
+    const options = Array.from(
+      listbox?.querySelectorAll<HTMLElement>('[role="option"]') ?? [],
+    );
+    if (choices !== undefined) {
+      expect(options.map((option) => option.textContent?.trim())).toEqual(
+        choices,
+      );
+    }
+    const option = options.find(
+      (option) => option.textContent?.trim() === value,
+    );
+    if (!option) throw new Error(`Stroke option "${value}" not found`);
+    await act(async () => {
+      option.focus();
+      option.dispatchEvent(keydown('Enter'));
+    });
+    await settle(3);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  }
+
+  it('adds, edits, hides and removes a stroke with reversible canvas changes', async () => {
+    await startWithDocument('stroke.json', propertyDocument);
+    await selectLayer('item');
+    expect(propertyControl('stroke-section')?.textContent).toBe('描边');
+
+    await click(strokeButton('添加描边'));
+    expect(propertyInput('描边颜色').value).toBe('E6E6E6');
+    expect(strokeButton('描边位置').textContent).toBe('内部');
+    expect(sceneNode('item').node.stroke).toBe('#e6e6e6');
+
+    await setInput('描边颜色', '123456');
+    expect(sceneNode('item').node.stroke).toBe('#123456');
+    await pressKey('描边颜色', 'Enter');
+    await setInput('描边粗细', '3');
+    await pressKey('描边粗细', 'Enter');
+    await chooseStrokeOption('描边位置', '外部', ['居中', '内部', '外部']);
+    await chooseStrokeOption('描边连接', '斜角');
+    await chooseStrokeOption('描边端点', '方头');
+    await setInput('描边不透明度', '50');
+    await pressKey('描边不透明度', 'Enter');
+    expect(sceneNode('item').node).toMatchObject({
+      fill: '#dbeafe',
+      stroke: { opacity: 0.5 },
+      strokeWidth: 3,
+      strokeAlign: 'outside',
+      strokeJoin: 'bevel',
+      strokeCap: 'square',
+    });
+
+    await click(strokeButton('隐藏描边'));
+    expect(sceneNode('item').node.stroke).toBeUndefined();
+    expect(propertyInput('描边颜色').value).toBe('123456');
+    await click(strokeButton('显示描边'));
+    expect(sceneNode('item').node.stroke).toMatchObject({ opacity: 0.5 });
+    await click(strokeButton('移除描边'));
+    expect(sceneNode('item').node.stroke).toBeUndefined();
+    await clickButton('撤销');
+    expect(sceneNode('item').node.stroke).toMatchObject({ opacity: 0.5 });
+    expect(propertyInput('描边粗细').value).toBe('3');
   });
 
-  it('shows stroke defaults without writing them to the document', async () => {
-    const filePath = await startWithDocument('stroke-defaults.json', {
+  it('shows the selected line style fields and saves custom segments across reopening', async () => {
+    const filePath = await startWithDocument(
+      'stroke-pattern.json',
+      propertyDocument,
+    );
+    await selectLayer('item');
+    await click(strokeButton('添加描边'));
+    expect(sceneNode('item').node.dashPattern).toBeUndefined();
+
+    await chooseStrokeOption('描边样式', '虚线', ['实线', '虚线', '自定义']);
+    expect(propertyInput('描边线段').value).toBe('4');
+    expect(propertyInput('描边间隔').value).toBe('2');
+    await setInput('描边间隔', '7');
+    await pressKey('描边间隔', 'Enter');
+    expect(sceneNode('item').node.dashPattern).toEqual([4, 7]);
+
+    await chooseStrokeOption('描边样式', '自定义');
+    expect(propertyInput('线段和间隔').value).toBe('4, 2, 1, 2');
+    await setInput('线段和间隔', '6, 3, 0, 2');
+    expect(sceneNode('item').node.dashPattern).toEqual([6, 3, 0, 2]);
+    await setInput('线段和间隔', '6, 3,');
+    expect(sceneNode('item').node.dashPattern).toEqual([4, 2, 1, 2]);
+    await setInput('线段和间隔', '6, 3, 0, 2');
+    await pressKey('线段和间隔', 'Enter');
+    await clickButton('撤销');
+    expect(sceneNode('item').node.dashPattern).toEqual([4, 2, 1, 2]);
+    await setInput('线段和间隔', '6, 3, 0, 2');
+    await pressKey('线段和间隔', 'Enter');
+
+    await requestClose();
+    await pageReload(filePath);
+    expect(strokeButton('描边样式').textContent).toBe('自定义');
+    expect(propertyInput('线段和间隔').value).toBe('6, 3, 0, 2');
+    expect(sceneNode('item').node.dashPattern).toEqual([6, 3, 0, 2]);
+    await chooseStrokeOption('描边样式', '虚线');
+    expect(sceneNode('item').node.dashPattern).toEqual([4, 7]);
+
+    await chooseStrokeOption('描边样式', '自定义');
+    await setInput('线段和间隔', '0.0000001, 2');
+    await pressKey('线段和间隔', 'Enter');
+    expect(propertyInput('线段和间隔').value).toBe('1e-7, 2');
+    await setInput('线段和间隔', '1e-7, 3');
+    await pressKey('线段和间隔', 'Enter');
+    expect(sceneNode('item').node.dashPattern).toEqual([1e-7, 3]);
+  });
+
+  it('shows mixed values and updates a partial stroke selection atomically', async () => {
+    await startWithDocument('mixed-strokes.json', {
       version: 2,
       children: [
-        { id: 'plain-item', type: 'rectangle', width: 20, height: 20 },
+        ...propertyDocument.children,
+        { id: 'other', type: 'rectangle', width: 30, height: 30 },
       ],
     });
-    await selectLayer('plain-item');
-
-    expect(propertyInput('描边颜色').value).toBe('#000000');
-    expect(propertyInput('描边宽度').value).toBe('1');
-    expect(propertySelect('描边位置').value).toBe('');
-    expect(propertySelect('描边线型').value).toBe('');
-    for (const id of [
-      'strokeColor',
-      'strokeWidth',
-      'strokeAlignment',
-      'strokeStyle',
-    ]) {
-      expect(propertyControl(`property-${id}-default`)).not.toBeNull();
-    }
-    expect(sceneNode('plain-item').node.stroke).toBeFalsy();
-    expect(buttonByText('撤销').disabled).toBe(true);
-
-    await requestClose();
-    expect(confirmCloseCalls).toBe(1);
-    expect(writeLog).toHaveLength(0);
-    const saved = await readSaved(filePath);
-    expect(savedItem(saved)).toMatchObject({ id: 'plain-item' });
-    expect(savedItem(saved)).not.toHaveProperty('stroke');
-  });
-
-  it('removes the whole stroke and restores it with one undo step', async () => {
-    await startWithDocument('stroke-remove.json', strokedDocument);
-    await selectLayer('stroke-item');
-
-    await click(propertyControl('stroke-remove')!);
-    expect(sceneNode('stroke-item').node.stroke).toBeFalsy();
-    expect(propertyControl('property-strokeColor-default')).not.toBeNull();
-    expect(propertyControl('stroke-remove')).toBeNull();
-    expect(buttonByText('撤销').disabled).toBe(false);
-
-    await clickButton('撤销');
-    expect(sceneNode('stroke-item').node).toMatchObject({
-      stroke: '#123456',
-      strokeWidth: 2,
+    await selectLayer('item');
+    await click(strokeButton('添加描边'));
+    await act(async () => {
+      layerRow('other').dispatchEvent(
+        new MouseEvent('click', { bubbles: true, ctrlKey: true }),
+      );
     });
-    expect(propertyControl('stroke-remove')).not.toBeNull();
-  });
+    await settle();
+    expect(propertyInput('描边粗细').placeholder).toBe('混合');
+    expect(strokeButton('描边位置').textContent).toBe('混合');
 
-  it('previews a color on input and commits it when the picker closes', async () => {
-    await startWithDocument('stroke-color.json', strokedDocument);
-    await selectLayer('stroke-item');
-
-    await setInput('描边颜色', '#ff0000');
-    expect(sceneNode('stroke-item').node.stroke).toBe('#ff0000');
-    expect(buttonByText('撤销').disabled).toBe(true);
-
-    await confirmColor('描边颜色');
-    expect(sceneNode('stroke-item').node.stroke).toBe('#ff0000');
-    expect(buttonByText('撤销').disabled).toBe(false);
-
+    await setInput('描边粗细', '3');
+    await pressKey('描边粗细', 'Enter');
+    expect(sceneNode('item').node.strokeWidth).toBe(3);
+    expect(sceneNode('other').node.stroke).toBe('#e6e6e6');
+    expect(sceneNode('other').node.strokeWidth).toBe(3);
     await clickButton('撤销');
-    expect(propertyInput('描边颜色').value).toBe('#123456');
-    expect(sceneNode('stroke-item').node.stroke).toBe('#123456');
-  });
-
-  it('previews stroke width and commits one undo step on Enter', async () => {
-    await startWithDocument('stroke-width.json', strokedDocument);
-    await selectLayer('stroke-item');
-
-    await setInput('描边宽度', '6');
-    expect(sceneNode('stroke-item').node.strokeWidth).toBe(6);
-    expect(buttonByText('撤销').disabled).toBe(true);
-
-    await pressKey('描边宽度', 'Enter');
-    expect(buttonByText('撤销').disabled).toBe(false);
-
-    await clickButton('撤销');
-    expect(propertyInput('描边宽度').value).toBe('2');
-    expect(sceneNode('stroke-item').node.strokeWidth).toBe(2);
-  });
-
-  it('clears the optional width back to its default with one undo step', async () => {
-    await startWithDocument('stroke-clear.json', strokedDocument);
-    await selectLayer('stroke-item');
-
-    await setInput('描边宽度', '');
-    await pressKey('描边宽度', 'Enter');
-
-    expect(propertyInput('描边宽度').value).toBe('1');
-    expect(propertyControl('property-strokeWidth-default')).not.toBeNull();
-    expect(sceneNode('stroke-item').node.strokeWidth).toBe(1);
-
-    await clickButton('撤销');
-    expect(propertyInput('描边宽度').value).toBe('2');
-    expect(propertyControl('property-strokeWidth-default')).toBeNull();
-    expect(sceneNode('stroke-item').node.strokeWidth).toBe(2);
-  });
-
-  it('commits enum selections immediately and maps them to the canvas', async () => {
-    await startWithDocument('stroke-enums.json', strokedDocument);
-    await selectLayer('stroke-item');
-
-    await selectOption('描边位置', 'outer');
-    expect(buttonByText('撤销').disabled).toBe(false);
-    expect(sceneNode('stroke-item').node.strokeAlign).toBe('outside');
-
-    await selectOption('描边线型', 'dotted');
-    expect(sceneNode('stroke-item').node.dashPattern).toEqual([1, 3]);
-    expect(sceneNode('stroke-item').node.strokeCap).toBe('round');
-
-    await clickButton('撤销');
-    expect(propertySelect('描边线型').value).toBe('solid');
-    expect(sceneNode('stroke-item').node.dashPattern).toBeUndefined();
-    expect(sceneNode('stroke-item').node.strokeCap).toBe('none');
-
-    await clickButton('撤销');
-    expect(propertySelect('描边位置').value).toBe('center');
-    expect(sceneNode('stroke-item').node.strokeAlign).toBe('center');
-
-    await selectOption('描边位置', '');
-    expect(propertySelect('描边位置').value).toBe('');
-    expect(propertyControl('property-strokeAlignment-default')).not.toBeNull();
-    await clickButton('撤销');
-    expect(propertySelect('描边位置').value).toBe('center');
-    expect(propertyControl('property-strokeAlignment-default')).toBeNull();
-  });
-
-  it('edits text stroke and keeps it across save and reopen', async () => {
-    const filePath = await startWithDocument(
-      'stroke-text.json',
-      strokedDocument,
-    );
-    await selectLayer('stroke-item');
-
-    await setInput('描边颜色', '#ff0000');
-    await confirmColor('描边颜色');
-    await setInput('描边宽度', '3');
-    await pressKey('描边宽度', 'Enter');
-    await selectOption('描边位置', 'inner');
-    await selectOption('描边线型', 'dashed');
-
-    await selectLayer('caption');
-    await selectOption('描边位置', 'outer');
-    await selectOption('描边线型', 'solid');
-    expect(sceneNode('caption').node).toMatchObject({
-      stroke: '#000000',
-      strokeWidth: 1,
-      strokeAlign: 'outside',
-    });
-
-    await requestClose();
-    const saved = await readSaved(filePath);
-    const children = saved.children as Array<Record<string, unknown>>;
-    expect(children[0]).toMatchObject({
-      stroke: {
-        fill: [{ type: 'color', color: '#ff0000' }],
-        width: 3,
-        alignment: 'inner',
-        style: 'dashed',
-      },
-    });
-    expect(children[2]).toMatchObject({
-      stroke: {
-        fill: [{ type: 'color', color: '#000000' }],
-        width: 1,
-        alignment: 'outer',
-        style: 'solid',
-      },
-    });
-
-    await openJson(filePath);
-    await clickButton('打开设计稿');
-    await selectLayer('stroke-item');
-    expect(propertyInput('描边颜色').value).toBe('#ff0000');
-    expect(propertyInput('描边宽度').value).toBe('3');
-    expect(propertySelect('描边位置').value).toBe('inner');
-    expect(propertySelect('描边线型').value).toBe('dashed');
-    expect(sceneNode('stroke-item').node).toMatchObject({
-      stroke: '#ff0000',
-      strokeWidth: 3,
-      strokeAlign: 'inside',
-      dashPattern: [4, 4],
-    });
+    expect(sceneNode('item').node.strokeWidth).toBe(1);
+    expect(sceneNode('other').node.stroke).toBeUndefined();
   });
 });
 

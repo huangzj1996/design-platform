@@ -33,6 +33,7 @@ import {
   type ShaderFillLayer,
   type ShaderFillSourceRequest,
 } from '../fill-layers';
+import { strokeCap, strokeDashPattern } from '../stroke-style';
 import { ICON_VIEWBOX_SIZE, iconPaintKey, type IconPaintMap } from './icons';
 import { meshGradientImageUrl } from './mesh-gradient';
 
@@ -117,7 +118,7 @@ interface SceneGradientPoint {
 /** One resolved color stop ready for Leafer's gradient paint. */
 interface SceneGradientStop {
   offset: number;
-  color: string;
+  color: SolidPaintColor;
 }
 
 /** Native Leafer gradient paint built from a configured gradient layer. */
@@ -195,6 +196,20 @@ function solidPaintColor(color: string): SolidPaintColor {
     ...(color.length === 9
       ? { a: Number.parseInt(color.slice(7, 9), 16) / 255 }
       : {}),
+  };
+}
+
+/** Leafer applies opacity to gradient stops only when they use color objects. */
+function strokeGradientColors(paint: PaintObject): PaintObject {
+  if (!('stops' in paint) || paint.opacity === undefined) {
+    return paint;
+  }
+  return {
+    ...paint,
+    stops: paint.stops.map(({ offset, color }) => ({
+      offset,
+      color: typeof color === 'string' ? solidPaintColor(color) : color,
+    })),
   };
 }
 
@@ -438,32 +453,13 @@ const STROKE_ALIGNMENTS = {
   outer: 'outside',
 } as const;
 
-/** Dash lengths in design pixels for the non-solid line styles. */
-const DASHED_PATTERN = [4, 4];
-const DOTTED_PATTERN = [1, 3];
-
-type StrokeLineStyle = NonNullable<
-  NonNullable<DesignElement['stroke']>['style']
->;
-
-/** Leafer dash lengths for a design line style; solid lines stay continuous. */
-function dashPatternFor(style: StrokeLineStyle): number[] | undefined {
-  switch (style) {
-    case 'dashed':
-      return DASHED_PATTERN;
-    case 'dotted':
-      return DOTTED_PATTERN;
-    case 'solid':
-      return undefined;
-  }
-}
-
 interface StrokeInput {
   stroke?: Paint | PaintObject[];
   strokeWidth?: number;
   strokeAlign?: 'inside' | 'center' | 'outside';
   dashPattern?: number[];
-  strokeCap?: 'round';
+  strokeCap?: 'none' | 'round' | 'square';
+  strokeJoin?: 'miter' | 'round' | 'bevel';
 }
 
 /** Stroke fields for a Leafer node; an element without paint gets none. */
@@ -474,17 +470,30 @@ function elementStroke(
   options: LeaferSceneOptions,
 ): StrokeInput {
   const stroke = element.stroke;
-  if (stroke === undefined) {
+  if (stroke === undefined || stroke.enabled === false) {
     return {};
   }
-  const style = stroke.style ?? 'solid';
+  const opacity = resolvedNumber(stroke.opacity, variables) ?? 1;
+  const layers =
+    opacity === 1
+      ? stroke.fill
+      : stroke.fill.map((layer) => ({
+          ...layer,
+          opacity: (resolvedNumber(layer.opacity, variables) ?? 1) * opacity,
+        }));
+  const pattern = strokeDashPattern(stroke);
+  const paint = fillPaint(layers, variables, box, options);
   return {
-    stroke: fillPaint(stroke.fill, variables, box, options),
+    stroke: Array.isArray(paint)
+      ? paint.map(strokeGradientColors)
+      : typeof paint === 'object'
+        ? strokeGradientColors(paint)
+        : paint,
     strokeWidth: resolvedNumber(stroke.width, variables) ?? 1,
     strokeAlign: STROKE_ALIGNMENTS[stroke.alignment ?? 'center'],
-    dashPattern: dashPatternFor(style),
-    // Dots need rounded caps; dashes keep the node's default cap.
-    strokeCap: style === 'dotted' ? 'round' : undefined,
+    dashPattern: pattern === undefined ? undefined : [...pattern],
+    strokeCap: strokeCap(stroke),
+    strokeJoin: stroke.join,
   };
 }
 

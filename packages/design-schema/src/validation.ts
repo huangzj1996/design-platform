@@ -196,9 +196,17 @@ function createElementSchema(variables?: Readonly<DesignVariables>) {
   const fill = z.array(fillLayer);
   const stroke = z.strictObject({
     fill,
+    enabled: z.boolean().optional(),
+    opacity: fillOpacity,
     alignment: z.enum(['inner', 'center', 'outer']).optional(),
     width: nonNegativeNumber.optional(),
-    style: z.enum(['solid', 'dashed', 'dotted']).optional(),
+    style: z.enum(['solid', 'dashed', 'dotted', 'custom']).optional(),
+    join: z.enum(['miter', 'round', 'bevel']).optional(),
+    cap: z.enum(['none', 'round', 'square']).optional(),
+    dash: z
+      .tuple([nonNegativeNumberSchema, nonNegativeNumberSchema])
+      .optional(),
+    dashPattern: z.array(nonNegativeNumberSchema).min(2).optional(),
   });
   const cornerRadius = z.union([
     nonNegativeNumber,

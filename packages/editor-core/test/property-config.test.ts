@@ -301,7 +301,7 @@ describe('property configuration', () => {
       valueKind: 'enum',
       unit: undefined,
       optional: true,
-      enumValues: ['solid', 'dashed', 'dotted'],
+      enumValues: ['solid', 'dashed', 'dotted', 'custom'],
       nodeType: STROKE_NODE_TYPES,
     });
     for (const id of ['x', 'y', 'rotation', 'opacity', 'enabled']) {

@@ -71,6 +71,58 @@ const document = documentFrom({
 });
 
 describe('createLeaferScene', () => {
+  it('renders saved stroke opacity, custom segments, caps and joins without changing fill', () => {
+    const stroke = {
+      fill: [{ type: 'color', color: '#3366ff', opacity: 0.5 }],
+      opacity: 0.5,
+      width: 2,
+      alignment: 'outer',
+      style: 'custom',
+      dashPattern: [6, 3, 1, 2],
+      cap: 'square',
+      join: 'bevel',
+    };
+    const document = documentFrom({
+      version: 2,
+      children: [
+        {
+          id: 'shape',
+          type: 'rectangle',
+          width: 40,
+          height: 25,
+          fill: [{ type: 'color', color: '#ffffff' }],
+          stroke,
+        },
+        {
+          id: 'hidden-stroke',
+          type: 'rectangle',
+          width: 40,
+          height: 25,
+          fill: [{ type: 'color', color: '#ffffff' }],
+          stroke: { ...stroke, enabled: false },
+        },
+      ],
+    });
+    const scene = createLeaferScene(
+      documentFrom(JSON.parse(JSON.stringify(document))),
+    );
+    expect(findNode(scene.roots, 'shape').node).toMatchObject({
+      fill: '#ffffff',
+      stroke: {
+        type: 'solid',
+        color: { r: 51, g: 102, b: 255 },
+        opacity: 0.25,
+      },
+      strokeWidth: 2,
+      strokeAlign: 'outside',
+      dashPattern: [6, 3, 1, 2],
+      strokeCap: 'square',
+      strokeJoin: 'bevel',
+    });
+    expect(findNode(scene.roots, 'hidden-stroke').node.fill).toBe('#ffffff');
+    expect(findNode(scene.roots, 'hidden-stroke').node.stroke).toBeUndefined();
+  });
+
   it('returns mountable nodes with ids, nesting and sibling order', () => {
     const scene = createLeaferScene(document);
     const frame = findNode(scene.roots, 'frame');
@@ -93,6 +145,47 @@ describe('createLeaferScene', () => {
     expect(frame.node.children).toHaveLength(2);
     expect(frame.node.children?.[0]).toBe(rectangle.node);
     expect(rectangle.node.data).toEqual({ elementId: 'rectangle' });
+  });
+
+  it('keeps stop alpha when rendering stroke opacity on a gradient', () => {
+    const document = documentFrom({
+      version: 2,
+      children: [
+        {
+          id: 'gradient-stroke',
+          type: 'rectangle',
+          width: 80,
+          height: 40,
+          stroke: {
+            opacity: 0.5,
+            fill: [
+              {
+                type: 'gradient',
+                gradientType: 'linear',
+                start: { x: 0, y: 0 },
+                end: { x: 1, y: 1 },
+                stops: [
+                  { offset: 0, color: '#3366ff' },
+                  { offset: 1, color: '#ff663033' },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const { node } = findNode(
+      createLeaferScene(document).roots,
+      'gradient-stroke',
+    );
+    expect(node.stroke).toMatchObject({
+      type: 'linear',
+      opacity: 0.5,
+      stops: [
+        { offset: 0, color: { r: 51, g: 102, b: 255 } },
+        { offset: 1, color: { r: 255, g: 102, b: 48, a: 0.2 } },
+      ],
+    });
   });
 
   it('maps v2 paint, radius, clipping and opacity onto the node', () => {

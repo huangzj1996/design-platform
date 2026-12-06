@@ -447,7 +447,7 @@ export const PROPERTY_CONFIG: readonly PropertyDefinition[] = [
     nodeType: SHAPE_STYLE_ELEMENT_TYPES,
     unit: undefined,
     optional: true,
-    enumValues: ['solid', 'dashed', 'dotted'],
+    enumValues: ['solid', 'dashed', 'dotted', 'custom'],
   },
 ];
 

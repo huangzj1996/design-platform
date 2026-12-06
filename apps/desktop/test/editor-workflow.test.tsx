@@ -1382,7 +1382,7 @@ describe('desktop editing workflow', () => {
     expect(sceneNode('imported-frame').node.fill).toBe('#0E0E11');
   });
 
-  it('saves frame clipping, fill opacity and stroke across reopening', async () => {
+  it('saves frame clipping and fill opacity across reopening', async () => {
     const filePath = await writeJson('clipping.json', {
       version: 2,
       children: [
@@ -1416,10 +1416,6 @@ describe('desktop editing workflow', () => {
     await setInput('第 1 层不透明度', '40');
     await setInput('不透明度', '80');
     await setInput('圆角', '12');
-    await setInput('描边颜色', '#112233');
-    await setInput('描边宽度', '2');
-    await selectOption('描边位置', 'outer');
-    await selectOption('描边线型', 'dashed');
 
     await click(layerRow('overflow'));
     await setInput('第 1 层不透明度', '50');
@@ -1436,12 +1432,6 @@ describe('desktop editing workflow', () => {
       opacity: 0.8,
       cornerRadius: 12,
       fill: [{ type: 'color', color: '#ffffff', opacity: 0.4 }],
-      stroke: {
-        fill: [{ type: 'color', color: '#112233' }],
-        width: 2,
-        alignment: 'outer',
-        style: 'dashed',
-      },
     });
     expect(
       clipper?.type === 'frame' ? clipper.children?.[0] : undefined,
@@ -1455,10 +1445,6 @@ describe('desktop editing workflow', () => {
       overflow: 'hide',
       opacity: 0.8,
       cornerRadius: 12,
-      stroke: '#112233',
-      strokeWidth: 2,
-      strokeAlign: 'outside',
-      dashPattern: [4, 4],
     });
     expect(sceneNode('clipper').node.fill).toEqual({
       type: 'solid',
