@@ -71,6 +71,49 @@ const document = documentFrom({
 });
 
 describe('createLeaferScene', () => {
+  it('renders saved outer and inner shadows with variable-backed parameters', () => {
+    const document = documentFrom({
+      version: 2,
+      variables: {
+        ink: { type: 'color', value: '#10203080' },
+        offset: { type: 'number', value: -3 },
+      },
+      children: [
+        {
+          id: 'shape',
+          type: 'rectangle',
+          width: 40,
+          height: 25,
+          fill: [{ type: 'color', color: '#ffffff' }],
+          effect: [
+            {
+              type: 'drop_shadow',
+              color: '$ink',
+              offsetX: '$offset',
+              offsetY: 6,
+              blurRadius: 8,
+            },
+            {
+              type: 'inner_shadow',
+              color: '#405060',
+              offsetX: 4,
+              offsetY: -2,
+              blurRadius: 5,
+            },
+          ],
+        },
+      ],
+    });
+    const scene = createLeaferScene(
+      documentFrom(JSON.parse(JSON.stringify(document))),
+    );
+
+    expect(findNode(scene.roots, 'shape').node).toMatchObject({
+      shadow: [{ color: '#10203080', x: -3, y: 6, blur: 8 }],
+      innerShadow: [{ color: '#405060', x: 4, y: -2, blur: 5 }],
+    });
+  });
+
   it('renders saved stroke opacity, custom segments, caps and joins without changing fill', () => {
     const stroke = {
       fill: [{ type: 'color', color: '#3366ff', opacity: 0.5 }],
@@ -645,6 +688,42 @@ describe('icon paints', () => {
       expect(paint.data?.elementId).toBeUndefined();
       expect(selectedElementId(paint)).toBe('icon');
     }
+  });
+
+  it('applies one shadow to the combined icon paint', () => {
+    const document = documentFrom({
+      version: 2,
+      children: [
+        {
+          id: 'icon',
+          type: 'icon',
+          library: 'lucide',
+          icon: 'star',
+          width: 48,
+          height: 24,
+          effect: [
+            {
+              type: 'drop_shadow',
+              color: '#10101040',
+              offsetX: 4,
+              offsetY: 6,
+              blurRadius: 8,
+            },
+          ],
+        },
+      ],
+    });
+    const icon = findNode(
+      createLeaferScene(document, { icons: starPaints }).roots,
+      'icon',
+    );
+    expect(icon.node.shadow).toEqual([
+      { color: '#10101040', x: 4, y: 6, blur: 8 },
+    ]);
+    expect(icon.node.children?.map((path) => path.shadow)).toEqual([
+      undefined,
+      undefined,
+    ]);
   });
 });
 

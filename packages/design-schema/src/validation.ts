@@ -221,6 +221,7 @@ function createElementSchema(variables?: Readonly<DesignVariables>) {
     z.discriminatedUnion('type', [
       z.strictObject({
         type: z.enum(['drop_shadow', 'inner_shadow']),
+        enabled: z.boolean().optional(),
         color,
         offsetX: number,
         offsetY: number,

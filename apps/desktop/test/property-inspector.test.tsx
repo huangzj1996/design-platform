@@ -411,7 +411,7 @@ function propertyInput(label: string): HTMLInputElement {
       `[data-testid="property-panel"] input[aria-label="${label}"]`,
     ) ??
     document.body.querySelector<HTMLInputElement>(
-      `[data-testid="fill-picker"] input[aria-label="${label}"]`,
+      `:is([data-testid="fill-picker"], [data-testid="shadow-settings"]) input[aria-label="${label}"]`,
     );
   if (input === null) {
     throw new Error(`Property input "${label}" not found`);
@@ -509,6 +509,144 @@ async function readSaved(filePath: string): Promise<Record<string, unknown>> {
 function savedItem(saved: Record<string, unknown>): unknown {
   return (saved.children as Array<Record<string, unknown>>)[0];
 }
+
+describe('effects inspector', () => {
+  it('opens shared shadow settings from the add menu', async () => {
+    await startWithDocument('effects.json', propertyDocument);
+    await selectLayer('item');
+
+    const add = propertyControl('effects-add')!;
+    expect(propertyControl('effect-row-0')).toBeNull();
+    await click(add);
+    const menu = document.body.querySelector('[aria-label="添加效果类型"]')!;
+    const menuItems = Array.from(menu.querySelectorAll('button'));
+    expect(menuItems.map((button) => button.textContent)).toEqual([
+      '外阴影',
+      '内阴影',
+      '图层模糊',
+      '背景模糊',
+      '着色器',
+    ]);
+    expect(menuItems.map((button) => button.disabled)).toEqual([
+      false,
+      false,
+      true,
+      true,
+      true,
+    ]);
+
+    await click(menuItems[0]);
+    expect(propertyControl('effect-row-0')?.textContent).toBe('外阴影');
+    expect(
+      document.body.querySelector('[aria-label="外阴影设置"]'),
+    ).not.toBeNull();
+    expect(sceneNode('item').node.shadow).toEqual([
+      { color: '#00000040', x: 0, y: 4, blur: 4 },
+    ]);
+
+    const picker = propertyInput('选择阴影颜色');
+    await setNativeValue(picker, '#224466', 'input');
+    await setNativeValue(picker, '#445566', 'change');
+    expect(sceneNode('item').node.shadow).toEqual([
+      { color: '#44556640', x: 0, y: 4, blur: 4 },
+    ]);
+    await clickButton('撤销');
+    expect(sceneNode('item').node.shadow).toEqual([
+      { color: '#00000040', x: 0, y: 4, blur: 4 },
+    ]);
+
+    await click(add);
+    await click(
+      document.body.querySelector('[aria-label="添加效果类型"]')!.children[1],
+    );
+    expect(
+      document.body.querySelector('[aria-label="内阴影设置"]'),
+    ).not.toBeNull();
+    await click(propertyControl('effect-row-0')!.querySelector('button')!);
+    expect(document.body.querySelector('[aria-label="内阴影设置"]')).toBeNull();
+    expect(
+      document.body.querySelector('[aria-label="外阴影设置"]'),
+    ).not.toBeNull();
+  });
+
+  it('previews and saves inner shadow edits, and undoes visibility and removal', async () => {
+    const filePath = await startWithDocument('shadow-edit.json', {
+      ...propertyDocument,
+      children: [
+        {
+          ...propertyDocument.children[0],
+          effect: [{ type: 'layer_blur', radius: 7 }],
+        },
+      ],
+    });
+    await selectLayer('item');
+    await click(propertyControl('effects-add')!);
+    await click(
+      document.body.querySelector('[aria-label="添加效果类型"]')!.children[1],
+    );
+    const row = propertyControl('effect-row-1')!;
+    const settings = document.body.querySelector('[aria-label="内阴影设置"]')!;
+    expect(settings).not.toBeNull();
+
+    await setInput('阴影 X 偏移', '-8');
+    expect(sceneNode('item').node.innerShadow).toEqual([
+      { color: '#00000040', x: -8, y: 4, blur: 4 },
+    ]);
+    await pressKey('阴影 X 偏移', 'Escape');
+    expect(propertyInput('阴影 X 偏移').value).toBe('0');
+
+    for (const [label, value] of [
+      ['阴影颜色', '224466'],
+      ['阴影不透明度', '60'],
+      ['阴影 X 偏移', '-5'],
+      ['阴影 Y 偏移', '9'],
+      ['阴影模糊', '12'],
+    ]) {
+      await setInput(label, value);
+      await pressKey(label, 'Enter');
+    }
+    const paint = { color: '#22446699', x: -5, y: 9, blur: 12 };
+    expect(sceneNode('item').node.innerShadow).toEqual([paint]);
+    await click(settings.querySelector('[aria-label="收起内阴影设置"]')!);
+
+    await click(row.querySelector('[aria-label="隐藏内阴影"]')!);
+    expect(sceneNode('item').node.innerShadow).toBeUndefined();
+    await clickButton('撤销');
+    expect(sceneNode('item').node.innerShadow).toEqual([paint]);
+    await click(row.querySelector('[aria-label="删除内阴影"]')!);
+    expect(propertyControl('effect-row-1')).toBeNull();
+    await clickButton('撤销');
+    expect(sceneNode('item').node.innerShadow).toEqual([paint]);
+    await click(
+      propertyControl('effect-row-1')!.querySelector(
+        '[aria-label="隐藏内阴影"]',
+      )!,
+    );
+    await requestClose();
+
+    const saved = await readSaved(filePath);
+    expect(savedItem(saved)).toMatchObject({
+      effect: [
+        { type: 'layer_blur', radius: 7 },
+        {
+          type: 'inner_shadow',
+          enabled: false,
+          color: '#22446699',
+          offsetX: -5,
+          offsetY: 9,
+          blurRadius: 12,
+        },
+      ],
+    });
+    await pageReload(filePath, 'item');
+    expect(sceneNode('item').node.innerShadow).toBeUndefined();
+    const restored = propertyControl('effect-row-1')!;
+    await click(restored.querySelector('[aria-label="显示内阴影"]')!);
+    expect(sceneNode('item').node.innerShadow).toEqual([paint]);
+    await click(restored.querySelector('button')!);
+    expect(propertyInput('阴影模糊').value).toBe('12');
+  });
+});
 
 describe('config-driven property inspector', () => {
   it('edits individual corners in canvas order and undoes the edit', async () => {
@@ -663,14 +801,6 @@ describe('config-driven property inspector', () => {
       );
       await act(async () => field.blur());
     }
-    const addEffect = propertyControl('effects-add') as HTMLButtonElement;
-    expect(addEffect.disabled).toBe(true);
-    const effectTrigger = addEffect.parentElement!;
-    await act(async () => effectTrigger.focus());
-    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(
-      '添加效果（暂不可用）',
-    );
-    await act(async () => effectTrigger.blur());
     expect(propertyControl('position-section')?.textContent).toContain('0°');
     expect(buttonByText('撤销').disabled).toBe(true);
 

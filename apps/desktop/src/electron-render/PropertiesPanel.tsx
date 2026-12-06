@@ -29,25 +29,19 @@ import {
   Layers,
   PanelRightClose,
   PanelRightOpen,
-  Plus,
   Sparkles,
   Square,
   Triangle,
   Type,
   type LucideIcon,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
 import { lazy, Suspense, useId, useMemo, useState } from 'react';
 import { ControlTooltip } from '@/components/control-tooltip';
 import { cn } from '@/lib/utils';
+import { EffectsSection } from './effects-section';
 import { ELEMENT_TYPE_LABELS, selectionLabel } from './element-labels';
 import type { FillAssetControlProps } from './fill-control';
-import {
-  CONTROL_CLASS,
-  SECTION_ACTION_CLASS,
-  SECTION_CLASS,
-  TITLE_CLASS,
-} from './inspector-styles';
+import { CONTROL_CLASS, SECTION_CLASS, TITLE_CLASS } from './inspector-styles';
 import { InspectorScrollArea } from './InspectorScrollArea';
 import { PropertyFields } from './property-fields';
 
@@ -121,33 +115,6 @@ const ALIGNMENT_GROUPS: ReadonlyArray<{
   },
 ];
 
-function Section({
-  title,
-  testId,
-  action,
-  children,
-  divided = true,
-}: {
-  title: string;
-  testId?: string;
-  action?: ReactNode;
-  children?: ReactNode;
-  divided?: boolean;
-}) {
-  return (
-    <section
-      data-testid={testId}
-      className={`${SECTION_CLASS} ${divided ? '' : 'border-b-0 pb-0'}`}
-    >
-      <div className="flex h-[18px] items-center justify-between">
-        <span className={TITLE_CLASS}>{title}</span>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
-
 function ElementTypeIcon({ element }: { element: DesignElement }) {
   const props = { size: 14, strokeWidth: 2 } as const;
   switch (element.type) {
@@ -210,63 +177,46 @@ function AlignmentSection({
   );
 }
 
-function DisabledSections() {
+function ExportSection() {
   return (
-    <>
-      <Section
-        title="效果"
-        testId="effects-section"
-        action={
-          <ControlTooltip content="添加效果（暂不可用）">
-            <button
-              type="button"
-              data-testid="effects-add"
-              aria-label="添加效果（暂不可用）"
-              disabled
-              className={SECTION_ACTION_CLASS}
-            >
-              <Plus size={14} />
-            </button>
-          </ControlTooltip>
-        }
-      />
-
-      <Section title="导出" testId="export-section">
-        <div className="flex gap-2">
-          <label className={CONTROL_CLASS}>
-            <select
-              aria-label="导出倍率"
-              data-testid="export-scale"
-              disabled
-              defaultValue="2x"
-              className="w-full cursor-not-allowed bg-transparent text-[12px] text-[#171717] outline-none"
-            >
-              <option value="2x">2x</option>
-            </select>
-          </label>
-          <label className={CONTROL_CLASS}>
-            <select
-              aria-label="导出格式"
-              data-testid="export-format"
-              disabled
-              defaultValue="png"
-              className="w-full cursor-not-allowed bg-transparent text-[12px] text-[#171717] outline-none"
-            >
-              <option value="png">PNG</option>
-            </select>
-          </label>
-        </div>
-        <button
-          type="button"
-          data-testid="export-layer"
-          disabled
-          className={DISABLED_ACTION_CLASS}
-        >
-          <Download size={14} />
-          导出图层
-        </button>
-      </Section>
-    </>
+    <section data-testid="export-section" className={SECTION_CLASS}>
+      <div className="flex h-[18px] items-center justify-between">
+        <span className={TITLE_CLASS}>导出</span>
+      </div>
+      <div className="flex gap-2">
+        <label className={CONTROL_CLASS}>
+          <select
+            aria-label="导出倍率"
+            data-testid="export-scale"
+            disabled
+            defaultValue="2x"
+            className="w-full cursor-not-allowed bg-transparent text-[12px] text-[#171717] outline-none"
+          >
+            <option value="2x">2x</option>
+          </select>
+        </label>
+        <label className={CONTROL_CLASS}>
+          <select
+            aria-label="导出格式"
+            data-testid="export-format"
+            disabled
+            defaultValue="png"
+            className="w-full cursor-not-allowed bg-transparent text-[12px] text-[#171717] outline-none"
+          >
+            <option value="png">PNG</option>
+          </select>
+        </label>
+      </div>
+      <button
+        type="button"
+        data-testid="export-layer"
+        disabled
+        className={DISABLED_ACTION_CLASS}
+      >
+        <Download size={14} />
+        导出图层
+      </button>
+    </section>
   );
 }
 
@@ -437,7 +387,15 @@ function InspectorFields({
             </Suspense>
           ) : null}
 
-          <DisabledSections />
+          <EffectsSection
+            key={`effects-${element.id}`}
+            document={document}
+            element={element}
+            onPreview={onPreviewProperties}
+            onCommit={onCommitProperty}
+            onCancel={onCancelProperty}
+          />
+          <ExportSection />
           <ElementActions
             key={element.id}
             element={element}

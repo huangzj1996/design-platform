@@ -511,6 +511,36 @@ function elementCornerRadius(
   return resolvedNumber(value, variables);
 }
 
+function elementShadows(
+  element: DesignElement,
+  variables: Readonly<DesignVariables>,
+) {
+  const shadow: { color: string; x: number; y: number; blur: number }[] = [];
+  const innerShadow: typeof shadow = [];
+  for (const effect of element.effect ?? []) {
+    if (
+      (effect.type !== 'drop_shadow' && effect.type !== 'inner_shadow') ||
+      effect.enabled === false
+    ) {
+      continue;
+    }
+    const color = resolvedString(effect.color, variables);
+    if (color === undefined) continue;
+
+    const shadows = effect.type === 'drop_shadow' ? shadow : innerShadow;
+    shadows.push({
+      color,
+      x: resolvedNumber(effect.offsetX, variables) ?? 0,
+      y: resolvedNumber(effect.offsetY, variables) ?? 0,
+      blur: resolvedNumber(effect.blurRadius, variables) ?? 0,
+    });
+  }
+  return {
+    shadow: shadow.length > 0 ? shadow : undefined,
+    innerShadow: innerShadow.length > 0 ? innerShadow : undefined,
+  };
+}
+
 function baseNodeInput(
   element: DesignElement,
   box: LayoutBox,
@@ -542,6 +572,7 @@ function nodeInput(
 ) {
   return {
     ...baseNodeInput(element, box, variables),
+    ...elementShadows(element, variables),
     fill: fillPaint(element.fill, variables, box, options),
     ...elementStroke(element, variables, box, options),
     cornerRadius: elementCornerRadius(element, variables),
@@ -648,6 +679,16 @@ function iconPaintNodes(
   );
 }
 
+class IconShadowBox extends Box {
+  override __drawShape(...args: Parameters<Box['__drawShape']>): void {
+    // Leafer uses this pass to build the shadow mask. An icon's silhouette
+    // comes from all of its paint paths together.
+    for (const child of this.children) {
+      child.__renderShape(...args);
+    }
+  }
+}
+
 function createIconNode(
   element: Extract<DesignElement, { type: 'icon' }>,
   box: LayoutBox,
@@ -655,7 +696,14 @@ function createIconNode(
   options: LeaferSceneOptions,
 ): { node: UI; icon: LeaferSceneIcon } {
   const icon = resolveIcon(element, variables);
-  const node = new Box(baseNodeInput(element, box, variables));
+  const input = baseNodeInput(element, box, variables);
+  const shadows = elementShadows(element, variables);
+  // Normal blending makes Leafer composite the icon's children with the
+  // box, between the outer and inner shadow passes.
+  const node =
+    shadows.shadow || shadows.innerShadow
+      ? new IconShadowBox({ ...input, ...shadows, blendMode: 'normal' })
+      : new Box(input);
   const paints = options.icons?.[iconPaintKey(icon.library, icon.icon)];
   const paintNodes =
     paints === undefined || paints === null || paints.length === 0
