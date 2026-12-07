@@ -21,6 +21,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover';
+import { BlurSettings } from './blur-settings';
 import { ShadowSettings, type ShadowEffect } from './shadow-settings';
 
 const EFFECT_TYPES = {
@@ -56,9 +57,7 @@ interface EffectsSectionProps {
   onCancel: () => void;
 }
 
-function isShadowType(
-  type: keyof typeof EFFECT_TYPES,
-): type is ShadowEffect['type'] {
+function isShadowType(type: EffectV2['type']): type is ShadowEffect['type'] {
   return type === 'drop_shadow' || type === 'inner_shadow';
 }
 
@@ -94,8 +93,11 @@ export function EffectsSection({
     onCommit();
   };
 
-  const addShadow = (type: ShadowEffect['type']) => {
-    commitEffects([...effects, { type, ...SHADOW_DEFAULTS }]);
+  const addEffect = (type: EffectV2['type']) => {
+    const effect = isShadowType(type)
+      ? { type, ...SHADOW_DEFAULTS }
+      : { type, radius: 10 };
+    commitEffects([...effects, effect]);
     setMenuOpen(false);
     setSettings({ index: effects.length, count: effects.length + 1 });
   };
@@ -136,9 +138,9 @@ export function EffectsSection({
                 <button
                   key={type}
                   type="button"
-                  disabled={!isShadowType(type)}
+                  disabled={type === 'shader'}
                   onClick={() => {
-                    if (isShadowType(type)) addShadow(type);
+                    if (type !== 'shader') addEffect(type);
                   }}
                   className="flex h-[30px] items-center gap-2 rounded-md px-2 text-left text-[12px] text-[#1C1C1F] enabled:cursor-pointer disabled:cursor-not-allowed focus-visible:outline-1 focus-visible:outline-ring"
                 >
@@ -159,12 +161,18 @@ export function EffectsSection({
         <div className="flex flex-col gap-1.5">
           {effects.map((effect, index) => {
             const { label, icon: Icon } = EFFECT_TYPES[effect.type];
-            const shadow =
-              effect.type === 'drop_shadow' || effect.type === 'inner_shadow'
-                ? effect
-                : undefined;
+            const shadow = 'color' in effect ? effect : undefined;
             const visible = shadow?.enabled !== false;
             const VisibilityIcon = visible ? Eye : EyeOff;
+            const settingsProps = {
+              document,
+              label,
+              restoreFocus:
+                !menuOpen && (openIndex === null || openIndex === index),
+              onClose: () => setSettings(null),
+              onCommit,
+              onCancel,
+            };
             const rowLabel = (
               <>
                 <Icon
@@ -183,48 +191,49 @@ export function EffectsSection({
                 data-testid={`effect-row-${index}`}
                 className="flex h-8 items-center gap-2 rounded-lg px-2"
               >
-                {shadow === undefined ? (
-                  <span className={rowLabelClass}>{rowLabel}</span>
-                ) : (
-                  <Popover
-                    open={openIndex === index}
-                    onOpenChange={(open) => {
-                      setSettings((current) =>
-                        open
-                          ? { index, count: effects.length }
-                          : current?.index === index
-                            ? null
-                            : current,
-                      );
-                    }}
-                  >
-                    <PopoverTrigger asChild>
-                      <button
-                        type="button"
-                        className={`${rowLabelClass} h-full cursor-pointer`}
-                      >
-                        {rowLabel}
-                      </button>
-                    </PopoverTrigger>
+                <Popover
+                  open={openIndex === index}
+                  onOpenChange={(open) => {
+                    setSettings((current) =>
+                      open
+                        ? { index, count: effects.length }
+                        : current?.index === index
+                          ? null
+                          : current,
+                    );
+                  }}
+                >
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      className={`${rowLabelClass} h-full cursor-pointer`}
+                    >
+                      {rowLabel}
+                    </button>
+                  </PopoverTrigger>
+                  {'color' in effect ? (
                     <ShadowSettings
-                      document={document}
-                      shadow={shadow}
-                      label={label}
+                      {...settingsProps}
                       icon={Icon}
-                      restoreFocus={
-                        !menuOpen && (openIndex === null || openIndex === index)
-                      }
-                      onClose={() => setSettings(null)}
+                      shadow={effect}
                       onPreview={(changes) =>
                         previewEffects(
-                          replaceEffect(index, { ...shadow, ...changes }),
+                          replaceEffect(index, { ...effect, ...changes }),
                         )
                       }
-                      onCommit={onCommit}
-                      onCancel={onCancel}
                     />
-                  </Popover>
-                )}
+                  ) : (
+                    <BlurSettings
+                      {...settingsProps}
+                      effect={effect}
+                      onPreview={(radius) =>
+                        previewEffects(
+                          replaceEffect(index, { ...effect, radius }),
+                        )
+                      }
+                    />
+                  )}
+                </Popover>
                 <button
                   type="button"
                   aria-label={`${visible ? '隐藏' : '显示'}${label}`}
@@ -246,7 +255,6 @@ export function EffectsSection({
                 <button
                   type="button"
                   aria-label={`删除${label}`}
-                  disabled={shadow === undefined}
                   onClick={() => {
                     setSettings(null);
                     commitEffects(

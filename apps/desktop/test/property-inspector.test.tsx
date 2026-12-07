@@ -411,7 +411,7 @@ function propertyInput(label: string): HTMLInputElement {
       `[data-testid="property-panel"] input[aria-label="${label}"]`,
     ) ??
     document.body.querySelector<HTMLInputElement>(
-      `:is([data-testid="fill-picker"], [data-testid="shadow-settings"]) input[aria-label="${label}"]`,
+      `:is([data-testid="fill-picker"], [data-testid="shadow-settings"], [data-testid="blur-settings"]) input[aria-label="${label}"]`,
     );
   if (input === null) {
     throw new Error(`Property input "${label}" not found`);
@@ -527,14 +527,6 @@ describe('effects inspector', () => {
       '背景模糊',
       '着色器',
     ]);
-    expect(menuItems.map((button) => button.disabled)).toEqual([
-      false,
-      false,
-      true,
-      true,
-      true,
-    ]);
-
     await click(menuItems[0]);
     expect(propertyControl('effect-row-0')?.textContent).toBe('外阴影');
     expect(
@@ -567,6 +559,70 @@ describe('effects inspector', () => {
     expect(
       document.body.querySelector('[aria-label="外阴影设置"]'),
     ).not.toBeNull();
+  });
+
+  it('edits both blur radii, undoes removal, and reopens the saved effects', async () => {
+    const filePath = await startWithDocument(
+      'blur-effects.json',
+      propertyDocument,
+    );
+    await selectLayer('item');
+
+    const blurTypes = [
+      { name: '图层模糊', type: 'layer_blur', radius: 16 },
+      { name: '背景模糊', type: 'background_blur', radius: 22.5 },
+    ] as const;
+    for (const { name, type, radius } of blurTypes) {
+      const label = `${name}半径`;
+      await click(propertyControl('effects-add')!);
+      const menu = document.body.querySelector('[aria-label="添加效果类型"]')!;
+      await click(
+        Array.from(menu.querySelectorAll('button')).find(
+          (button) => button.textContent === name,
+        )!,
+      );
+      expect(propertyInput(label).value).toBe('10');
+
+      await setInput(label, '14');
+      expect(sceneNode('item').element.effect).toContainEqual({
+        type,
+        radius: 14,
+      });
+      await pressKey(label, 'Escape');
+      expect(propertyInput(label).value).toBe('10');
+
+      await setInput(label, String(radius));
+      await pressKey(label, 'Enter');
+      await click(
+        document.body.querySelector(`[aria-label="收起${name}设置"]`)!,
+      );
+    }
+
+    await click(document.body.querySelector('[aria-label="删除背景模糊"]')!);
+    expect(sceneNode('item').element.effect).toEqual([
+      { type: 'layer_blur', radius: 16 },
+    ]);
+    await clickButton('撤销');
+    await requestClose();
+
+    const savedEffects = blurTypes.map(({ type, radius }) => ({
+      type,
+      radius,
+    }));
+    expect(savedItem(await readSaved(filePath))).toMatchObject({
+      effect: savedEffects,
+    });
+    await pageReload(filePath, 'item');
+    expect(sceneNode('item').element.effect).toEqual(savedEffects);
+    for (const [index, { name, radius }] of blurTypes.entries()) {
+      await click(
+        propertyControl(`effect-row-${index}`)!.querySelector('button')!,
+      );
+      expect(propertyInput(`${name}半径`).value).toBe(String(radius));
+      await click(
+        document.body.querySelector(`[aria-label="收起${name}设置"]`)!,
+      );
+    }
   });
 
   it('previews and saves inner shadow edits, and undoes visibility and removal', async () => {

@@ -26,6 +26,9 @@ import {
 } from '../src/electron-render/editor-state';
 
 let recordedFillColors: string[] | undefined;
+let recordedBlurDraws:
+  | { filter: string; source: unknown; target: HTMLCanvasElement; x: number }[]
+  | undefined;
 
 /**
  * jsdom has no 2D canvas, so the real LeaferJS renderer draws into a no-op
@@ -36,10 +39,6 @@ function installLeaferPlatform(): void {
   const noop = () => {};
   const gradient = { addColorStop: noop };
   const contextSettings: Record<PropertyKey, unknown> = {
-    fill: () => {
-      const color = contextSettings.fillStyle;
-      if (typeof color === 'string') recordedFillColors?.push(color);
-    },
     measureText: () => ({ width: 10 }),
     createLinearGradient: () => gradient,
     createRadialGradient: () => gradient,
@@ -55,16 +54,43 @@ function installLeaferPlatform(): void {
     isPointInPath: () => false,
     isPointInStroke: () => false,
   };
-  const context = new Proxy(contextSettings, {
-    get: (target, key) => (key in target ? target[key] : noop),
-    set: (target, key, value) => {
-      target[key] = value;
-      return true;
-    },
-  });
-
-  HTMLCanvasElement.prototype.getContext = function () {
-    return context as unknown as CanvasRenderingContext2D;
+  const contexts = new WeakMap<HTMLCanvasElement, CanvasRenderingContext2D>();
+  HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement) {
+    let context = contexts.get(this);
+    if (context === undefined) {
+      const saved: unknown[] = [];
+      const state = {
+        ...contextSettings,
+        fill: () => {
+          const color = state.fillStyle;
+          if (typeof color === 'string') recordedFillColors?.push(color);
+        },
+        fillStyle: undefined as unknown,
+        filter: undefined as unknown,
+        save: () => saved.push(state.filter),
+        restore: () => {
+          state.filter = saved.pop();
+        },
+        drawImage: (source: unknown, x: number) => {
+          if (
+            typeof state.filter === 'string' &&
+            state.filter.startsWith('blur(')
+          ) {
+            recordedBlurDraws?.push({
+              filter: state.filter,
+              source,
+              target: this,
+              x,
+            });
+          }
+        },
+      };
+      context = new Proxy<Record<PropertyKey, unknown>>(state, {
+        get: (target, key) => (key in target ? target[key] : noop),
+      }) as unknown as CanvasRenderingContext2D;
+      contexts.set(this, context);
+    }
+    return context;
   } as unknown as typeof HTMLCanvasElement.prototype.getContext;
   // Leafer measures the canvas and the host to convert pointer coordinates.
   HTMLCanvasElement.prototype.getBoundingClientRect = function () {
@@ -232,6 +258,7 @@ const engines: CanvasEngine[] = [];
 
 afterEach(() => {
   recordedFillColors = undefined;
+  recordedBlurDraws = undefined;
   for (const engine of engines.splice(0)) {
     engine.destroy();
   }
@@ -499,6 +526,71 @@ describe('real LeaferJS fill rendering', () => {
       )
       .toBe(true);
   });
+});
+
+it('blurs the layer paint and backdrop on different canvas surfaces', async () => {
+  const draws: NonNullable<typeof recordedBlurDraws> = [];
+  recordedBlurDraws = draws;
+  const { engine, canvas } = await createHarness(
+    [],
+    documentFrom({
+      version: 2,
+      variables: { radius: { type: 'number', value: 6 } },
+      children: [
+        {
+          id: 'paint',
+          type: 'rectangle',
+          width: 80,
+          height: 40,
+          rotation: 90,
+          fill: [{ type: 'color', color: '#0000ff' }],
+          effect: [{ type: 'layer_blur', radius: '$radius' }],
+        },
+        {
+          id: 'backdrop',
+          type: 'rectangle',
+          x: 10,
+          width: 70,
+          height: 70,
+          effect: [{ type: 'background_blur', radius: 12 }],
+        },
+      ],
+    }),
+  );
+
+  await expect
+    .poll(() =>
+      draws.some(
+        ({ filter, source, target }) =>
+          filter === 'blur(6px)' && target === canvas && source !== canvas,
+      ),
+    )
+    .toBe(true);
+  expect(
+    draws.some(
+      ({ filter, source, target }) =>
+        filter === 'blur(12px)' && source === canvas && target !== canvas,
+    ),
+  ).toBe(true);
+
+  const start = draws.length;
+  engine.setViewport({ x: 0, y: 0, scale: 2 });
+  await expect
+    .poll(() => draws.slice(start).map(({ filter }) => filter))
+    .toEqual(expect.arrayContaining(['blur(12px)', 'blur(24px)']));
+
+  const beforePan = draws.length;
+  engine.setViewport({ x: -405, y: 0, scale: 1 });
+  await expect
+    .poll(() =>
+      draws
+        .slice(beforePan)
+        .some(
+          ({ filter, x, target }) =>
+            filter === 'blur(6px)' && target === canvas && x < 0,
+        ),
+    )
+    .toBe(true);
 });
 
 describe('real LeaferJS creation preview', () => {

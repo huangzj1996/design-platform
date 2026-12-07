@@ -34,6 +34,7 @@ import {
   type ShaderFillSourceRequest,
 } from '../fill-layers';
 import { strokeCap, strokeDashPattern } from '../stroke-style';
+import { applyBlur } from './blur';
 import { ICON_VIEWBOX_SIZE, iconPaintKey, type IconPaintMap } from './icons';
 import { meshGradientImageUrl } from './mesh-gradient';
 
@@ -64,6 +65,8 @@ export interface LeaferSceneNode {
   clips: boolean;
   /** Mountable LeaferJS node, including its child nodes. */
   node: UI;
+  /** Whether the node samples pixels outside the current redraw region. */
+  hasBlur?: true;
   /** Resolved text content for text elements. */
   text?: string;
   /** Resolved drawing data for icon elements. */
@@ -794,6 +797,22 @@ function sceneNode(
     text,
     icon,
   } = createElementNode(element, node.box, variables, options);
+  let layerBlur = 0;
+  let backgroundBlur = 0;
+  for (const effect of element.effect ?? []) {
+    if (effect.type === 'layer_blur') {
+      layerBlur = Math.hypot(
+        layerBlur,
+        resolvedNumber(effect.radius, variables) ?? 0,
+      );
+    } else if (effect.type === 'background_blur') {
+      backgroundBlur = Math.hypot(
+        backgroundBlur,
+        resolvedNumber(effect.radius, variables) ?? 0,
+      );
+    }
+  }
+  applyBlur(leaferNode, layerBlur, backgroundBlur);
   leaferNode.draggable = true;
   const children = node.children.map((child) =>
     sceneNode(child, variables, options),
@@ -811,6 +830,7 @@ function sceneNode(
     movable: true,
     clips: resolvedBoolean(element.clip, variables),
     node: leaferNode,
+    ...(layerBlur > 0 || backgroundBlur > 0 ? { hasBlur: true } : {}),
     ...(text === undefined ? {} : { text }),
     ...(icon === undefined ? {} : { icon }),
     children,

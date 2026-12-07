@@ -150,6 +150,7 @@ export async function createLeaferEngine(
   let dropOutline: LeaferElement | null = null;
   let dropInsertionLine: LeaferElement | null = null;
   let lastScene: CanvasScene | null = null;
+  let sceneHasBlur = false;
   let selectedIds = new Set<string>();
   let selectable = true;
   let activeDrag: ActiveDrag | null = null;
@@ -977,13 +978,20 @@ export async function createLeaferEngine(
         }
         lastScene = scene;
         sceneNodesById = new Map<string, CanvasSceneNode>();
+        const wasBlurred = sceneHasBlur;
+        sceneHasBlur = false;
         const indexNodes = (nodes: readonly CanvasSceneNode[]): void => {
           for (const node of nodes) {
             sceneNodesById.set(node.id, node);
+            sceneHasBlur ||= node.hasBlur === true;
             indexNodes(node.children);
           }
         };
         indexNodes(scene.roots);
+        // Both blur passes sample neighboring pixels beyond the dirty region.
+        if (leafer.renderer)
+          leafer.renderer.config.usePartRender = !sceneHasBlur;
+        if (wasBlurred && !sceneHasBlur) leafer.forceRender();
         if (content !== null) {
           editingText = null;
           content.destroy();
