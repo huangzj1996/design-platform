@@ -299,6 +299,7 @@ function createElementSchema(variables?: Readonly<DesignVariables>) {
       .string()
       .refine((id) => id.trim().length > 0, '元素 ID 必须是非空字符串'),
     name: bound(z.string(), ['string']).optional(),
+    context: z.string().optional(),
     enabled: z.boolean().optional(),
     opacity: unitInterval.optional(),
     x: number.optional(),

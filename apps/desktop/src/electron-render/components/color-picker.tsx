@@ -4,9 +4,8 @@ import {
   normalizeHexColor,
   withHexColorAlpha,
   withHexColorRgb,
-  type FillLayer,
 } from '@design-ai/editor-core';
-import { ChevronDown, Droplet, Image, Pipette } from 'lucide-react';
+import { ChevronDown, Pipette } from 'lucide-react';
 import {
   useEffect,
   useEffectEvent,
@@ -15,15 +14,9 @@ import {
   type ComponentProps,
   type PointerEvent,
 } from 'react';
-import { Separator } from '@/components/ui/separator';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
+import { applyPickerHex, parseHexDraft } from '@/lib/color-draft-values';
 import { cn } from '@/lib/utils';
-import { applyPickerHex, parseHexDraft } from './fill-draft-values';
-import { useDraftInput } from './use-draft-input';
+import { useDraftInput } from '@/use-draft-input';
 
 const CHANNEL_LABELS = [
   '红色通道',
@@ -38,10 +31,17 @@ const HUE_GRADIENT =
 
 type ColorUpdate = (color: string) => string;
 interface ColorEditProps {
-  colors: readonly string[];
+  /** One HEX color per target. Use a single entry when editing one color. */
+  colors: readonly [string, ...string[]];
+  /** An optional separate opacity value per target, in the range 0–1. */
+  opacities?: readonly number[];
+  /** A stable identity that changes when the committed edit or target changes. */
   resetKey: unknown;
-  onPreview: (update: ColorUpdate) => void;
+  /** Applies a color update and supplies the opacity when the edit sets it. */
+  onPreview: (update: ColorUpdate, opacity?: number) => void;
+  /** Commits the pending preview, if any. */
   onCommit: () => void;
+  /** Discards the pending preview and restores the previous colors. */
   onCancel: () => void;
 }
 type Format = 'RGBA' | 'HEX';
@@ -95,6 +95,7 @@ function PickerRange({
   max,
   background,
   alpha,
+  step,
   onPreview,
   onCommit,
   onCancel,
@@ -104,6 +105,7 @@ function PickerRange({
   max: number;
   background: string;
   alpha?: boolean;
+  step?: 'any';
   onPreview: (value: number) => void;
   onCommit: () => void;
   onCancel: () => void;
@@ -132,6 +134,7 @@ function PickerRange({
         aria-label={label}
         min={0}
         max={max}
+        step={step}
         value={value}
         onInput={(event) => onPreview(event.currentTarget.valueAsNumber)}
         onPointerCancel={onCancel}
@@ -151,15 +154,23 @@ function PickerRange({
 function ColorChannelField({
   index,
   colors,
+  opacities,
   resetKey,
   onPreview,
   onCommit,
   onCancel,
 }: ColorEditProps & { index: number }) {
-  const values = colors.map((color) => colorChannels(color)[index]);
+  const alpha = index === 3;
+  const values =
+    alpha && opacities !== undefined
+      ? opacities
+      : colors.map((color) => colorChannels(color)[index]);
   const value = values[0];
   const mixed = values.some((current) => current !== value);
-  const alpha = index === 3;
+  const display =
+    alpha && opacities !== undefined
+      ? Number(value.toFixed(12))
+      : Math.round(value * 1000) / 1000;
   const { draft, invalid, handleChange, handleKeyDown, handleBlur } =
     useDraftInput<number>({
       resetKey,
@@ -173,12 +184,15 @@ function ColorChannelField({
           : { status: 'invalid' };
       },
       onPreview: (next) =>
-        onPreview((current) => {
-          if (alpha) return withHexColorAlpha(current, next * 100) ?? current;
-          const rgb = colorChannels(current).slice(0, 3);
-          rgb[index] = next;
-          return withHexColorRgb(current, '#' + rgb.map(byteHex).join(''));
-        }),
+        onPreview(
+          (current) => {
+            if (alpha) return withHexColorAlpha(current, next * 100) ?? current;
+            const rgb = colorChannels(current).slice(0, 3);
+            rgb[index] = next;
+            return withHexColorRgb(current, '#' + rgb.map(byteHex).join(''));
+          },
+          alpha ? next : undefined,
+        ),
       onCommit,
       onCancel,
     });
@@ -190,7 +204,7 @@ function ColorChannelField({
       aria-label={CHANNEL_LABELS[index]}
       aria-invalid={invalid || undefined}
       placeholder={mixed ? '混合' : undefined}
-      value={draft ?? (mixed ? '' : String(Math.round(value * 1000) / 1000))}
+      value={draft ?? (mixed ? '' : String(display))}
       onChange={handleChange}
       onKeyDown={handleKeyDown}
       onBlur={handleBlur}
@@ -201,19 +215,29 @@ function ColorChannelField({
 
 function PickerHexField({
   colors,
+  opacities,
   resetKey,
   onPreview,
   onCommit,
   onCancel,
 }: ColorEditProps) {
-  const color = colors[0];
-  const mixed = colors.some((current) => current !== color);
+  const values = colors.map((color, index) => {
+    const opacity = opacities?.[index];
+    return opacity === undefined
+      ? color
+      : (withHexColorAlpha(color, opacity * 100) ?? color);
+  });
+  const color = values[0];
+  const mixed = values.some((current) => current !== color);
   const { draft, invalid, handleChange, handleKeyDown, handleBlur } =
     useDraftInput<string>({
       resetKey,
       parse: parseHexDraft,
       onPreview: (next) =>
-        onPreview((current) => applyPickerHex(current, next)),
+        onPreview(
+          (current) => applyPickerHex(current, next),
+          next.length === 9 ? colorChannels(next)[3] : undefined,
+        ),
       onCommit,
       onCancel,
     });
@@ -233,123 +257,30 @@ function PickerHexField({
   );
 }
 
-export function FillTypeIcon({ type }: { type: FillLayer['type'] }) {
-  if (type === 'color') {
-    return <span className="size-3.5 rounded-[3px] bg-current" />;
-  }
-  if (type === 'image') return <Image size={15} aria-hidden="true" />;
-  return (
-    <svg
-      aria-hidden="true"
-      width="15"
-      height="15"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.3"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <rect x="2" y="2" width="12" height="12" rx="2" />
-      <path
-        d={
-          type === 'gradient'
-            ? 'M3 13 13 3M3 9l6-6m-2 10 6-6'
-            : 'm3.5 11 3-3.5L9 10l3.5-4.5'
-        }
-      />
-    </svg>
-  );
+export interface ColorPickerProps extends ColorEditProps {
+  /** Accessible label for the alpha slider. */
+  alphaLabel?: string;
 }
 
-const FILL_TYPES = [
-  ['color', '纯色'],
-  ['gradient', '渐变'],
-  ['image', '图片'],
-  ['shader', '着色器'],
-] as const;
-
-export function FillPickerTabs({
-  activeType,
-  onTypeChange,
-}: {
-  activeType: FillLayer['type'];
-  onTypeChange: (type: FillLayer['type']) => void;
-}) {
-  return (
-    <>
-      <div className="flex items-center gap-2.5 px-4 pt-4 pb-2.5">
-        <div
-          role="group"
-          aria-label="填充类型"
-          className="flex h-[30px] min-w-0 flex-1 gap-[3px] rounded-lg bg-[#F1F1F2] p-[3px]"
-        >
-          {FILL_TYPES.map(([type, label]) => {
-            const tab = (
-              <button
-                key={type}
-                type="button"
-                aria-label={label}
-                aria-pressed={type === activeType}
-                onClick={() => {
-                  if (type !== activeType) onTypeChange(type);
-                }}
-                className="flex min-w-0 flex-1 cursor-pointer items-center justify-center rounded-md text-[#75757C] aria-pressed:bg-white aria-pressed:text-[#1C1C1F] aria-pressed:shadow-[inset_0_0_0_1px_#E7E7EA]"
-              >
-                <FillTypeIcon type={type} />
-              </button>
-            );
-            return type === activeType ? (
-              <Tooltip key={type}>
-                <TooltipTrigger asChild>{tab}</TooltipTrigger>
-                <TooltipContent
-                  side="top"
-                  sideOffset={25}
-                  className={cn(
-                    'relative grid h-7 place-items-center overflow-visible bg-[#1C1C1F] p-0 text-[11.5px] text-white after:absolute after:top-full after:left-1/2 after:-translate-x-1/2 after:border-x-4 after:border-x-transparent after:border-t-[6px] after:border-t-[#1C1C1F] data-[side=bottom]:after:top-auto data-[side=bottom]:after:bottom-full data-[side=bottom]:after:rotate-180',
-                    type === 'shader' ? 'w-[70px]' : 'w-[58px]',
-                  )}
-                >
-                  {type === 'color' ? '颜色' : label}
-                </TooltipContent>
-              </Tooltip>
-            ) : (
-              tab
-            );
-          })}
-        </div>
-        <button
-          type="button"
-          aria-label="混合模式"
-          disabled
-          className="shrink-0 text-[#75757C]"
-        >
-          <Droplet size={16} />
-        </button>
-      </div>
-      <Separator className="bg-[#EFEFF1]" />
-    </>
-  );
-}
-
-interface SolidFillPickerProps extends ColorEditProps {
-  number: number;
-}
-
-export function SolidFillPicker({
-  number,
+export function ColorPicker({
+  alphaLabel = '颜色透明度滑块',
   colors,
+  opacities,
   resetKey,
   onPreview,
   onCommit,
   onCancel,
-}: SolidFillPickerProps) {
+}: ColorPickerProps) {
   const color = colors[0];
   const rgb = hexColorRgb(color);
   const [format, setFormat] = useState<Format>('RGBA');
   const [picked, setPicked] = useState<{ rgb: string; hsv: Hsv }>();
   const hsv = picked?.rgb === rgb ? picked.hsv : colorHsv(rgb);
-  const alpha = hexColorAlphaPercent(color);
+  const opacity = opacities?.[0];
+  const alpha =
+    opacity === undefined
+      ? hexColorAlphaPercent(color)
+      : Number((opacity * 100).toFixed(10));
 
   const previewHsv = (update: (current: Hsv) => Hsv) => {
     const next = update(hsv);
@@ -373,7 +304,14 @@ export function SolidFillPicker({
     previewHsv((current) => ({ ...current, saturation, value }));
   };
 
-  const fieldProps = { colors, resetKey, onPreview, onCommit, onCancel };
+  const fieldProps = {
+    colors,
+    opacities,
+    resetKey,
+    onPreview,
+    onCommit,
+    onCancel,
+  };
   const planeProps: ComponentProps<'div'> = {
     tabIndex: 0,
     onPointerDown: (event) => {
@@ -464,14 +402,19 @@ export function SolidFillPicker({
         onCancel={onCancel}
       />
       <PickerRange
-        label={'第 ' + number + ' 层颜色透明度'}
+        label={alphaLabel}
         value={alpha}
         max={100}
         background="linear-gradient(to right, transparent, white)"
         alpha
-        onPreview={(percent) =>
-          onPreview((current) => withHexColorAlpha(current, percent) ?? current)
-        }
+        step={opacity === undefined ? undefined : 'any'}
+        onPreview={(percent) => {
+          const value = Math.round(percent);
+          onPreview(
+            (current) => withHexColorAlpha(current, value) ?? current,
+            value / 100,
+          );
+        }}
         onCommit={onCommit}
         onCancel={onCancel}
       />

@@ -3,6 +3,7 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { exportVisibleDesignDocument } from '@design-ai/design-schema';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
@@ -216,9 +217,11 @@ function layerRow(id: string): HTMLElement {
   return row;
 }
 
-async function selectLayer(id: string): Promise<void> {
+async function selectLayer(id: string, additive = false): Promise<void> {
   await act(async () => {
-    layerRow(id).click();
+    layerRow(id).dispatchEvent(
+      new MouseEvent('click', { bubbles: true, ctrlKey: additive }),
+    );
   });
   await settle();
 }
@@ -272,6 +275,25 @@ async function pressShortcut(key: string, shiftKey = false): Promise<void> {
     );
   });
   await settle();
+}
+
+function contextInput(): HTMLTextAreaElement | null {
+  return container.querySelector('textarea[aria-label="Context"]');
+}
+
+async function typeContext(value: string): Promise<void> {
+  const input = contextInput();
+  if (input === null) throw new Error('Context textarea is closed');
+  const setValue = Object.getOwnPropertyDescriptor(
+    HTMLTextAreaElement.prototype,
+    'value',
+  )?.set;
+  if (setValue === undefined) throw new Error('Missing textarea value setter');
+  await act(async () => {
+    input.focus();
+    setValue.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
 }
 
 async function requestClose(): Promise<void> {
@@ -351,55 +373,104 @@ describe('undo and redo', () => {
     expect(propertyInput('X').value).toBe('430');
   });
 
-  it('restores a deleted nested element in place without selecting it', async () => {
-    const filePath = await startWithDocument('delete.json', historyDocument);
-    await selectLayer('chip');
-    await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>('[data-testid="element-actions"]')
-        ?.click();
-    });
-    await settle();
+  it('deletes the entire selection with Delete and restores it in one undo', async () => {
+    await startWithDocument('delete.json', historyDocument);
+    await selectLayer('top');
+    await selectLayer('card', true);
+    await selectLayer('chip', true);
 
-    await clickButton('删除元素');
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete' }));
+    });
+    expect(hasNode('top')).toBe(false);
+    expect(hasNode('card')).toBe(false);
     expect(hasNode('chip')).toBe(false);
+    expect(hasNode('label')).toBe(true);
     expect(
       container.querySelector('[data-testid="property-panel"]'),
     ).toBeNull();
-    expect(buttonByText('撤销').disabled).toBe(false);
 
-    await clickButton('撤销');
-    expect(hasNode('chip')).toBe(true);
+    await pressShortcut('z');
+    expect(hasNode('top')).toBe(true);
     expect(sceneNode('card').children.map((node) => node.id)).toEqual(['chip']);
     expect(sceneNode('board').children.map((node) => node.id)).toEqual([
       'card',
       'label',
     ]);
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    await selectLayer('chip');
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete' }));
+    });
+    expect(hasNode('chip')).toBe(false);
+    expect(hasNode('card')).toBe(true);
+  });
+
+  it('edits multiline Context per element and saves the focused draft without exporting it', async () => {
+    const filePath = await startWithDocument('context.json', historyDocument);
+    await selectLayer('chip');
+    expect(contextInput()).toBeNull();
+    expect(buttonByText('创建组件').disabled).toBe(true);
     expect(
-      layerRow('chip')
-        .closest('[data-layer-id]')
-        ?.getAttribute('data-selected'),
-    ).toBe('false');
-    expect(
-      container.querySelector('[data-testid="property-panel"]'),
+      container.querySelector('[data-testid="element-actions"]'),
     ).toBeNull();
 
-    // The restored element and its tree position persist on save and reopen.
-    await requestClose();
-    const saved = await readSaved(filePath);
-    const board = saved.children[1];
-    const card = board?.children?.[0];
-    expect(card).toMatchObject({ id: 'card' });
-    expect(card?.children).toHaveLength(1);
-    expect(card?.children?.[0]).toMatchObject({
-      id: 'chip',
-      x: '$chip-x',
-      y: '$chip-y',
+    await clickButton('Context');
+    expect(contextInput()?.value).toBe('');
+    expect(document.activeElement).not.toBe(contextInput());
+    await typeContext('第一行\n第二行');
+    const deleteKey = new KeyboardEvent('keydown', {
+      key: 'Delete',
+      bubbles: true,
+      cancelable: true,
     });
+    await act(async () => contextInput()?.dispatchEvent(deleteKey));
+    expect(deleteKey.defaultPrevented).toBe(false);
+    expect(hasNode('chip')).toBe(true);
 
-    await openJson(filePath);
-    await clickButton('打开设计稿');
-    expect(sceneNode('chip').box).toMatchObject({ x: 22, y: 28 });
+    await selectLayer('card');
+    expect(contextInput()?.value).toBe('');
+    await selectLayer('chip');
+    expect(contextInput()?.value).toBe('第一行\n第二行');
+
+    await typeContext('取消这次编辑');
+    await act(async () => {
+      contextInput()?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    expect(contextInput()?.value).toBe('第一行\n第二行');
+    await pressShortcut('z');
+    expect(contextInput()?.value).toBe('');
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    await typeContext('$literal');
+    await act(async () => {
+      contextInput()?.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 's',
+          bubbles: true,
+          ctrlKey: true,
+        }),
+      );
+    });
+    await settle();
+    const reopened = await readDesignFile(filePath);
+    expect(reopened.status).toBe('opened');
+    if (reopened.status !== 'opened')
+      throw new Error('Could not reopen design');
+    const [, board] = reopened.document.children;
+    expect(board).toMatchObject({
+      children: [{ children: [{ context: '$literal' }] }, {}],
+    });
+    expect(
+      JSON.stringify(exportVisibleDesignDocument(reopened.document)),
+    ).not.toContain('$literal');
+
+    await selectLayer('card', true);
+    expect(contextInput()).toBeNull();
+    expect(container.querySelector('[data-testid="context-row"]')).toBeNull();
   });
 
   it('keeps undo history isolated between tabs', async () => {

@@ -411,7 +411,7 @@ function propertyInput(label: string): HTMLInputElement {
       `[data-testid="property-panel"] input[aria-label="${label}"]`,
     ) ??
     document.body.querySelector<HTMLInputElement>(
-      `:is([data-testid="fill-picker"], [data-testid="shadow-settings"], [data-testid="blur-settings"]) input[aria-label="${label}"]`,
+      `:is([data-testid="fill-picker"], [data-testid="shadow-settings"], [data-testid="blur-settings"], [aria-label="外阴影颜色选择器"]) input[aria-label="${label}"]`,
     );
   if (input === null) {
     throw new Error(`Property input "${label}" not found`);
@@ -532,17 +532,6 @@ describe('effects inspector', () => {
     expect(
       document.body.querySelector('[aria-label="外阴影设置"]'),
     ).not.toBeNull();
-    expect(sceneNode('item').node.shadow).toEqual([
-      { color: '#00000040', x: 0, y: 4, blur: 4 },
-    ]);
-
-    const picker = propertyInput('选择阴影颜色');
-    await setNativeValue(picker, '#224466', 'input');
-    await setNativeValue(picker, '#445566', 'change');
-    expect(sceneNode('item').node.shadow).toEqual([
-      { color: '#44556640', x: 0, y: 4, blur: 4 },
-    ]);
-    await clickButton('撤销');
     expect(sceneNode('item').node.shadow).toEqual([
       { color: '#00000040', x: 0, y: 4, blur: 4 },
     ]);
@@ -738,6 +727,70 @@ describe('effects inspector', () => {
     expect(sceneNode('item').element.effect).toEqual([layer, shadow]);
     await clickButton('撤销');
     expect(sceneNode('item').element.effect).toEqual([layer, background]);
+  });
+
+  it('links outer shadow opacity between the color picker and the settings', async () => {
+    await startWithDocument('outer-shadow-picker.json', propertyDocument);
+    await selectLayer('item');
+    await click(propertyControl('effects-add')!);
+    await click(
+      document.body.querySelector('[aria-label="添加效果类型"] button')!,
+    );
+    const swatch = document.body.querySelector(
+      'button[aria-label="选择外阴影颜色"]',
+    )!;
+    await click(swatch);
+
+    const sliderLabel = '阴影颜色透明度滑块';
+    const opacityLabel = '阴影不透明度';
+    expect(propertyInput(sliderLabel).value).toBe('25');
+
+    await act(async () => propertyInput(opacityLabel).focus());
+    await setInput(opacityLabel, '60');
+    expect(propertyInput(sliderLabel).value).toBe('60');
+    expect(propertyInput('颜色透明度').value).toBe('0.6');
+    await pressKey(opacityLabel, 'Enter');
+
+    await setInput(sliderLabel, '40');
+    expect(propertyInput(opacityLabel).value).toBe('40');
+    expect(sceneNode('item').node.shadow).toMatchObject([
+      { color: '#00000066' },
+    ]);
+    await act(async () => {
+      propertyInput(sliderLabel).dispatchEvent(
+        new Event('change', { bubbles: true }),
+      );
+    });
+
+    await setInput('颜色透明度', '0.8');
+    expect(propertyInput(opacityLabel).value).toBe('80');
+    await pressKey('颜色透明度', 'Escape');
+    expect(propertyInput(opacityLabel).value).toBe('40');
+
+    await setInput('红色通道', '64');
+    expect(propertyInput('阴影颜色').value).toBe('400000');
+    await pressKey('红色通道', 'Enter');
+    expect(sceneNode('item').node.shadow).toMatchObject([
+      { color: '#40000066' },
+    ]);
+    await clickButton('撤销');
+    await clickButton('撤销');
+    expect(propertyInput(opacityLabel).value).toBe('60');
+    expect(propertyInput(sliderLabel).value).toBe('60');
+
+    await setInput(opacityLabel, '20');
+    expect(propertyInput(sliderLabel).value).toBe('20');
+    await pressKey(opacityLabel, 'Escape');
+    expect(propertyInput(sliderLabel).value).toBe('60');
+
+    await click(swatch);
+    expect(
+      document.body.querySelector('[aria-label="外阴影颜色选择器"]'),
+    ).toBeNull();
+    await click(
+      document.body.querySelector('button[aria-label="打开外阴影颜色选择器"]')!,
+    );
+    expect(propertyInput(sliderLabel).value).toBe('60');
   });
 
   it('previews and saves inner shadow edits, and undoes visibility and removal', async () => {
@@ -1351,6 +1404,142 @@ describe('stroke inspector', () => {
     await clickButton('撤销');
     expect(sceneNode('item').node.stroke).toMatchObject({ opacity: 0.5 });
     expect(propertyInput('描边粗细').value).toBe('3');
+  });
+
+  it('opens the stroke picker and commits a color change as one undo step', async () => {
+    await startWithDocument('stroke-color-picker.json', propertyDocument);
+    await selectLayer('item');
+    await click(strokeButton('添加描边'));
+
+    const swatch = strokeButton('选择描边颜色');
+    await click(swatch);
+    const picker = document.body.querySelector(
+      '[role="dialog"][aria-label="描边颜色选择器"]',
+    );
+    const red = picker?.querySelector<HTMLInputElement>(
+      'input[aria-label="红色通道"]',
+    );
+    expect(red?.value).toBe('230');
+    await act(async () => red!.focus());
+
+    await setNativeValue(red!, '18', 'input');
+    expect(sceneNode('item').node.stroke).toBe('#12e6e6');
+    expect(propertyInput('描边颜色').value).toBe('12E6E6');
+    await act(async () => {
+      red!.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Enter',
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    await click(swatch);
+    expect(
+      document.body.querySelector(
+        '[role="dialog"][aria-label="描边颜色选择器"]',
+      ),
+    ).toBeNull();
+    await clickButton('撤销');
+    expect(sceneNode('item').node.stroke).toBe('#e6e6e6');
+    expect(propertyInput('描边颜色').value).toBe('E6E6E6');
+  });
+
+  it('links the picker transparency and stroke opacity in both directions', async () => {
+    await startWithDocument('stroke-opacity-picker.json', propertyDocument);
+    await selectLayer('item');
+    await click(strokeButton('添加描边'));
+
+    await setInput('描边不透明度', '65.5');
+    await pressKey('描边不透明度', 'Enter');
+    await click(strokeButton('选择描边颜色'));
+    const picker = document.body.querySelector(
+      '[role="dialog"][aria-label="描边颜色选择器"]',
+    );
+    const slider = picker?.querySelector<HTMLInputElement>(
+      'input[aria-label="描边颜色透明度滑块"]',
+    );
+    const alpha = picker?.querySelector<HTMLInputElement>(
+      'input[aria-label="颜色透明度"]',
+    );
+    expect(slider?.value).toBe('65.5');
+    expect(alpha?.value).toBe('0.655');
+
+    await setNativeValue(slider!, '35', 'input');
+    expect(propertyInput('描边不透明度').value).toBe('35');
+    expect(alpha?.value).toBe('0.35');
+    expect(sceneNode('item').node.stroke).toMatchObject({ opacity: 0.35 });
+    await act(async () =>
+      slider!.dispatchEvent(new Event('change', { bubbles: true })),
+    );
+
+    await setNativeValue(alpha!, '0.42', 'input');
+    expect(propertyInput('描边不透明度').value).toBe('42');
+    expect(slider?.value).toBe('42');
+    await act(async () => {
+      alpha!.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Enter',
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    await click(strokeButton('选择描边颜色'));
+    await clickButton('撤销');
+    expect(propertyInput('描边不透明度').value).toBe('35');
+    await clickButton('撤销');
+    expect(propertyInput('描边不透明度').value).toBe('65.5');
+    expect(sceneNode('item').node.stroke).toMatchObject({ opacity: 0.655 });
+  });
+
+  it('reads old solid color alpha and stores a picker opacity edit only once', async () => {
+    const filePath = await startWithDocument('stroke-legacy-alpha.json', {
+      version: 2,
+      children: [
+        {
+          ...propertyDocument.children[0],
+          stroke: {
+            fill: [{ type: 'color', color: '#11223333' }],
+            opacity: 0.5,
+          },
+        },
+      ],
+    });
+    await selectLayer('item');
+    expect(propertyInput('描边不透明度').value).toBe('10');
+    await click(strokeButton('选择描边颜色'));
+    const picker = document.body.querySelector(
+      '[role="dialog"][aria-label="描边颜色选择器"]',
+    );
+    const format = picker?.querySelector<HTMLSelectElement>(
+      'select[aria-label="颜色格式"]',
+    );
+    await setNativeValue(format!, 'HEX', 'change');
+    const hex = picker?.querySelector<HTMLInputElement>(
+      'input[aria-label="HEX 颜色"]',
+    );
+    await setNativeValue(hex!, '#44668866', 'input');
+    expect(propertyInput('描边不透明度').value).toBe('40');
+    expect(sceneNode('item').node.stroke).toMatchObject({
+      color: { r: 68, g: 102, b: 136 },
+      opacity: 0.4,
+    });
+    await act(async () => {
+      hex!.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Enter',
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    await click(strokeButton('选择描边颜色'));
+    await requestClose();
+    expect(savedItem(await readSaved(filePath))).toHaveProperty('stroke', {
+      fill: [{ type: 'color', color: '#446688' }],
+      opacity: 0.4,
+    });
   });
 
   it('shows the selected line style fields and saves custom segments across reopening', async () => {
@@ -3094,36 +3283,39 @@ function meshSvgMarkup(id: string): string {
 }
 
 describe('gradient fills', () => {
-  it('edits linear geometry and stops and keeps them across reopening', async () => {
-    const filePath = await startWithDocument(
-      'gradient-linear.json',
-      linearGradientDocument,
-    );
+  it('shows the selected gradient type in the fill row', async () => {
+    await startWithDocument('gradient-label.json', linearGradientDocument);
+    await selectLayer('shape');
+    expect(propertyControl('fill-gradient-1')?.textContent).toBe('线性渐变');
+
+    await openGradientPicker();
+    for (const type of ['径向', '角度', '网格', '线性']) {
+      await chooseGradientType(type);
+      const row = propertyControl('fill-gradient-1');
+      expect(row?.textContent).toBe(`${type}渐变`);
+      expect(row?.ariaLabel).toBe(`第 1 层${type}渐变`);
+    }
+  });
+
+  it('saves linear stop edits while preserving the original endpoints', async () => {
+    const design = structuredClone(linearGradientDocument);
+    const start = { x: 0.25, y: 0.1 };
+    const end = { x: 0.8, y: 0.9 };
+    Object.assign(design.children[0].fill[1], { start, end });
+    const filePath = await startWithDocument('gradient-linear.json', design);
     await selectLayer('shape');
 
     await openGradientPicker();
     expect(gradientTypeTrigger().textContent).toBe('线性');
-    expect(propertyInput('第 1 层起点 X').value).toBe('0');
-    expect(propertyInput('第 1 层起点 Y').value).toBe('0');
-    expect(propertyInput('第 1 层终点 X').value).toBe('100');
-    expect(propertyInput('第 1 层终点 Y').value).toBe('100');
     expect(propertyInput('第 1 层色标 1 位置').value).toBe('0');
     expect(propertyInput('第 1 层色标 1 HEX').value).toBe('ffffff');
     expect(propertyInput('第 1 层色标 2 HEX').value).toBe('000000');
     expect(gradientPaint('shape')).toMatchObject({
       type: 'linear',
-      from: { type: 'percent', x: 0, y: 0 },
-      to: { type: 'percent', x: 1, y: 1 },
+      from: { type: 'percent', ...start },
+      to: { type: 'percent', ...end },
       opacity: 0.5,
     });
-
-    await setInput('第 1 层起点 X', '25');
-    expect(gradientPaint('shape')).toMatchObject({
-      from: { type: 'percent', x: 0.25, y: 0 },
-    });
-    expect(buttonByText('撤销').disabled).toBe(true);
-    await pressKey('第 1 层起点 X', 'Enter');
-    expect(buttonByText('撤销').disabled).toBe(false);
 
     await setInput('第 1 层色标 1 位置', '25');
     await pressKey('第 1 层色标 1 位置', 'Enter');
@@ -3172,8 +3364,8 @@ describe('gradient fills', () => {
         {
           type: 'gradient',
           gradientType: 'linear',
-          start: { x: 0.25, y: 0 },
-          end: { x: 1, y: 1 },
+          start,
+          end,
           stops: [
             { offset: 0.25, color: '#ffffff' },
             { offset: 1, color: '#ff000080' },
@@ -3185,7 +3377,10 @@ describe('gradient fills', () => {
 
     await pageReload(filePath, 'shape');
     await openGradientPicker();
-    expect(propertyInput('第 1 层起点 X').value).toBe('25');
+    expect(gradientPaint('shape')).toMatchObject({
+      from: { type: 'percent', ...start },
+      to: { type: 'percent', ...end },
+    });
     expect(propertyInput('第 1 层色标 1 位置').value).toBe('25');
     expect(propertyInput('第 1 层色标 2 HEX').value).toBe('ff0000');
     expect(propertyInput('第 1 层色标 2 透明度').value).toBe('50');
@@ -3283,6 +3478,11 @@ describe('gradient fills', () => {
     await switchSolidFillType('渐变');
 
     expect(gradientTypeTrigger().textContent).toBe('线性');
+    const inlineInputs =
+      propertyControl('fill-layer-1')!.querySelectorAll('input');
+    expect(Array.from(inlineInputs, (input) => input.ariaLabel)).toEqual([
+      '第 1 层不透明度',
+    ]);
     expect(propertyInput('第 1 层不透明度').value).toBe('40');
     expect(sceneFill('shape')).toMatchObject({
       type: 'linear',
@@ -3366,100 +3566,67 @@ describe('gradient fills', () => {
     expect(fill[1]).toEqual({ type: 'color', color: '#f3f4f6', opacity: 0.5 });
   });
 
-  it('edits radial center and radius', async () => {
-    const filePath = await startWithDocument('gradient-radial.json', {
-      version: 2,
-      children: [
-        {
-          id: 'shape',
-          type: 'rectangle',
-          width: 100,
-          height: 50,
-          fill: [
-            {
-              type: 'gradient',
-              gradientType: 'radial',
-              center: { x: 0.5, y: 0.5 },
-              radius: 0.5,
-              stops: [
-                { offset: 0, color: '#ffffff' },
-                { offset: 1, color: '#000000' },
-              ],
-            },
-          ],
-        },
-      ],
-    });
-    await selectLayer('shape');
+  it.each([
+    {
+      geometry: {
+        gradientType: 'radial',
+        center: { x: 0.25, y: 0.5 },
+        radius: 0.75,
+      },
+      paint: {
+        type: 'radial',
+        from: { type: 'percent', x: 0.25, y: 0.5 },
+        to: { type: 'percent', x: 1, y: 0.5 },
+      },
+    },
+    {
+      geometry: {
+        gradientType: 'angular',
+        center: { x: 0.5, y: 0.5 },
+        rotation: 45,
+      },
+      paint: {
+        type: 'angular',
+        from: { type: 'percent', x: 0.5, y: 0.5 },
+        rotation: 45,
+      },
+    },
+  ])(
+    'renders saved $geometry.gradientType geometry without inline geometry inputs',
+    async ({ geometry, paint }) => {
+      await startWithDocument('gradient-geometry.json', {
+        version: 2,
+        children: [
+          {
+            id: 'shape',
+            type: 'rectangle',
+            width: 100,
+            height: 50,
+            fill: [
+              {
+                type: 'gradient',
+                ...geometry,
+                stops: [
+                  { offset: 0, color: '#ffffff' },
+                  { offset: 1, color: '#000000' },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+      await selectLayer('shape');
 
-    expect(propertyInput('第 1 层中心 X').value).toBe('50');
-    expect(propertyInput('第 1 层半径').value).toBe('50');
-    await setInput('第 1 层中心 X', '25');
-    await pressKey('第 1 层中心 X', 'Enter');
-    await setInput('第 1 层半径', '75');
-    await pressKey('第 1 层半径', 'Enter');
+      expect(sceneFill('shape')).toMatchObject(paint);
+      const inlineInputs =
+        propertyControl('fill-layer-1')!.querySelectorAll('input');
+      expect(Array.from(inlineInputs, (input) => input.ariaLabel)).toEqual([
+        '第 1 层不透明度',
+      ]);
+    },
+  );
 
-    expect(sceneFill('shape')).toMatchObject({
-      type: 'radial',
-      from: { type: 'percent', x: 0.25, y: 0.5 },
-      to: { type: 'percent', x: 1, y: 0.5 },
-    });
-
-    await requestClose();
-    const saved = await readSaved(filePath);
-    expect(savedItem(saved)).toMatchObject({
-      fill: [
-        {
-          type: 'gradient',
-          gradientType: 'radial',
-          center: { x: 0.25, y: 0.5 },
-          radius: 0.75,
-        },
-      ],
-    });
-  });
-
-  it('edits angular rotation in degrees', async () => {
-    const filePath = await startWithDocument('gradient-angular.json', {
-      version: 2,
-      children: [
-        {
-          id: 'shape',
-          type: 'rectangle',
-          width: 100,
-          height: 50,
-          fill: [
-            {
-              type: 'gradient',
-              gradientType: 'angular',
-              center: { x: 0.5, y: 0.5 },
-              rotation: 0,
-              stops: [
-                { offset: 0, color: '#ff0000' },
-                { offset: 1, color: '#0000ff' },
-              ],
-            },
-          ],
-        },
-      ],
-    });
-    await selectLayer('shape');
-
-    expect(propertyInput('第 1 层旋转').value).toBe('0');
-    await setInput('第 1 层旋转', '45');
-    await pressKey('第 1 层旋转', 'Enter');
-    expect(sceneFill('shape')).toMatchObject({
-      type: 'angular',
-      from: { type: 'percent', x: 0.5, y: 0.5 },
-      rotation: 45,
-    });
-
-    await requestClose();
-    await pageReload(filePath, 'shape');
-    expect(propertyInput('第 1 层旋转').value).toBe('45');
-  });
-
-  it('edits mesh point positions and colors', async () => {
+  it('saves a mesh point color edited through the shared picker', async () => {
     const filePath = await startWithDocument('gradient-mesh.json', {
       version: 2,
       children: [
@@ -3479,7 +3646,7 @@ describe('gradient fills', () => {
                 ],
                 [
                   { x: 0, y: 1, color: '#0000ff' },
-                  { x: 1, y: 1, color: '#ffffff' },
+                  { x: 1, y: 1, color: '#ffffff80' },
                 ],
               ],
             },
@@ -3493,20 +3660,37 @@ describe('gradient fills', () => {
     expect(gradientTypeTrigger().textContent).toBe('网格');
     expect(propertyInput('第 1 层网格点 1-1 X').value).toBe('0');
     expect(propertyInput('第 1 层网格点 2-2 HEX').value).toBe('ffffff');
+    expect(propertyInput('第 1 层网格点 2-2 透明度').value).toBe('50');
     expect(sceneFill('shape')).toMatchObject({ type: 'image' });
 
-    const before = meshSvgMarkup('shape');
     await setInput('第 1 层网格点 1-1 X', '50');
     await pressKey('第 1 层网格点 1-1 X', 'Enter');
-    await setInput('第 1 层网格点 2-2 HEX', '#000000');
-    await pressKey('第 1 层网格点 2-2 HEX', 'Enter');
+    const positioned = meshSvgMarkup('shape');
+    expect(positioned).toContain('points="50.00,0.00');
 
-    const after = meshSvgMarkup('shape');
-    expect(after).not.toBe(before);
-    expect(after).toContain('points="50.00,0.00');
+    await click(
+      document.body.querySelector(
+        '[data-testid="fill-picker"] button[aria-label="第 1 层网格点 2-2 颜色"]',
+      )!,
+    );
+    const picker = document.body.querySelector(
+      '[role="dialog"][aria-label="第 1 层网格点 2-2 颜色"]',
+    )!;
+    const red = picker.querySelector<HTMLInputElement>(
+      'input[aria-label="红色通道"]',
+    )!;
+    expect(red.value).toBe('255');
+    await setNativeValue(red, '0', 'input');
+    expect(propertyInput('第 1 层网格点 2-2 HEX').value).toBe('00ffff');
+    expect(meshSvgMarkup('shape')).not.toBe(positioned);
+    await act(async () => {
+      red.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+      );
+    });
 
     await clickButton('撤销');
-    expect(meshSvgMarkup('shape')).toContain('points="50.00,0.00');
+    expect(meshSvgMarkup('shape')).toBe(positioned);
     await clickButton('重做');
 
     await requestClose();
@@ -3523,7 +3707,7 @@ describe('gradient fills', () => {
             ],
             [
               { x: 0, y: 1, color: '#0000ff' },
-              { x: 1, y: 1, color: '#000000' },
+              { x: 1, y: 1, color: '#00ffff80' },
             ],
           ],
         },
@@ -3533,7 +3717,8 @@ describe('gradient fills', () => {
     await pageReload(filePath, 'shape');
     await openGradientPicker();
     expect(propertyInput('第 1 层网格点 1-1 X').value).toBe('50');
-    expect(propertyInput('第 1 层网格点 2-2 HEX').value).toBe('000000');
+    expect(propertyInput('第 1 层网格点 2-2 HEX').value).toBe('00ffff');
+    expect(propertyInput('第 1 层网格点 2-2 透明度').value).toBe('50');
   });
 });
 

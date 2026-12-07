@@ -11,7 +11,6 @@ import {
   setGradientStop,
   setMeshPoint,
   withHexColorAlpha,
-  withHexColorRgb,
   type FillLayer,
   type GradientFillLayer,
   type GradientType,
@@ -19,14 +18,13 @@ import {
 } from '@design-ai/editor-core';
 import { meshGradientImageUrl } from '@design-ai/editor-core/leafer';
 import { Minus, Plus } from 'lucide-react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { ColorPicker } from '@/components/color-picker';
 import {
-  useEffect,
-  useEffectEvent,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover';
 import {
   Select,
   SelectContent,
@@ -35,17 +33,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { applyPickerHex, parseHexDraft } from '@/lib/color-draft-values';
 import { cn } from '@/lib/utils';
-import {
-  applyPickerHex,
-  parseGradientNumber,
-  parseHexDraft,
-} from './fill-draft-values';
 import { displayNumber } from './lib/format';
 import { resolvedNumber } from './property-context';
 import { useDraftInput, type DraftParseResult } from './use-draft-input';
 
-const GRADIENT_TYPES: Readonly<Record<GradientType, string>> = {
+export const GRADIENT_TYPE_LABELS: Readonly<Record<GradientType, string>> = {
   linear: '线性',
   radial: '径向',
   angular: '角度',
@@ -152,11 +146,17 @@ function percentDraft(
   min: number,
   max: number,
 ): DraftParseResult<number> {
-  return parseGradientNumber(text.trim().replace(/%$/, ''), {
-    scale: 100,
-    min,
-    max,
-  });
+  const numberText = text.trim().replace(/%$/, '');
+  const parsed = Number(numberText);
+  if (
+    numberText.trim() === '' ||
+    !Number.isFinite(parsed) ||
+    parsed < min * 100 ||
+    parsed > max * 100
+  ) {
+    return { status: 'invalid' };
+  }
+  return { status: 'valid', value: parsed / 100 };
 }
 
 function GradientField<T>({
@@ -244,48 +244,63 @@ function GradientPercentField({
 
 function GradientColorSwatch({
   label,
-  color,
+  colors,
+  resetKey,
   onPreview,
   onCommit,
-}: {
+  onCancel,
+}: PickerEdits & {
   label: string;
-  color: string;
-  onPreview: (rgb: string) => void;
-  onCommit: () => void;
+  colors: readonly (string | undefined)[];
+  onPreview: (update: ColorUpdate) => void;
 }) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const preview = useEffectEvent(onPreview);
-  const commit = useEffectEvent(onCommit);
-  useEffect(() => {
-    const input = inputRef.current;
-    if (input === null) return;
-    const handleInput = () => preview(input.value);
-    const handleChange = () => {
-      handleInput();
-      commit();
-    };
-    input.addEventListener('input', handleInput);
-    input.addEventListener('change', handleChange);
-    return () => {
-      input.removeEventListener('input', handleInput);
-      input.removeEventListener('change', handleChange);
-    };
-  }, []);
+  const content = useRef<HTMLDivElement>(null);
+  const [color = '#000000', ...otherColors] = colors;
 
   return (
-    <span
-      className="relative size-3.5 shrink-0 rounded-[3px] shadow-[inset_0_0_0_1px_#00000025] focus-within:ring-1 focus-within:ring-ring"
-      style={{ backgroundColor: color }}
+    <Popover
+      onOpenChange={(open) => {
+        if (!open) onCancel();
+      }}
     >
-      <input
-        ref={inputRef}
-        type="color"
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={label}
+          className="size-3.5 shrink-0 cursor-pointer rounded-[3px] shadow-[inset_0_0_0_1px_#00000025] focus-within:ring-1 focus-within:ring-ring"
+          style={{ backgroundColor: color }}
+        />
+      </PopoverTrigger>
+      <PopoverContent
+        ref={content}
         aria-label={label}
-        value={hexColorRgb(color)}
-        onChange={() => {}}
-        className="absolute inset-0 size-full cursor-pointer opacity-0"
-      />
-    </span>
+        side="left"
+        align="start"
+        sideOffset={12}
+        collisionPadding={8}
+        className="w-[272px] max-h-[var(--radix-popover-content-available-height)] max-w-[var(--radix-popover-content-available-width)] overflow-auto rounded-[14px] p-0"
+        onInteractOutside={() => {
+          const focused = document.activeElement;
+          if (
+            focused instanceof HTMLInputElement &&
+            content.current?.contains(focused)
+          ) {
+            focused.blur();
+          }
+        }}
+      >
+        <ColorPicker
+          colors={[
+            color,
+            ...otherColors.filter((value) => value !== undefined),
+          ]}
+          resetKey={resetKey}
+          onPreview={onPreview}
+          onCommit={onCommit}
+          onCancel={onCancel}
+        />
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -293,11 +308,13 @@ function GradientColorFields({
   label,
   colors,
   onPreviewColor,
+  onPreviewPickerColor,
   ...edits
 }: PickerEdits & {
   label: string;
   colors: readonly (string | undefined)[];
   onPreviewColor: (update: ColorUpdate) => void;
+  onPreviewPickerColor: (update: ColorUpdate) => void;
 }) {
   const hex = commonValue(
     colors.map((color) =>
@@ -322,12 +339,10 @@ function GradientColorFields({
         className="gap-1.5 px-1.5"
         swatch={
           <GradientColorSwatch
+            {...edits}
             label={`${label} 颜色`}
-            color={colors[0] ?? '#000000'}
-            onPreview={(rgb) =>
-              onPreviewColor((color) => withHexColorRgb(color, rgb))
-            }
-            onCommit={edits.onCommit}
+            colors={colors}
+            onPreview={onPreviewPickerColor}
           />
         }
       />
@@ -475,6 +490,7 @@ interface GradientFillPickerProps extends PickerEdits {
   variables: Readonly<DesignVariables>;
   onTypeChange: (type: GradientType) => void;
   onPreviewEdit: (transform: FillTransform) => void;
+  onPreviewColorPickerEdit: (transform: FillTransform) => void;
   onCommitEdit: (transform: FillTransform) => void;
 }
 
@@ -485,6 +501,7 @@ function GradientStops({
   storageIndex,
   variables,
   onPreviewEdit,
+  onPreviewColorPickerEdit,
   onCommitEdit,
   ...edits
 }: Omit<GradientFillPickerProps, 'layer' | 'layers' | 'onTypeChange'> & {
@@ -538,8 +555,8 @@ function GradientStops({
           setGradientStop(stack, storageIndex, index, { offset }),
         );
       },
-      changeColor: (update: ColorUpdate) =>
-        onPreviewEdit((stack) => {
+      changeColor(update: ColorUpdate): FillTransform {
+        return (stack) => {
           const current = stack[storageIndex];
           if (current?.type !== 'gradient' || current.gradientType === 'mesh')
             return stack;
@@ -549,7 +566,8 @@ function GradientStops({
           return setGradientStop(stack, storageIndex, index, {
             color: update(color),
           });
-        }),
+        };
+      },
     };
   });
 
@@ -608,7 +626,10 @@ function GradientStops({
                 {...edits}
                 label={label}
                 colors={colors}
-                onPreviewColor={changeColor}
+                onPreviewColor={(update) => onPreviewEdit(changeColor(update))}
+                onPreviewPickerColor={(update) =>
+                  onPreviewColorPickerEdit(changeColor(update))
+                }
               />
               <button
                 type="button"
@@ -638,6 +659,7 @@ function MeshPoints({
   storageIndex,
   variables,
   onPreviewEdit,
+  onPreviewColorPickerEdit,
   ...edits
 }: Omit<
   GradientFillPickerProps,
@@ -661,8 +683,9 @@ function MeshPoints({
                 ? undefined
                 : resolvedColor(point.color, variables),
             );
-            const changeColor = (update: ColorUpdate) =>
-              onPreviewEdit((stack) => {
+            const changeColor =
+              (update: ColorUpdate): FillTransform =>
+              (stack) => {
                 const current = stack[storageIndex];
                 const point =
                   current?.type === 'gradient' &&
@@ -679,7 +702,7 @@ function MeshPoints({
                     color: update(resolvedColor(point.color, variables)),
                   },
                 );
-              });
+              };
             return (
               <div
                 key={`${rowIndex}-${columnIndex}`}
@@ -711,7 +734,12 @@ function MeshPoints({
                   {...edits}
                   label={label}
                   colors={colors}
-                  onPreviewColor={changeColor}
+                  onPreviewColor={(update) =>
+                    onPreviewEdit(changeColor(update))
+                  }
+                  onPreviewPickerColor={(update) =>
+                    onPreviewColorPickerEdit(changeColor(update))
+                  }
                 />
               </div>
             );
@@ -754,7 +782,7 @@ export function GradientFillPicker({
           className="min-w-(--radix-select-trigger-width) rounded-[10px] bg-white shadow-[0_8px_24px_#0000001A] inset-ring inset-ring-[#ECECEE] data-[side=bottom]:translate-y-0 data-[side=top]:translate-y-0 data-[state=closed]:animate-none data-[state=open]:animate-none [&_[data-radix-select-viewport]]:p-1.5"
         >
           <SelectGroup className="flex flex-col gap-0.5">
-            {Object.entries(GRADIENT_TYPES).map(([type, text]) => (
+            {Object.entries(GRADIENT_TYPE_LABELS).map(([type, text]) => (
               <SelectItem
                 key={type}
                 value={type}

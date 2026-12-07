@@ -1,4 +1,4 @@
-import type { DesignDocument, ElementType } from '@design-ai/design-schema';
+import type { DesignDocument } from '@design-ai/design-schema';
 import {
   findElement,
   type ElementAlignment,
@@ -147,7 +147,6 @@ export interface EditorProps {
   onCancelProperty: () => void;
   onAlign: (alignment: ElementAlignment) => void;
   onTransform: (operation: ElementTransform) => void;
-  onAddChild: (type: ElementType) => void;
   /** Commits an inline layer rename as one edit. */
   onRename: (id: string, name: string) => void;
   onSetLayerCollapsed: (id: string, collapsed: boolean) => void;
@@ -204,7 +203,6 @@ export function Editor({
   onCancelProperty,
   onAlign,
   onTransform,
-  onAddChild,
   onRename,
   onSetLayerCollapsed,
   onToggleLayerVisibility,
@@ -281,6 +279,7 @@ export function Editor({
     }
   });
   const emitSave = useEffectEvent(onSave);
+  const emitDelete = useEffectEvent(onDelete);
   const cancelCreation = useEffectEvent(() => {
     if (creationTool === undefined) {
       return false;
@@ -308,6 +307,14 @@ export function Editor({
         return;
       }
       if (isEditingTarget(event.target)) {
+        return;
+      }
+
+      if (!command && !event.altKey && !event.shiftKey && key === 'delete') {
+        event.preventDefault();
+        if (!event.repeat) {
+          emitDelete();
+        }
         return;
       }
 
@@ -801,6 +808,7 @@ export function Editor({
             {document !== null && selectedElements.length > 0 ? (
               <PropertiesPanel
                 document={document}
+                previewDocument={previewDocument}
                 elements={selectedElements}
                 expanded={inspectorExpanded}
                 onToggle={onToggleInspector}
@@ -810,8 +818,6 @@ export function Editor({
                 onCancelProperty={onCancelProperty}
                 onAlign={onAlign}
                 onTransform={onTransform}
-                onAddChild={onAddChild}
-                onDelete={onDelete}
                 imageErrors={imageErrors}
                 shaderErrors={shaderErrors}
                 onRetryImage={onRetryImage}

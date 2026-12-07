@@ -3,7 +3,6 @@ import {
   variableReferenceName,
   type DesignDocument,
   type Diagnostic,
-  type ElementType,
 } from '@design-ai/design-schema';
 import {
   addElement,
@@ -55,7 +54,7 @@ import {
   canUndoOf,
   cancelPreviewInState,
   commitPreviewInState,
-  deleteElementInState,
+  deleteSelectionInState,
   documentName,
   documentOf,
   editDocument,
@@ -922,7 +921,9 @@ function AppContent({
   };
 
   const handleToggleInspector = () => {
-    updateActiveEditor(toggleInspectorExpanded);
+    updateActiveEditor((current) =>
+      toggleInspectorExpanded(commitPreviewInState(current)),
+    );
   };
 
   /**
@@ -1092,23 +1093,6 @@ function AppContent({
     });
   };
 
-  const handleAddChild = (type: ElementType) => {
-    updateActiveEditor((current) => {
-      const committed = commitPreviewInState(current);
-      const document = documentOf(committed);
-      const selectionId = selectionIdOf(committed);
-      if (document === null || selectionId === null) {
-        return committed;
-      }
-      const id = createElementId(document, type);
-      return commitEdit(
-        committed,
-        addElement(document, selectionId, createDefaultElement(type, id)),
-        id,
-      );
-    });
-  };
-
   const handleRename = (id: string, name: string) => {
     updateActiveEditor((current) =>
       renameElementInState(commitPreviewInState(current), id, name),
@@ -1122,14 +1106,7 @@ function AppContent({
   };
 
   const handleDelete = () => {
-    updateActiveEditor((current) => {
-      const committed = commitPreviewInState(current);
-      const selectionId = selectionIdOf(committed);
-      if (selectionId === null) {
-        return committed;
-      }
-      return deleteElementInState(committed, selectionId);
-    });
+    updateActiveEditor(deleteSelectionInState);
   };
 
   const handleUndo = () => {
@@ -1305,7 +1282,6 @@ function AppContent({
               onCancelProperty={handleCancelProperty}
               onAlign={handleAlign}
               onTransform={handleTransform}
-              onAddChild={handleAddChild}
               onRename={handleRename}
               onSetLayerCollapsed={(id, collapsed) =>
                 updateActiveEditor((current) =>

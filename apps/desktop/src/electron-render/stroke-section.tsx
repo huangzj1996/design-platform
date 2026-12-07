@@ -13,6 +13,13 @@ import {
   type ElementPreview,
 } from '@design-ai/editor-core';
 import { Eye, EyeOff, Minus, Plus } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { ColorPicker } from '@/components/color-picker';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover';
 import {
   Select,
   SelectContent,
@@ -30,8 +37,9 @@ import {
 } from './property-context';
 import { useDraftInput, type DraftParseResult } from './use-draft-input';
 
+const NEW_STROKE_COLOR = '#e6e6e6';
 const NEW_STROKE: StrokeV2 = {
-  fill: [{ type: 'color', color: '#e6e6e6' }],
+  fill: [{ type: 'color', color: NEW_STROKE_COLOR }],
   alignment: 'inner',
   width: 1,
   style: 'solid',
@@ -108,17 +116,14 @@ function readColor({ stroke, context }: StrokeTarget): string | undefined {
   return typeof value === 'string' ? normalizeHexColor(value) : undefined;
 }
 
-function changeColor(target: StrokeTarget, rgb: string): Partial<StrokeV2> {
+function changeColor(target: StrokeTarget, color: string): Partial<StrokeV2> {
   const fill = [...target.stroke.fill];
   const index = fill.findIndex((layer) => layer.type === 'color');
   const previous = fill[index];
   if (previous?.type === 'color') {
-    fill[index] = {
-      ...previous,
-      color: withHexColorRgb(readColor(target) ?? rgb, rgb),
-    };
+    fill[index] = { ...previous, color };
   } else {
-    fill.push({ type: 'color', color: rgb });
+    fill.push({ type: 'color', color });
   }
   return { fill };
 }
@@ -236,18 +241,22 @@ function StrokeNumber({
   label,
   prefix,
   suffix,
+  previewedValue,
   read,
   write,
+  onPreviewValue,
 }: {
   field: StrokeFieldState;
   label: string;
   prefix?: string;
   suffix?: '%';
+  previewedValue?: number;
   read: (target: StrokeTarget) => number;
   write: (target: StrokeTarget, value: number | undefined) => Partial<StrokeV2>;
+  onPreviewValue?: (value: number | undefined) => void;
 }) {
   const percent = suffix === '%';
-  const value = field.value(read);
+  const value = previewedValue ?? field.value(read);
   const { inputProps } = useNumberDraft({
     label,
     testId: `stroke-${label}`,
@@ -258,7 +267,10 @@ function StrokeNumber({
     step: 'any',
     observedKey: field.selectionKey,
     committedKey: field.document,
-    onPreviewValue: (next) => field.preview((target) => write(target, next)),
+    onPreviewValue: (next) => {
+      onPreviewValue?.(next);
+      field.preview((target) => write(target, next));
+    },
     onCommit: field.commit,
     onCancel: field.cancel,
   });
@@ -297,14 +309,12 @@ function StrokeText<Value>({
   value,
   parse,
   write,
-  color,
 }: {
   field: StrokeFieldState;
   label: string;
   value: string | undefined;
   parse: (text: string) => DraftParseResult<Value>;
   write: (target: StrokeTarget, value: Value) => Partial<StrokeV2>;
-  color?: boolean;
 }) {
   const draft = useDraftInput({
     resetKey: field.document,
@@ -313,22 +323,8 @@ function StrokeText<Value>({
     onCommit: field.commit,
     onCancel: field.cancel,
   });
-  const previewColor = normalizeHexColor(draft.draft ?? value ?? '');
   return (
-    <label
-      className={cn(
-        FIELD,
-        color &&
-          'h-[30px] flex-1 gap-[7px] rounded-[6px] px-1.5 text-[11.5px]/[14px]',
-      )}
-    >
-      {color ? (
-        <span
-          aria-hidden="true"
-          className="size-[18px] shrink-0 rounded-[5px] border border-black/[0.08]"
-          style={{ backgroundColor: previewColor }}
-        />
-      ) : null}
+    <label className={FIELD}>
       <input
         type="text"
         aria-label={label}
@@ -342,6 +338,239 @@ function StrokeText<Value>({
         className={INPUT}
       />
     </label>
+  );
+}
+
+interface StrokeColorDraft {
+  document: DesignDocument;
+  colors: ReadonlyMap<string, string | undefined>;
+  opacity?: number;
+}
+
+function legacyStrokeColor(stroke: StrokeV2): string | undefined {
+  const [layer] = stroke.fill;
+  if (stroke.fill.length !== 1 || layer?.type !== 'color') return undefined;
+  const color = normalizeHexColor(layer.color);
+  return color?.length === 9 ? color : undefined;
+}
+
+function getStrokeOpacity({ stroke, context }: StrokeTarget): number {
+  const opacity = resolvedNumber(stroke.opacity, context.variables) ?? 1;
+  const legacyColor = legacyStrokeColor(stroke);
+  return legacyColor === undefined
+    ? opacity
+    : (opacity * Number.parseInt(legacyColor.slice(7), 16)) / 255;
+}
+
+function changeStrokeOpacity(
+  target: StrokeTarget,
+  opacity: number | undefined,
+  color?: string,
+): Partial<StrokeV2> {
+  const legacyColor = legacyStrokeColor(target.stroke);
+  // Move a single solid stroke's old alpha byte into the linked opacity
+  // on the first opacity edit, preserving untouched paints and bindings.
+  return legacyColor === undefined
+    ? { opacity }
+    : { ...changeColor(target, (color ?? legacyColor).slice(0, 7)), opacity };
+}
+
+function StrokePaintFields({
+  field,
+  contexts,
+}: {
+  field: StrokeFieldState;
+  contexts: readonly PropertyRuleContext[];
+}) {
+  const pending = useRef<StrokeColorDraft | null>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const [pickerDraft, setPickerDraft] = useState<StrokeColorDraft | null>(null);
+  const [rowDraft, setRowDraft] = useState<{
+    document: DesignDocument;
+    opacity: number;
+  } | null>(null);
+  const activePickerDraft =
+    pickerDraft?.document === field.document ? pickerDraft : null;
+  const activeRowOpacity =
+    rowDraft?.document === field.document ? rowDraft.opacity : undefined;
+  const finishPickerEdit = (complete: () => void) => {
+    if (pending.current?.document !== field.document) return;
+    pending.current = null;
+    setPickerDraft(null);
+    complete();
+  };
+  const commitPicker = () => finishPickerEdit(field.commit);
+  const cancelPicker = () => finishPickerEdit(field.cancel);
+  const draft = useDraftInput({
+    resetKey: field.document,
+    parse: parseRgb,
+    onPreview: (rgb) =>
+      field.preview((target) =>
+        changeColor(target, withHexColorRgb(readColor(target) ?? rgb, rgb)),
+      ),
+    onCommit: field.commit,
+    onCancel: field.cancel,
+  });
+  const colors = contexts.map((context) => {
+    const color = activePickerDraft?.colors.get(context.element.id);
+    const stroke = context.element.stroke;
+    return (
+      color ??
+      (stroke === undefined ? undefined : readColor({ stroke, context }))
+    );
+  });
+  const [first, ...rest] = colors.map((color) => color ?? NEW_STROKE_COLOR);
+  const opacities = contexts.map(
+    (context) =>
+      activePickerDraft?.opacity ??
+      activeRowOpacity ??
+      getStrokeOpacity({
+        stroke: context.element.stroke ?? NEW_STROKE,
+        context,
+      }),
+  );
+  const value = commonValue(
+    colors.map((color) => color?.slice(1, 7).toUpperCase()),
+  );
+  const swatch =
+    normalizeHexColor(draft.draft ?? '') ??
+    commonValue(colors) ??
+    normalizeHexColor(value ?? '');
+
+  const previewPicker = (
+    update: (color: string) => string,
+    opacity?: number,
+  ) => {
+    const current =
+      pending.current?.document === field.document ? pending.current : null;
+    const nextColors = new Map(
+      contexts.map((context) => {
+        const id = context.element.id;
+        const original = readColor({
+          context,
+          stroke: context.element.stroke ?? NEW_STROKE,
+        });
+        const base = original ?? NEW_STROKE_COLOR;
+        const color = withHexColorRgb(
+          base,
+          update(current?.colors.get(id) ?? base),
+        );
+        return [id, color === base ? original : color];
+      }),
+    );
+    const next = {
+      document: field.document,
+      colors: nextColors,
+      opacity: opacity ?? current?.opacity,
+    };
+    pending.current = next;
+    setPickerDraft(next);
+    field.preview((target) => {
+      const original = readColor(target);
+      const color = nextColors.get(target.context.element.id);
+      return {
+        ...(color === undefined || color === original
+          ? { fill: target.stroke.fill }
+          : changeColor(target, color)),
+        ...(next.opacity === undefined
+          ? {}
+          : changeStrokeOpacity(target, next.opacity, color)),
+      };
+    });
+  };
+
+  return (
+    <>
+      <div
+        className={cn(
+          FIELD,
+          'h-[30px] flex-1 gap-[7px] rounded-[6px] px-1.5 text-[11.5px]/[14px]',
+        )}
+      >
+        <Popover
+          onOpenChange={(open) => {
+            if (!open) cancelPicker();
+          }}
+        >
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              aria-label="选择描边颜色"
+              className="size-[18px] shrink-0 cursor-pointer rounded-[5px] border border-black/[0.08] outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              style={{ backgroundColor: swatch }}
+            />
+          </PopoverTrigger>
+          <PopoverContent
+            ref={content}
+            aria-label="描边颜色选择器"
+            side="left"
+            align="start"
+            sideOffset={12}
+            collisionPadding={8}
+            className="w-[272px] max-h-[var(--radix-popover-content-available-height)] max-w-[var(--radix-popover-content-available-width)] overflow-auto rounded-[14px] p-0"
+            onInteractOutside={() => {
+              const focused = document.activeElement;
+              if (
+                focused instanceof HTMLInputElement &&
+                content.current?.contains(focused)
+              ) {
+                focused.blur();
+              }
+            }}
+          >
+            <ColorPicker
+              colors={[first ?? NEW_STROKE_COLOR, ...rest]}
+              opacities={opacities}
+              alphaLabel="描边颜色透明度滑块"
+              resetKey={field.document}
+              onPreview={previewPicker}
+              onCommit={commitPicker}
+              onCancel={cancelPicker}
+            />
+          </PopoverContent>
+        </Popover>
+        <input
+          aria-label="描边颜色"
+          aria-invalid={draft.invalid || undefined}
+          value={draft.draft ?? value ?? ''}
+          placeholder={value === undefined ? '混合' : undefined}
+          spellCheck={false}
+          onChange={draft.handleChange}
+          onKeyDown={draft.handleKeyDown}
+          onBlur={draft.handleBlur}
+          className={INPUT}
+        />
+      </div>
+      <StrokeNumber
+        field={{
+          ...field,
+          cancel: () => {
+            setRowDraft(null);
+            field.cancel();
+          },
+        }}
+        label="描边不透明度"
+        suffix="%"
+        previewedValue={
+          activePickerDraft?.opacity === undefined
+            ? undefined
+            : activePickerDraft.opacity * 100
+        }
+        read={(target) => getStrokeOpacity(target) * 100}
+        write={(target, value) =>
+          changeStrokeOpacity(
+            target,
+            value === undefined ? undefined : value / 100,
+          )
+        }
+        onPreviewValue={(value) =>
+          setRowDraft({
+            document: field.document,
+            opacity: (value ?? 100) / 100,
+          })
+        }
+      />
+    </>
   );
 }
 
@@ -449,7 +678,6 @@ export function StrokeSection({
   const allHidden = targets.every(({ stroke }) => stroke.enabled === false);
   const VisibilityIcon = allHidden ? EyeOff : Eye;
   const style = value(({ stroke }) => displayedStyle(stroke));
-  const color = value((target) => readColor(target)?.slice(1, 7).toUpperCase());
   const toggleVisibility = () => {
     onPreview(
       previewsFor(
@@ -481,25 +709,7 @@ export function StrokeSection({
       {targets.length === 0 ? null : (
         <>
           <div className="flex h-[34px] min-w-0 items-center gap-1">
-            <StrokeText
-              field={field}
-              label="描边颜色"
-              value={color}
-              parse={parseRgb}
-              write={changeColor}
-              color
-            />
-            <StrokeNumber
-              field={field}
-              label="描边不透明度"
-              suffix="%"
-              read={({ stroke, context }) =>
-                (resolvedNumber(stroke.opacity, context.variables) ?? 1) * 100
-              }
-              write={(_, value) => ({
-                opacity: value === undefined ? undefined : value / 100,
-              })}
-            />
+            <StrokePaintFields field={field} contexts={contexts} />
             <button
               type="button"
               aria-label={allHidden ? '显示描边' : '隐藏描边'}

@@ -249,6 +249,7 @@ function visibleChildren(
             : element;
       if (forExport) {
         delete copy.enabled;
+        delete copy.context;
       }
       if (copy.type === 'frame' && copy.children !== undefined) {
         const nested: DesignElement[] = [];

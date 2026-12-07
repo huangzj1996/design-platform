@@ -10,6 +10,7 @@ import {
 import { findElementParent } from '../document/alignment';
 import {
   deleteElement,
+  deleteElements,
   findElement,
   mergeElementPatches,
   updateElement,
@@ -89,6 +90,7 @@ export type EditorCommand =
       preserveCanvasPosition: boolean;
     }
   | { type: 'delete-element'; elementId: string }
+  | { type: 'delete-selection' }
   | {
       /**
        * Renames one element. The name is trimmed; an empty name or the current
@@ -620,6 +622,12 @@ export function createEditorSession(document: DesignDocument): EditorSession {
           return placeElementCommand(command);
         case 'delete-element':
           return deleteElementCommand(command.elementId);
+        case 'delete-selection':
+          return snapshot.selectedElementIds.length === 0
+            ? noChange()
+            : commitDocument(
+                deleteElements(snapshot.document, snapshot.selectedElementIds),
+              );
         case 'rename-element':
           return renameElementCommand(command.elementId, command.name);
         case 'preview-element':

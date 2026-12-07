@@ -4,10 +4,10 @@ import {
   layoutDesignDocument,
   type DesignDocument,
   type DesignElement,
-  type ElementType,
 } from '@design-ai/design-schema';
 import {
   PROPERTY_GROUPS,
+  findElement,
   findElementParent,
   type ElementAlignment,
   type ElementPatch,
@@ -35,11 +35,16 @@ import {
   Type,
   type LucideIcon,
 } from 'lucide-react';
-import { lazy, Suspense, useId, useMemo, useState } from 'react';
+import { lazy, Suspense, useId, useMemo } from 'react';
 import { ControlTooltip } from '@/components/control-tooltip';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
 import { EffectsSection } from './effects-section';
-import { ELEMENT_TYPE_LABELS, selectionLabel } from './element-labels';
+import { selectionLabel } from './element-labels';
 import type { FillAssetControlProps } from './fill-control';
 import { CONTROL_CLASS, SECTION_CLASS, TITLE_CLASS } from './inspector-styles';
 import { InspectorScrollArea } from './InspectorScrollArea';
@@ -49,6 +54,7 @@ const IconSection = lazy(() => import('./icon-section'));
 
 interface InspectorFieldsProps extends FillAssetControlProps {
   document: DesignDocument;
+  previewDocument: DesignDocument | null;
   /** Selected elements in selection order. */
   elements: readonly DesignElement[];
   onUpdate: (patch: ElementPatch) => void;
@@ -60,23 +66,12 @@ interface InspectorFieldsProps extends FillAssetControlProps {
   onCancelProperty: () => void;
   onAlign: (alignment: ElementAlignment) => void;
   onTransform: (operation: ElementTransform) => void;
-  onAddChild: (type: ElementType) => void;
-  onDelete: () => void;
 }
 
 interface PropertiesPanelProps extends InspectorFieldsProps {
   expanded: boolean;
   onToggle: () => void;
 }
-
-const CHILD_TYPES: readonly ElementType[] = [
-  'text',
-  'rectangle',
-  'ellipse',
-  'polygon',
-  'icon',
-  'frame',
-];
 
 const DISABLED_ACTION_CLASS =
   'flex h-[30px] w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-lg bg-[#111111] text-[12px] font-medium text-white';
@@ -220,63 +215,75 @@ function ExportSection() {
   );
 }
 
-function ElementActions({
+function ContextSection({
   element,
-  onAddChild,
-  onDelete,
-}: {
+  previewDocument,
+  onPreviewProperties,
+  onCommitProperty,
+  onCancelProperty,
+}: Pick<
+  InspectorFieldsProps,
+  | 'previewDocument'
+  | 'onPreviewProperties'
+  | 'onCommitProperty'
+  | 'onCancelProperty'
+> & {
   element: DesignElement;
-  onAddChild: (type: ElementType) => void;
-  onDelete: () => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const previewElement =
+    previewDocument === null
+      ? element
+      : findElement(previewDocument, element.id);
 
   return (
-    <div className="px-3.5 py-2.5">
-      <button
-        type="button"
-        data-testid="element-actions"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="flex w-full cursor-pointer items-center justify-between text-[12px] text-[#171717]"
+    <Collapsible
+      className="border-b border-border"
+      onOpenChange={(open) => {
+        if (!open) onCommitProperty();
+      }}
+    >
+      <CollapsibleTrigger
+        data-testid="context-row"
+        className="group flex h-11 w-full cursor-pointer items-center justify-between px-3.5 text-xs font-medium text-foreground"
       >
-        元素操作
-        <ChevronDown size={14} className={open ? 'rotate-180' : undefined} />
-      </button>
-      {open ? (
-        <div className="mt-2 flex flex-col gap-2">
-          {element.type === 'frame' ? (
-            <div className="flex flex-wrap gap-1.5">
-              {CHILD_TYPES.map((type) => (
-                <button
-                  key={type}
-                  type="button"
-                  onClick={() => {
-                    setOpen(false);
-                    onAddChild(type);
-                  }}
-                  className="cursor-pointer rounded border border-border bg-background px-2 py-1 text-[11px]"
-                >
-                  添加{ELEMENT_TYPE_LABELS[type]}
-                </button>
-              ))}
-            </div>
-          ) : null}
-          <button
-            type="button"
-            className="cursor-pointer self-start rounded px-1 py-0.5 text-[12px] text-destructive hover:bg-accent"
-            onClick={onDelete}
-          >
-            删除元素
-          </button>
-        </div>
-      ) : null}
-    </div>
+        <span>Context</span>
+        <ChevronDown
+          size={14}
+          aria-hidden="true"
+          className="group-data-[state=open]:rotate-180"
+        />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="px-3.5 pb-3">
+        <textarea
+          key={element.id}
+          aria-label="Context"
+          className="block min-h-20 w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-xs text-foreground focus-visible:outline-ring"
+          value={previewElement?.context ?? ''}
+          onChange={(event) => {
+            onPreviewProperties([
+              {
+                elementId: element.id,
+                patch: { context: event.currentTarget.value || undefined },
+              },
+            ]);
+          }}
+          onBlur={onCommitProperty}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            event.stopPropagation();
+            onCancelProperty();
+            event.currentTarget.blur();
+          }}
+        />
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
 function InspectorFields({
   document,
+  previewDocument,
   elements,
   onUpdate,
   onPreviewProperties,
@@ -284,8 +291,6 @@ function InspectorFields({
   onCancelProperty,
   onAlign,
   onTransform,
-  onAddChild,
-  onDelete,
   imageErrors,
   shaderErrors,
   onRetryImage,
@@ -339,21 +344,21 @@ function InspectorFields({
         type="button"
         data-testid="create-component"
         disabled
-        className="flex h-10 shrink-0 cursor-not-allowed items-start gap-1.5 border-b border-[#E8E8E8] px-3.5 pt-2 text-[12px] font-medium text-[#171717]"
+        className="flex h-10 w-full shrink-0 cursor-not-allowed items-start gap-1.5 border-b border-[#E8E8E8] px-3.5 pt-2 text-[12px] font-medium text-[#171717]"
       >
         <DiamondPlus size={15} strokeWidth={2} />
         创建组件
       </button>
 
-      <button
-        type="button"
-        data-testid="context-row"
-        disabled
-        className="flex h-11 w-full shrink-0 cursor-not-allowed items-center justify-between border-b border-[#E9E9E9] px-3.5 text-[12px] font-medium text-[#171717]"
-      >
-        <span>Context</span>
-        <ChevronDown size={14} />
-      </button>
+      {element === undefined ? null : (
+        <ContextSection
+          element={element}
+          previewDocument={previewDocument}
+          onPreviewProperties={onPreviewProperties}
+          onCommitProperty={onCommitProperty}
+          onCancelProperty={onCancelProperty}
+        />
+      )}
 
       {element === undefined ? (
         <>
@@ -396,12 +401,6 @@ function InspectorFields({
             onCancel={onCancelProperty}
           />
           <ExportSection />
-          <ElementActions
-            key={element.id}
-            element={element}
-            onAddChild={onAddChild}
-            onDelete={onDelete}
-          />
         </>
       )}
     </>

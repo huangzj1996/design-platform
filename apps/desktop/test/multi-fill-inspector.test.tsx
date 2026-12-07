@@ -372,9 +372,6 @@ describe('multi-selection fill editing', () => {
     expect(propertyInput('第 2 层 HEX').placeholder).toBe('混合');
     expect(propertyInput('第 2 层不透明度').value).toBe('');
     expect(propertyInput('第 2 层不透明度').placeholder).toBe('混合');
-    expect(propertyInput('第 1 层起点 X').value).toBe('0');
-    expect(propertyInput('第 1 层起点 Y').value).toBe('');
-    expect(propertyInput('第 1 层起点 Y').placeholder).toBe('混合');
     const gradientPicker = propertyControl('fill-gradient-1')!;
     await click(gradientPicker);
     expect(propertyInput('第 1 层色标 1 HEX').placeholder).toBe('混合');
@@ -493,6 +490,66 @@ describe('multi-selection fill editing', () => {
 });
 
 describe('multi-selection fill structure edits', () => {
+  it('uses the shared picker for a gradient stop and preserves each color’s other channels', async () => {
+    const design = structuredClone(mixedStructureDocument);
+    design.children[0].fill[1].stops![1].color = '#11223380';
+    design.children[1].fill[1].stops![1].color = '#22446640';
+    await startWithDocument('multi-fill-stop-picker.json', design);
+    await selectLayers('shape-a', 'shape-b');
+    await click(propertyControl('fill-gradient-1')!);
+
+    const gradientPicker = document.body.querySelector(
+      '[data-testid="fill-picker"]',
+    )!;
+    const swatch = gradientPicker.querySelector(
+      'button[aria-label="第 1 层色标 2 颜色"]',
+    )!;
+    const colorPicker = () =>
+      document.body.querySelector<HTMLElement>(
+        '[role="dialog"][aria-label="第 1 层色标 2 颜色"]',
+      );
+    const redChannel = () =>
+      colorPicker()!.querySelector<HTMLInputElement>(
+        'input[aria-label="红色通道"]',
+      )!;
+    const expectColors = (first: string, second: string) => {
+      expect(sceneFill('shape-a')).toMatchObject([
+        {},
+        { stops: [{ color: '#ffffff' }, { color: first }] },
+      ]);
+      expect(sceneFill('shape-b')).toMatchObject([
+        {},
+        { stops: [{ color: '#ff0000' }, { color: second }] },
+      ]);
+    };
+
+    await click(swatch);
+    expect(redChannel().placeholder).toBe('混合');
+    await setNativeValue(redChannel(), '128', 'input');
+    expectColors('#80223380', '#80446640');
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    await act(async () => {
+      colorPicker()!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    expect(colorPicker()).toBeNull();
+    expect(gradientPicker.isConnected).toBe(true);
+    expectColors('#11223380', '#22446640');
+
+    await click(swatch);
+    await act(async () => redChannel().focus());
+    await setNativeValue(redChannel(), '128', 'input');
+    await act(async () => propertyInput('第 1 层色标 2 HEX').focus());
+    expect(colorPicker()).toBeNull();
+    expect(gradientPicker.isConnected).toBe(true);
+    expectColors('#80223380', '#80446640');
+
+    await clickButton('撤销');
+    expectColors('#11223380', '#22446640');
+  });
+
   it('edits a gradient stop on each element and restores both with one undo', async () => {
     const design = structuredClone(mixedStructureDocument);
     design.children[1].fill[1].stops![1].offset = 0.6;

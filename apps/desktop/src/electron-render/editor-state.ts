@@ -441,14 +441,11 @@ export function applyCanvasPlacementInState(
   });
 }
 
-/** Deletes one element as a single undo step, dropping it from the selection. */
-export function deleteElementInState(
-  state: EditorState,
-  elementId: string,
-): EditorState {
+/** Deletes the current selection as a single undo step. */
+export function deleteSelectionInState(state: EditorState): EditorState {
   return applyDocumentCommand(
-    state,
-    { type: 'delete-element', elementId },
+    commitPreviewInState(state),
+    { type: 'delete-selection' },
     DELETE_FAILURE_TITLE,
   );
 }

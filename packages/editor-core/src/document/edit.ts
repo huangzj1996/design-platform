@@ -301,21 +301,29 @@ export function deleteElement(
   document: DesignDocument,
   id: string,
 ): DesignDocument {
+  return deleteElements(document, [id]);
+}
+
+/** Removes selected elements and their descendants in one tree pass. */
+export function deleteElements(
+  document: DesignDocument,
+  ids: readonly string[],
+): DesignDocument {
   return {
     ...document,
-    children: removeElements(document.children, id),
+    children: removeElements(document.children, new Set(ids)),
   };
 }
 
 function removeElements(
   elements: readonly DesignElement[],
-  id: string,
+  ids: ReadonlySet<string>,
 ): DesignElement[] {
   return elements
-    .filter((element) => element.id !== id)
+    .filter((element) => !ids.has(element.id))
     .map((element) =>
       element.type === 'frame' && element.children !== undefined
-        ? { ...element, children: removeElements(element.children, id) }
+        ? { ...element, children: removeElements(element.children, ids) }
         : element,
     );
 }
