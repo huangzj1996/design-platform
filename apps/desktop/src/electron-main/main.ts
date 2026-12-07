@@ -16,6 +16,7 @@ import {
 import { readDesignFile } from './read-design-file';
 import { exportPageDescription } from './export-page-description';
 import { DesignFileSaver } from './save-design-file';
+import { saveLayerExport } from './save-layer-export';
 import { SessionStore } from './session-store';
 import {
   IMAGE_FILE_EXTENSIONS,
@@ -39,6 +40,7 @@ import {
   OPEN_DESIGN_FILE_PATH_CHANNEL,
   RENAME_DESIGN_FILE_CHANNEL,
   SAVE_DESIGN_FILE_CHANNEL,
+  SAVE_LAYER_EXPORT_CHANNEL,
   SAVE_SESSION_CHANNEL,
   type ChooseImageAssetResult,
   type CreateDesignFileResult,
@@ -221,6 +223,15 @@ const registerDesignFileHandlers = (projectDirectory: string) => {
 
   ipcMain.handle(EXPORT_PAGE_DESCRIPTION_CHANNEL, (_event, input: unknown) =>
     exportPageDescription(input, projectDirectory),
+  );
+
+  ipcMain.handle(SAVE_LAYER_EXPORT_CHANNEL, (event, input: unknown) =>
+    saveLayerExport(input, projectDirectory, async (options) => {
+      const browserWindow = BrowserWindow.fromWebContents(event.sender);
+      return browserWindow === null
+        ? { canceled: true, filePath: '' }
+        : dialog.showSaveDialog(browserWindow, options);
+    }),
   );
 
   ipcMain.handle(RENAME_DESIGN_FILE_CHANNEL, (_event, input: unknown) =>

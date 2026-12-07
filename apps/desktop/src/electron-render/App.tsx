@@ -1,8 +1,11 @@
 import {
   createDiagnostic,
+  findLayoutNode,
+  layoutDesignDocument,
   variableReferenceName,
   type DesignDocument,
   type Diagnostic,
+  type LayoutNode,
 } from '@design-ai/design-schema';
 import {
   addElement,
@@ -40,6 +43,7 @@ import type {
   RenameDesignFileResult,
   SaveDesignFileInput,
   SaveDesignFileResult,
+  SaveLayerExportInput,
 } from '../electron-preload/contract';
 import type {
   CanvasCreation,
@@ -79,8 +83,14 @@ import {
   type PendingAction,
 } from './editor-state';
 import { Home } from './Home';
+import { elementLabel } from './element-labels';
 import { errorMessage } from './error-message';
 import type { LayerDropPlacement } from './layer-drop';
+import type {
+  RenderedLayerExport,
+  RenderLayerExportInput,
+} from './layer-export';
+import { requestLayerSvgFonts } from './layer-export-svg-font-access';
 import {
   PropertyDraftContext,
   type PropertyDraftRegistry,
@@ -133,6 +143,10 @@ export interface AppProps {
   exportPageDescription?: (
     input: SaveDesignFileInput,
   ) => Promise<ExportPageDescriptionResult>;
+  renderLayerExport?: (
+    input: RenderLayerExportInput,
+  ) => Promise<RenderedLayerExport>;
+  saveLayerExport?: DesignAiApi['saveLayerExport'];
   renameDesignFile?: (
     input: RenameDesignFileInput,
   ) => Promise<RenameDesignFileResult>;
@@ -158,6 +172,10 @@ export interface AppProps {
   saveDelayMs?: number;
   /** Canvas engine factory, injectable for tests. */
   createCanvasEngine?: CanvasEngineFactory;
+}
+
+function layerHasText(node: LayoutNode): boolean {
+  return node.element.type === 'text' || node.children.some(layerHasText);
 }
 
 function requireDesignAi(operation: string): DesignAiApi {
@@ -192,6 +210,9 @@ async function exportThroughBridge(
 ): Promise<ExportPageDescriptionResult> {
   return requireDesignAi('导出').exportPageDescription(input);
 }
+
+const saveLayerExportThroughBridge: DesignAiApi['saveLayerExport'] = (input) =>
+  requireDesignAi('导出图层').saveLayerExport(input);
 
 async function renameThroughBridge(
   input: RenameDesignFileInput,
@@ -305,6 +326,8 @@ function AppContent({
   createDesignFile = createThroughBridge,
   saveDesignFile = saveThroughBridge,
   exportPageDescription = exportThroughBridge,
+  renderLayerExport,
+  saveLayerExport = saveLayerExportThroughBridge,
   renameDesignFile = renameThroughBridge,
   deleteDesignFile = deleteThroughBridge,
   chooseImageAsset = chooseImageThroughBridge,
@@ -365,16 +388,30 @@ function AppContent({
   }, []);
   const [opening, setOpening] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState<'page' | 'layer' | null>(null);
+  const exportingRef = useRef(false);
+  const [layerExportOptions, setLayerExportOptions] = useState<
+    Pick<SaveLayerExportInput, 'format' | 'scale'>
+  >({ format: 'png', scale: 1 });
   const [managing, setManaging] = useState(false);
   const [closingProject, setClosingProject] = useState(false);
   const managingRef = useRef(false);
   const closingProjectRef = useRef(false);
-  const busy = opening || creating || exporting || managing || closingProject;
+  const busy =
+    opening || creating || exporting !== null || managing || closingProject;
 
   const activeProject = activeProjectOf(workspace);
   const editorState = activeProject?.state ?? initialEditorState;
   const document = documentOf(editorState);
+  const selectionIds = selectionIdsOf(editorState);
+  const hasSelection = selectionIds.length > 0;
+  const layout = useMemo(
+    () =>
+      document !== null && hasSelection ? layoutDesignDocument(document) : null,
+    [document, hasSelection],
+  );
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
   const editorStateRef = useRef(editorState);
   editorStateRef.current = editorState;
   const workspaceRef = useRef(workspace);
@@ -587,8 +624,19 @@ function AppContent({
     await flush();
   };
 
+  const beginExport = (kind: 'page' | 'layer') => {
+    exportingRef.current = true;
+    setExporting(kind);
+    setExportNotice(null);
+  };
+
+  const finishExport = () => {
+    exportingRef.current = false;
+    setExporting(null);
+  };
+
   const handleExport = async () => {
-    if (draftRegistry.promptFirstInvalid()) {
+    if (exportingRef.current || draftRegistry.promptFirstInvalid()) {
       return;
     }
     commitOpenPreview();
@@ -597,8 +645,7 @@ function AppContent({
     if (document === null) {
       return;
     }
-    setExporting(true);
-    setExportNotice(null);
+    beginExport('page');
     try {
       const result = await exportPageDescription({
         document,
@@ -618,7 +665,84 @@ function AppContent({
         failed: true,
       });
     } finally {
-      setExporting(false);
+      finishExport();
+    }
+  };
+
+  const handleExportLayer = async () => {
+    if (busy || exportingRef.current || draftRegistry.promptFirstInvalid()) {
+      return;
+    }
+    commitOpenPreview();
+    const state = editorStateRef.current;
+    const document = documentOf(state);
+    const selection = selectionIdsOf(state);
+    const elementId = selection.length === 1 ? selection[0] : undefined;
+    const currentLayout = layoutRef.current;
+    if (
+      document === null ||
+      elementId === undefined ||
+      currentLayout === null
+    ) {
+      return;
+    }
+    const node = findLayoutNode(currentLayout, elementId);
+    if (node === undefined) {
+      return;
+    }
+
+    beginExport('layer');
+    try {
+      const fonts =
+        layerExportOptions.format === 'svg' && layerHasText(node)
+          ? requestLayerSvgFonts()
+          : undefined;
+      const renderInput: RenderLayerExportInput = {
+        ...layerExportOptions,
+        document,
+        elementId,
+        filePath: state.filePath,
+        ...(fonts === undefined ? {} : { fonts }),
+      };
+      const { bytes, rasterized } =
+        renderLayerExport === undefined
+          ? await import('./layer-export').then(
+              ({ renderLayerExport: render }) =>
+                render(
+                  renderInput,
+                  { loadImageAssets, loadShaderAssets, renderShaderFill },
+                  node,
+                ),
+            )
+          : await renderLayerExport(renderInput);
+      const result = await saveLayerExport({
+        ...layerExportOptions,
+        elementName: elementLabel(node.element),
+        filePath: state.filePath ?? state.sourcePath,
+        bytes,
+      });
+      if (result.status === 'exported') {
+        const rasterizedNote =
+          renderInput.format === 'svg' && rasterized
+            ? '（SVG 已整体栅格化）'
+            : '';
+        setExportNotice({
+          message: `已导出图层到 ${result.filePath}${rasterizedNote}`,
+          failed: false,
+        });
+      } else if (result.status === 'failed') {
+        setExportNotice({
+          message: result.errors[0]?.message ?? '无法导出图层：写入失败',
+          failed: true,
+        });
+      }
+    } catch (error) {
+      setExportNotice({
+        message: `无法导出图层：${errorMessage(error)}`,
+        failed: true,
+      });
+    } finally {
+      finishExport();
     }
   };
 
@@ -1247,6 +1371,7 @@ function AppContent({
 
             <Editor
               document={document}
+              layout={layout}
               canvasSessionKey={workspace.activeTabId}
               previewDocument={previewDocument}
               imageSources={imageSources}
@@ -1256,7 +1381,7 @@ function AppContent({
               onRetryImage={retryImages}
               onRetryShader={retryShaders}
               onChooseImage={handleChooseImage}
-              selectionIds={selectionIdsOf(editorState)}
+              selectionIds={selectionIds}
               collapsedLayerIds={editorState.collapsedLayerIds}
               inspectorExpanded={inspectorExpandedOf(editorState)}
               tabBar={tabBar}
@@ -1270,6 +1395,13 @@ function AppContent({
               onOpen={handleOpen}
               onCreate={handleCreate}
               onExport={handleExport}
+              layerExport={{
+                options: layerExportOptions,
+                disabled: busy,
+                exporting: exporting === 'layer',
+                onOptionsChange: setLayerExportOptions,
+                onExport: handleExportLayer,
+              }}
               onSelect={handleSelect}
               onSelectMany={handleSelectMany}
               onToggleInspector={handleToggleInspector}

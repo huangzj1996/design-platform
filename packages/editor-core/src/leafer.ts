@@ -13,7 +13,9 @@ export {
 export { drawFrame } from './leafer/draw-frame';
 export { meshGradientImageUrl } from './leafer/mesh-gradient';
 export {
+  collectLayerExportAssets,
   createLeaferScene,
+  createLeaferSceneNode,
   selectedElementId,
   type LeaferScene,
   type LeaferSceneIcon,

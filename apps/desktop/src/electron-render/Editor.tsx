@@ -1,4 +1,4 @@
-import type { DesignDocument } from '@design-ai/design-schema';
+import type { DesignDocument, DesignLayout } from '@design-ai/design-schema';
 import {
   findElement,
   type ElementAlignment,
@@ -31,7 +31,7 @@ import type { LayerDropPlacement } from './layer-drop';
 import { LayerTree } from './LayerTree';
 import { cn } from './lib/utils';
 import { PromptDock } from './PromptDock';
-import { PropertiesPanel } from './PropertiesPanel';
+import { PropertiesPanel, type LayerExportControls } from './PropertiesPanel';
 
 /** Zoom stops used by the canvas zoom control. */
 export const ZOOM_LEVELS = [
@@ -101,6 +101,7 @@ interface SidebarResizeStart {
 
 export interface EditorProps {
   document: DesignDocument | null;
+  layout: DesignLayout | null;
   canvasSessionKey: string;
   /** Uncommitted property preview rendered instead of the committed document. */
   previewDocument: DesignDocument | null;
@@ -131,6 +132,7 @@ export interface EditorProps {
   onOpen: () => void;
   onCreate: () => void;
   onExport: () => void;
+  layerExport: LayerExportControls;
   onSelect: (id: string | null, additive?: boolean) => void;
   onSelectMany: (ids: readonly string[], additive: boolean) => void;
   onToggleInspector: () => void;
@@ -172,6 +174,7 @@ export interface EditorProps {
  */
 export function Editor({
   document,
+  layout,
   canvasSessionKey,
   previewDocument,
   imageSources,
@@ -191,6 +194,7 @@ export function Editor({
   onOpen,
   onCreate,
   onExport,
+  layerExport,
   onSelect,
   onSelectMany,
   onToggleInspector,
@@ -805,11 +809,15 @@ export function Editor({
                 {selectionText}
               </div>
             )}
-            {document !== null && selectedElements.length > 0 ? (
+            {document !== null &&
+            layout !== null &&
+            selectedElements.length > 0 ? (
               <PropertiesPanel
                 document={document}
+                layout={layout}
                 previewDocument={previewDocument}
                 elements={selectedElements}
+                layerExport={layerExport}
                 expanded={inspectorExpanded}
                 onToggle={onToggleInspector}
                 onUpdate={onUpdate}

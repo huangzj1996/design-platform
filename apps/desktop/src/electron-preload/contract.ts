@@ -1,4 +1,8 @@
 import type { DesignDocument, Diagnostic } from '@design-ai/design-schema';
+import type {
+  LayerExportFormat,
+  LayerExportScale,
+} from '@design-ai/editor-core';
 
 export const OPEN_DESIGN_FILE_CHANNEL = 'design-ai:open-design-file';
 export const OPEN_DESIGN_FILE_PATH_CHANNEL = 'design-ai:open-design-file-path';
@@ -6,6 +10,7 @@ export const CREATE_DESIGN_FILE_CHANNEL = 'design-ai:create-design-file';
 export const SAVE_DESIGN_FILE_CHANNEL = 'design-ai:save-design-file';
 export const EXPORT_PAGE_DESCRIPTION_CHANNEL =
   'design-ai:export-page-description';
+export const SAVE_LAYER_EXPORT_CHANNEL = 'design-ai:save-layer-export';
 export const RENAME_DESIGN_FILE_CHANNEL = 'design-ai:rename-design-file';
 export const DELETE_DESIGN_FILE_CHANNEL = 'design-ai:delete-design-file';
 export const CHOOSE_IMAGE_ASSET_CHANNEL = 'design-ai:choose-image-asset';
@@ -60,6 +65,19 @@ export type SaveDesignFileResult =
 export type ExportPageDescriptionResult =
   | { status: 'exported'; filePath: string }
   | { status: 'failed'; errors: Diagnostic[] };
+
+export interface SaveLayerExportInput {
+  format: LayerExportFormat;
+  scale: LayerExportScale;
+  elementName: string;
+  /** Path of the source design, or `null` for a new draft. */
+  filePath: string | null;
+  bytes: Uint8Array;
+}
+
+export type SaveLayerExportResult =
+  | ExportPageDescriptionResult
+  | { status: 'cancelled' };
 
 export interface RenameDesignFileInput {
   filePath: string;
@@ -161,6 +179,8 @@ export interface DesignAiApi {
   exportPageDescription(
     input: SaveDesignFileInput,
   ): Promise<ExportPageDescriptionResult>;
+  /** Saves the encoded layer at a path chosen in the native dialog. */
+  saveLayerExport(input: SaveLayerExportInput): Promise<SaveLayerExportResult>;
   renameDesignFile(
     input: RenameDesignFileInput,
   ): Promise<RenameDesignFileResult>;

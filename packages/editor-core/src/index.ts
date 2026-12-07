@@ -42,6 +42,13 @@ export {
 } from './document/move';
 export type { ElementTransform } from './document/transform';
 export {
+  LAYER_EXPORT_FORMATS,
+  LAYER_EXPORT_SCALES,
+  isLayerExportFormat,
+  type LayerExportFormat,
+  type LayerExportScale,
+} from './layer-export';
+export {
   DEFAULT_CUSTOM_DASH_PATTERN,
   DEFAULT_DASH_PATTERN,
   strokeCap,

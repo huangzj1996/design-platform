@@ -13,6 +13,7 @@ import {
   OPEN_DESIGN_FILE_PATH_CHANNEL,
   RENAME_DESIGN_FILE_CHANNEL,
   SAVE_DESIGN_FILE_CHANNEL,
+  SAVE_LAYER_EXPORT_CHANNEL,
   SAVE_SESSION_CHANNEL,
   type DesignAiApi,
 } from './contract';
@@ -26,6 +27,8 @@ const api: DesignAiApi = {
     ipcRenderer.invoke(SAVE_DESIGN_FILE_CHANNEL, input),
   exportPageDescription: (input) =>
     ipcRenderer.invoke(EXPORT_PAGE_DESCRIPTION_CHANNEL, input),
+  saveLayerExport: (input) =>
+    ipcRenderer.invoke(SAVE_LAYER_EXPORT_CHANNEL, input),
   renameDesignFile: (input) =>
     ipcRenderer.invoke(RENAME_DESIGN_FILE_CHANNEL, input),
   deleteDesignFile: (filePath) =>

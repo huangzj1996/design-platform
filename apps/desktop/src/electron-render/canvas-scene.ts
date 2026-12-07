@@ -120,11 +120,8 @@ export function collectCanvasIconKeys(document: DesignDocument): string[] {
   const visit = (elements: readonly DesignElement[]): void => {
     for (const element of elements) {
       if (element.type === 'icon') {
-        const library = resolvedString(element.library, document.variables);
-        const icon = resolvedString(element.icon, document.variables);
-        if (library !== undefined && icon !== undefined) {
-          keys.add(iconPaintKey(library, icon));
-        }
+        const key = elementIconKey(element, document.variables);
+        if (key !== undefined) keys.add(key);
       } else if (element.type === 'frame') {
         visit(element.children ?? []);
       }
@@ -133,6 +130,17 @@ export function collectCanvasIconKeys(document: DesignDocument): string[] {
 
   visit(document.children);
   return [...keys].sort();
+}
+
+function elementIconKey(
+  element: Extract<DesignElement, { type: 'icon' }>,
+  variables: Readonly<DesignVariables>,
+): string | undefined {
+  const library = resolvedString(element.library, variables);
+  const icon = resolvedString(element.icon, variables);
+  return library === undefined || icon === undefined
+    ? undefined
+    : iconPaintKey(library, icon);
 }
 
 /** Fill layers declared by one element's fill and stroke. */

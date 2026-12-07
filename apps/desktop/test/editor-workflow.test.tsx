@@ -23,7 +23,7 @@ import {
   it,
   vi,
 } from 'vitest';
-import { App } from '../src/electron-render/App';
+import { App, type AppProps } from '../src/electron-render/App';
 import { createDesignFile as createBlankDesignFile } from '../src/electron-main/create-design-file';
 import { readDesignFile } from '../src/electron-main/read-design-file';
 import { DesignFileSaver } from '../src/electron-main/save-design-file';
@@ -32,6 +32,7 @@ import type {
   OpenDesignFileResult,
   SaveDesignFileInput,
   SaveDesignFileResult,
+  SaveLayerExportResult,
 } from '../src/electron-preload/contract';
 import {
   editCanvasText,
@@ -165,9 +166,12 @@ async function setOpenFile(filePath: string): Promise<void> {
   openDesignFile = async () => result;
 }
 
-async function renderApp({
-  saveDelayMs,
-}: { saveDelayMs?: number } = {}): Promise<void> {
+async function renderApp(
+  props: Pick<
+    AppProps,
+    'saveDelayMs' | 'renderLayerExport' | 'saveLayerExport' | 'loadImageAssets'
+  > = {},
+): Promise<void> {
   root = createRoot(container);
   await act(async () => {
     root.render(
@@ -182,7 +186,7 @@ async function renderApp({
         confirmClose={() => {
           confirmCloseCalls += 1;
         }}
-        saveDelayMs={saveDelayMs}
+        {...props}
         createCanvasEngine={canvas.factory}
       />,
     );
@@ -309,13 +313,18 @@ async function pressSaveShortcut(
   await settle();
 }
 
-async function selectOption(label: string, value: string): Promise<void> {
+function propertySelect(label: string): HTMLSelectElement {
   const select = container.querySelector<HTMLSelectElement>(
     `[data-testid="property-panel"] select[aria-label="${label}"]`,
   );
   if (select === null) {
     throw new Error(`Property select "${label}" not found`);
   }
+  return select;
+}
+
+async function selectOption(label: string, value: string): Promise<void> {
+  const select = propertySelect(label);
   await act(async () => {
     const setter = Object.getOwnPropertyDescriptor(
       Object.getPrototypeOf(select) as object,
@@ -339,6 +348,209 @@ async function requestClose(): Promise<void> {
 function savedFileAsText(contents: string): unknown {
   return JSON.parse(contents);
 }
+
+describe('layer export from the property inspector', () => {
+  it('reports a painted image failure through the default export renderer', async () => {
+    const filePath = await writeJson('export-with-image.json', {
+      version: 2,
+      children: [
+        {
+          id: 'image',
+          type: 'rectangle',
+          width: 40,
+          height: 30,
+          fill: [
+            { type: 'image', url: 'transparent.png', opacity: 0 },
+            { type: 'image', url: 'missing.png' },
+          ],
+        },
+      ],
+    });
+    await setOpenFile(filePath);
+    const loadImageAssets = vi
+      .fn<NonNullable<AppProps['loadImageAssets']>>()
+      .mockResolvedValue({ assets: [] });
+    const saveLayerExport = vi.fn<NonNullable<AppProps['saveLayerExport']>>();
+    await renderApp({ loadImageAssets, saveLayerExport });
+    await clickButton('打开设计稿');
+    await click(layerRow('image'));
+    loadImageAssets.mockClear();
+
+    await clickButton('导出图层');
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain('无法加载图片“missing.png”'),
+    );
+    expect(loadImageAssets).toHaveBeenCalledExactlyOnceWith({
+      filePath,
+      urls: ['missing.png'],
+    });
+    expect(saveLayerExport).not.toHaveBeenCalled();
+  });
+
+  it('exports the committed click-time preview as 1× PNG without saving the design', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const filePath = await writeJson('layer-export.json', rectangleDocument);
+    await setOpenFile(filePath);
+    const exportedPath = path.join(directory, 'box.png');
+    const bytes = new Uint8Array([1, 2, 3]);
+    const renderLayerExport = vi.fn<NonNullable<AppProps['renderLayerExport']>>(
+      async () => ({ bytes, rasterized: false }),
+    );
+    const saveLayerExport = vi.fn<NonNullable<AppProps['saveLayerExport']>>(
+      async () => ({ status: 'exported', filePath: exportedPath }),
+    );
+    await renderApp({ renderLayerExport, saveLayerExport });
+    await clickButton('打开设计稿');
+    await click(layerRow('box'));
+
+    await setInput('X', '120');
+    expect(buttonByText('撤销').disabled).toBe(true);
+    await clickButton('导出图层');
+
+    expect(renderLayerExport).toHaveBeenCalledWith({
+      document: expect.objectContaining({
+        children: [expect.objectContaining({ id: 'box', x: 120 })],
+      }),
+      elementId: 'box',
+      filePath,
+      format: 'png',
+      scale: 1,
+    });
+    expect(saveLayerExport).toHaveBeenCalledWith({
+      bytes,
+      elementName: 'box',
+      filePath,
+      format: 'png',
+      scale: 1,
+    });
+    expect(container.querySelector('[role="status"]')?.textContent).toContain(
+      exportedPath,
+    );
+    expect(buttonByText('撤销').disabled).toBe(false);
+    expect(writeLog).toEqual([]);
+  });
+
+  it('prompts for correction when a mouse click on Export would blur an invalid draft', async () => {
+    const filePath = await writeJson(
+      'invalid-layer-export.json',
+      rectangleDocument,
+    );
+    await setOpenFile(filePath);
+    const renderLayerExport =
+      vi.fn<NonNullable<AppProps['renderLayerExport']>>();
+    await renderApp({ renderLayerExport });
+    await clickButton('打开设计稿');
+    await click(layerRow('box'));
+
+    const input = propertyInput('不透明度');
+    await act(async () => input.focus());
+    await setInput('不透明度', '120');
+    const exportButton = buttonByText('导出图层');
+    await act(async () => {
+      const pointerFocusAllowed = exportButton.dispatchEvent(
+        new MouseEvent('mousedown', { bubbles: true, cancelable: true }),
+      );
+      if (pointerFocusAllowed) exportButton.focus();
+      exportButton.click();
+    });
+
+    expect(renderLayerExport).not.toHaveBeenCalled();
+    expect(control('input-notice').textContent).toContain('不透明度');
+    expect(input.value).toBe('120');
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('keeps format and scale across selections and offers export for a single visible layer', async () => {
+    const filePath = await writeJson(
+      'layer-export-controls.json',
+      frameWithText,
+    );
+    await setOpenFile(filePath);
+    await renderApp();
+    await clickButton('打开设计稿');
+    await click(layerRow('main'));
+
+    expect(
+      [...propertySelect('导出格式').options].map(({ label }) => label),
+    ).toEqual(['PNG', 'JPEG', 'WebP', 'SVG']);
+    expect(
+      [...propertySelect('导出倍率').options].map(({ label }) => label),
+    ).toEqual(['1×', '2×', '3×']);
+    await selectOption('导出格式', 'webp');
+    await selectOption('导出倍率', '3');
+
+    await act(async () => {
+      layerRow('title').dispatchEvent(
+        new MouseEvent('click', { bubbles: true, shiftKey: true }),
+      );
+    });
+    expect(
+      container.querySelector('[data-testid="export-section"]'),
+    ).toBeNull();
+    await click(layerRow('title'));
+    expect(propertySelect('导出格式').value).toBe('webp');
+    expect(propertySelect('导出倍率').value).toBe('3');
+
+    const hideFrame = container.querySelector('button[aria-label="隐藏 main"]');
+    if (hideFrame === null) throw new Error('Hide frame button not found');
+    await click(hideFrame);
+    await click(layerRow('title'));
+    expect(buttonByText('导出图层').disabled).toBe(true);
+  });
+
+  it('opens one save dialog per export and lets an unsaved imported design retry after cancellation', async () => {
+    const sourcePath = await writeJson(
+      'layer-export-import.json',
+      frameWithText,
+    );
+    const opened = await readDesignFile(sourcePath);
+    if (opened.status !== 'opened') throw new Error('Failed to open fixture');
+    openDesignFile = async () => ({
+      status: 'imported',
+      document: opened.document,
+      sourcePath,
+      warnings: [],
+    });
+    const bytes = new Uint8Array([1, 2, 3]);
+    const exportedPath = path.join(directory, 'main@2x.svg');
+    const pendingDialog = Promise.withResolvers<SaveLayerExportResult>();
+    const renderLayerExport = vi.fn<NonNullable<AppProps['renderLayerExport']>>(
+      async () => ({ bytes, rasterized: true }),
+    );
+    const saveLayerExport = vi
+      .fn<NonNullable<AppProps['saveLayerExport']>>()
+      .mockReturnValueOnce(pendingDialog.promise)
+      .mockResolvedValueOnce({ status: 'exported', filePath: exportedPath });
+    await renderApp({ renderLayerExport, saveLayerExport });
+    await clickButton('打开设计稿');
+    await click(layerRow('main'));
+    await selectOption('导出格式', 'svg');
+    await selectOption('导出倍率', '2');
+
+    const exportButton = buttonByText('导出图层');
+    await act(async () => {
+      exportButton.click();
+      exportButton.click();
+    });
+    expect(exportButton.disabled).toBe(true);
+    expect(saveLayerExport).toHaveBeenCalledExactlyOnceWith({
+      bytes,
+      elementName: 'main',
+      filePath: sourcePath,
+      format: 'svg',
+      scale: 2,
+    });
+
+    await act(async () => pendingDialog.resolve({ status: 'cancelled' }));
+    expect(exportButton.disabled).toBe(false);
+    expect(container.textContent).not.toContain('无法导出图层');
+    expect(container.textContent).not.toContain('已导出图层');
+
+    await click(exportButton);
+    expect(container.textContent).toContain(exportedPath);
+    expect(container.textContent).toContain('SVG 已整体栅格化');
+  });
+});
 
 describe('desktop editing workflow', () => {
   it('creates a blank file immediately and assigns distinct default names', async () => {

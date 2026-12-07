@@ -24,6 +24,7 @@ import {
   DEFAULT_IMAGE_FIT_MODE,
   isValidHexColor,
   resolveShaderUniforms,
+  shaderFillKey,
   type FillLayer,
   type GradientFillLayer,
   type GradientPoint,
@@ -67,6 +68,10 @@ export interface LeaferSceneNode {
   node: UI;
   /** Whether the node samples pixels outside the current redraw region. */
   hasBlur?: true;
+  /** Whether the node blurs its own rendered contents. */
+  hasLayerBlur?: true;
+  /** Whether it samples colors painted behind it in the same render. */
+  hasBackgroundBlur?: true;
   /** Resolved text content for text elements. */
   text?: string;
   /** Resolved drawing data for icon elements. */
@@ -180,12 +185,16 @@ function resolvedBoolean(
   return resolveVariableValue(value, variables) === true;
 }
 
+function resolvedOpacity(value: unknown, variables: Readonly<DesignVariables>) {
+  return resolvedNumber(value, variables) ?? 1;
+}
+
 /** Layer opacity as a paint field; the fully opaque default is omitted. */
 function paintOpacity(
   layer: FillLayer,
   variables: Readonly<DesignVariables>,
 ): { opacity?: number } {
-  const opacity = resolvedNumber(layer.opacity, variables) ?? 1;
+  const opacity = resolvedOpacity(layer.opacity, variables);
   return opacity < 1 ? { opacity } : {};
 }
 
@@ -315,6 +324,20 @@ function gradientPaint(
       };
 }
 
+function assetUrl(
+  value: unknown,
+  variables: Readonly<DesignVariables>,
+): string | undefined {
+  return resolvedString(value, variables) || undefined;
+}
+
+// Preserve an explicit transparent text fill without decoding its source.
+const TRANSPARENT_PAINT: SolidPaint = {
+  type: 'solid',
+  color: { r: 0, g: 0, b: 0, a: 0 },
+  opacity: 0,
+};
+
 /**
  * Image paint for one image layer. An empty reference or a source the caller
  * cannot resolve (for example, a failed local asset) produces no paint.
@@ -323,11 +346,13 @@ function imagePaint(
   layer: ImageFillLayer,
   variables: Readonly<DesignVariables>,
   resolveImageUrl: LeaferSceneOptions['resolveImageUrl'],
-): SceneImagePaint | undefined {
-  const url = resolvedString(layer.url, variables);
-  if (url === undefined || url === '') {
+): SceneImagePaint | SolidPaint | undefined {
+  const url = assetUrl(layer.url, variables);
+  if (url === undefined) {
     return undefined;
   }
+  const opacity = paintOpacity(layer, variables);
+  if (opacity.opacity === 0) return TRANSPARENT_PAINT;
   const source = resolveImageUrl === undefined ? url : resolveImageUrl(url);
   if (source === undefined) {
     return undefined;
@@ -336,8 +361,21 @@ function imagePaint(
     type: 'image',
     url: source,
     mode: IMAGE_PAINT_MODES[layer.mode ?? DEFAULT_IMAGE_FIT_MODE],
-    ...paintOpacity(layer, variables),
+    ...opacity,
   };
+}
+
+function shaderFillRequest(
+  layer: ShaderFillLayer,
+  variables: Readonly<DesignVariables>,
+  box: LayoutBox,
+): ShaderFillSourceRequest | undefined {
+  const url = assetUrl(layer.url, variables);
+  if (url === undefined) return undefined;
+  const uniforms = resolveShaderUniforms(layer.uniforms, variables);
+  return uniforms === undefined
+    ? undefined
+    : { url, uniforms, width: box.width, height: box.height };
 }
 
 /**
@@ -349,21 +387,13 @@ function shaderPaint(
   variables: Readonly<DesignVariables>,
   box: LayoutBox,
   resolveShaderFill: LeaferSceneOptions['resolveShaderFill'],
-): SceneImagePaint | undefined {
-  const url = resolvedString(layer.url, variables);
-  if (url === undefined || url === '' || resolveShaderFill === undefined) {
+): SceneImagePaint | SolidPaint | undefined {
+  const request = shaderFillRequest(layer, variables, box);
+  if (request === undefined || resolveShaderFill === undefined)
     return undefined;
-  }
-  const uniforms = resolveShaderUniforms(layer.uniforms, variables);
-  if (uniforms === undefined) {
-    return undefined;
-  }
-  const source = resolveShaderFill({
-    url,
-    uniforms,
-    width: box.width,
-    height: box.height,
-  });
+  const opacity = paintOpacity(layer, variables);
+  if (opacity.opacity === 0) return TRANSPARENT_PAINT;
+  const source = resolveShaderFill(request);
   if (source === undefined) {
     return undefined;
   }
@@ -371,7 +401,7 @@ function shaderPaint(
     type: 'image',
     url: source,
     mode: 'stretch',
-    ...paintOpacity(layer, variables),
+    ...opacity,
   };
 }
 
@@ -465,6 +495,17 @@ interface StrokeInput {
   strokeJoin?: 'miter' | 'round' | 'bevel';
 }
 
+function resolveStroke(
+  element: DesignElement,
+  variables: Readonly<DesignVariables>,
+) {
+  const stroke = element.stroke;
+  if (stroke === undefined || stroke.enabled === false) return undefined;
+  const width = resolvedNumber(stroke.width, variables) ?? 1;
+  const opacity = resolvedOpacity(stroke.opacity, variables);
+  return { stroke, width, opacity };
+}
+
 /** Stroke fields for a Leafer node; an element without paint gets none. */
 function elementStroke(
   element: DesignElement,
@@ -472,17 +513,15 @@ function elementStroke(
   box: LayoutBox,
   options: LeaferSceneOptions,
 ): StrokeInput {
-  const stroke = element.stroke;
-  if (stroke === undefined || stroke.enabled === false) {
-    return {};
-  }
-  const opacity = resolvedNumber(stroke.opacity, variables) ?? 1;
+  const resolved = resolveStroke(element, variables);
+  if (resolved === undefined) return {};
+  const { stroke, width, opacity } = resolved;
   const layers =
     opacity === 1
       ? stroke.fill
       : stroke.fill.map((layer) => ({
           ...layer,
-          opacity: (resolvedNumber(layer.opacity, variables) ?? 1) * opacity,
+          opacity: resolvedOpacity(layer.opacity, variables) * opacity,
         }));
   const pattern = strokeDashPattern(stroke);
   const paint = fillPaint(layers, variables, box, options);
@@ -492,7 +531,7 @@ function elementStroke(
       : typeof paint === 'object'
         ? strokeGradientColors(paint)
         : paint,
-    strokeWidth: resolvedNumber(stroke.width, variables) ?? 1,
+    strokeWidth: width,
     strokeAlign: STROKE_ALIGNMENTS[stroke.alignment ?? 'center'],
     dashPattern: pattern === undefined ? undefined : [...pattern],
     strokeCap: strokeCap(stroke),
@@ -584,7 +623,7 @@ function baseNodeInput(
     y: box.y,
     width: box.width,
     height: box.height,
-    opacity: resolvedNumber(element.opacity, variables) ?? 1,
+    opacity: resolvedOpacity(element.opacity, variables),
     ...elementOrientation(element, variables),
     origin: 'center' as const,
     hitFill: 'all' as const,
@@ -817,7 +856,8 @@ function createElementNode(
   }
 }
 
-function sceneNode(
+/** Adapts a resolved subtree without recomputing its layout in isolation. */
+export function createLeaferSceneNode(
   node: LayoutNode<DesignElement>,
   variables: Readonly<DesignVariables>,
   options: LeaferSceneOptions,
@@ -835,7 +875,7 @@ function sceneNode(
   applyBlur(leaferNode, layers, backgroundBlur);
   leaferNode.draggable = true;
   const children = node.children.map((child) =>
-    sceneNode(child, variables, options),
+    createLeaferSceneNode(child, variables, options),
   );
   if (element.type === 'frame') {
     for (const child of children) {
@@ -851,10 +891,56 @@ function sceneNode(
     clips: resolvedBoolean(element.clip, variables),
     node: leaferNode,
     ...(layers.length > 0 || backgroundBlur > 0 ? { hasBlur: true } : {}),
+    ...(layers.length > 0 ? { hasLayerBlur: true } : {}),
+    ...(backgroundBlur > 0 ? { hasBackgroundBlur: true } : {}),
     ...(text === undefined ? {} : { text }),
     ...(icon === undefined ? {} : { icon }),
     children,
   };
+}
+
+/** Resources painted by the effectively visible export subtree. */
+export function collectLayerExportAssets(
+  root: LayoutNode<DesignElement>,
+  variables: Readonly<DesignVariables>,
+) {
+  const icons = new Set<string>();
+  const images = new Set<string>();
+  const shaders = new Map<string, ShaderFillSourceRequest>();
+
+  function addFills(
+    layers: readonly FillLayer[] | undefined,
+    box: LayoutBox,
+    opacity = 1,
+  ) {
+    for (const layer of layers ?? []) {
+      if (resolvedOpacity(layer.opacity, variables) * opacity === 0) continue;
+      if (layer.type === 'image') {
+        const url = assetUrl(layer.url, variables);
+        if (url !== undefined) images.add(url);
+      } else if (layer.type === 'shader') {
+        const request = shaderFillRequest(layer, variables, box);
+        if (request !== undefined) shaders.set(shaderFillKey(request), request);
+      }
+    }
+  }
+
+  function visit({ element, box, children }: LayoutNode<DesignElement>) {
+    if (resolvedOpacity(element.opacity, variables) === 0) return;
+    if (element.type === 'icon') {
+      const { library, icon } = resolveIcon(element, variables);
+      icons.add(iconPaintKey(library, icon));
+    } else {
+      addFills(element.fill, box);
+      const stroke = resolveStroke(element, variables);
+      if (stroke !== undefined && stroke.width !== 0 && stroke.opacity !== 0)
+        addFills(stroke.stroke.fill, box, stroke.opacity);
+    }
+    children.forEach(visit);
+  }
+
+  visit(root);
+  return { icons: [...icons], images: [...images], shaders };
 }
 
 /**
@@ -871,7 +957,7 @@ export function createLeaferScene(
     width: layout.width,
     height: layout.height,
     roots: layout.roots.map((node) =>
-      sceneNode(node, document.variables, options),
+      createLeaferSceneNode(node, document.variables, options),
     ),
   };
 }

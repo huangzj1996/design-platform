@@ -1,14 +1,17 @@
 import {
   findLayoutNode,
   layoutAllDesignElements,
-  layoutDesignDocument,
   type DesignDocument,
   type DesignElement,
+  type DesignLayout,
 } from '@design-ai/design-schema';
 import {
+  LAYER_EXPORT_FORMATS,
+  LAYER_EXPORT_SCALES,
   PROPERTY_GROUPS,
   findElement,
   findElementParent,
+  isLayerExportFormat,
   type ElementAlignment,
   type ElementPatch,
   type ElementPreview,
@@ -35,18 +38,21 @@ import {
   Type,
   type LucideIcon,
 } from 'lucide-react';
-import { lazy, Suspense, useId, useMemo } from 'react';
+import { lazy, Suspense, useId } from 'react';
 import { ControlTooltip } from '@/components/control-tooltip';
+import { Button } from '@/components/ui/button';
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
+import type { SaveLayerExportInput } from '../electron-preload/contract';
 import { EffectsSection } from './effects-section';
 import { selectionLabel } from './element-labels';
 import type { FillAssetControlProps } from './fill-control';
-import { CONTROL_CLASS, SECTION_CLASS, TITLE_CLASS } from './inspector-styles';
+import { InspectorSelect } from './inspector-select';
+import { SECTION_CLASS, TITLE_CLASS } from './inspector-styles';
 import { InspectorScrollArea } from './InspectorScrollArea';
 import { PropertyFields } from './property-fields';
 
@@ -54,9 +60,11 @@ const IconSection = lazy(() => import('./icon-section'));
 
 interface InspectorFieldsProps extends FillAssetControlProps {
   document: DesignDocument;
+  layout: DesignLayout;
   previewDocument: DesignDocument | null;
   /** Selected elements in selection order. */
   elements: readonly DesignElement[];
+  layerExport: LayerExportControls;
   onUpdate: (patch: ElementPatch) => void;
   /** Publishes uncommitted property previews to the canvas. */
   onPreviewProperties: (previews: readonly ElementPreview[]) => void;
@@ -73,8 +81,15 @@ interface PropertiesPanelProps extends InspectorFieldsProps {
   onToggle: () => void;
 }
 
-const DISABLED_ACTION_CLASS =
-  'flex h-[30px] w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-lg bg-[#111111] text-[12px] font-medium text-white';
+type LayerExportOptions = Pick<SaveLayerExportInput, 'format' | 'scale'>;
+
+export interface LayerExportControls {
+  options: LayerExportOptions;
+  disabled: boolean;
+  exporting: boolean;
+  onOptionsChange: (options: LayerExportOptions) => void;
+  onExport: () => void;
+}
 
 const ALIGNMENT_GROUPS: ReadonlyArray<{
   label: string;
@@ -172,45 +187,82 @@ function AlignmentSection({
   );
 }
 
-function ExportSection() {
+function ExportSection({
+  options,
+  disabled,
+  exporting,
+  onOptionsChange,
+  onExport,
+}: LayerExportControls) {
   return (
-    <section data-testid="export-section" className={SECTION_CLASS}>
-      <div className="flex h-[18px] items-center justify-between">
+    <section
+      data-testid="export-section"
+      className={SECTION_CLASS}
+      aria-busy={exporting}
+    >
+      <div className="flex h-[18px] items-center">
         <span className={TITLE_CLASS}>导出</span>
       </div>
       <div className="flex gap-2">
-        <label className={CONTROL_CLASS}>
-          <select
-            aria-label="导出倍率"
-            data-testid="export-scale"
-            disabled
-            defaultValue="2x"
-            className="w-full cursor-not-allowed bg-transparent text-[12px] text-[#171717] outline-none"
-          >
-            <option value="2x">2x</option>
-          </select>
-        </label>
-        <label className={CONTROL_CLASS}>
-          <select
-            aria-label="导出格式"
-            data-testid="export-format"
-            disabled
-            defaultValue="png"
-            className="w-full cursor-not-allowed bg-transparent text-[12px] text-[#171717] outline-none"
-          >
-            <option value="png">PNG</option>
-          </select>
-        </label>
+        <InspectorSelect
+          label="导出倍率"
+          testId="export-scale"
+          value={String(options.scale)}
+          onChange={(value) => {
+            const scale = LAYER_EXPORT_SCALES.find(
+              (option) => String(option) === value,
+            );
+            if (scale !== undefined) onOptionsChange({ ...options, scale });
+          }}
+          disabled={disabled}
+          className="flex-1"
+        >
+          {LAYER_EXPORT_SCALES.map((scale) => (
+            <option key={scale} value={scale}>
+              {scale}×
+            </option>
+          ))}
+        </InspectorSelect>
+        <InspectorSelect
+          label="导出格式"
+          testId="export-format"
+          value={options.format}
+          onChange={(value) => {
+            if (isLayerExportFormat(value))
+              onOptionsChange({ ...options, format: value });
+          }}
+          disabled={disabled}
+          className="flex-1"
+        >
+          {Object.entries(LAYER_EXPORT_FORMATS).map(([format, { name }]) => (
+            <option key={format} value={format}>
+              {name}
+            </option>
+          ))}
+        </InspectorSelect>
       </div>
-      <button
+      <Button
         type="button"
+        size="sm"
         data-testid="export-layer"
-        disabled
-        className={DISABLED_ACTION_CLASS}
+        disabled={disabled}
+        onMouseDown={(event) => {
+          // An invalid draft is reverted on blur. Let export validate it first.
+          if (
+            event.button === 0 &&
+            event.currentTarget.ownerDocument.activeElement?.matches(
+              '[aria-invalid="true"]',
+            )
+          ) {
+            event.preventDefault();
+          }
+        }}
+        onClick={onExport}
+        className="w-full rounded-lg enabled:cursor-pointer"
       >
-        <Download size={14} />
-        导出图层
-      </button>
+        <Download aria-hidden="true" data-icon="inline-start" />
+        {exporting ? '正在导出…' : '导出图层'}
+      </Button>
     </section>
   );
 }
@@ -283,8 +335,10 @@ function ContextSection({
 
 function InspectorFields({
   document,
+  layout,
   previewDocument,
   elements,
+  layerExport,
   onUpdate,
   onPreviewProperties,
   onCommitProperty,
@@ -297,7 +351,6 @@ function InspectorFields({
   onRetryShader,
   onChooseImage,
 }: InspectorFieldsProps) {
-  const layout = useMemo(() => layoutDesignDocument(document), [document]);
   let authoredLayout: typeof layout | undefined;
   const propertyElements = elements.map((element) => {
     const layoutNode =
@@ -400,7 +453,13 @@ function InspectorFields({
             onCommit={onCommitProperty}
             onCancel={onCancelProperty}
           />
-          <ExportSection />
+          <ExportSection
+            {...layerExport}
+            disabled={
+              layerExport.disabled ||
+              findLayoutNode(layout, element.id) === undefined
+            }
+          />
         </>
       )}
     </>
