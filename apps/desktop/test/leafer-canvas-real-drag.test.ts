@@ -26,6 +26,7 @@ import {
 } from '../src/electron-render/editor-state';
 
 let recordedFillColors: string[] | undefined;
+let recordedEffectPaints: string[] | undefined;
 let recordedBlurDraws:
   | { filter: string; source: unknown; target: HTMLCanvasElement; x: number }[]
   | undefined;
@@ -76,6 +77,7 @@ function installLeaferPlatform(): void {
             typeof state.filter === 'string' &&
             state.filter.startsWith('blur(')
           ) {
+            recordedEffectPaints?.push(state.filter);
             recordedBlurDraws?.push({
               filter: state.filter,
               source,
@@ -87,6 +89,12 @@ function installLeaferPlatform(): void {
       };
       context = new Proxy<Record<PropertyKey, unknown>>(state, {
         get: (target, key) => (key in target ? target[key] : noop),
+        set: (target, key, value) => {
+          if (key === 'shadowColor' && typeof value === 'string') {
+            recordedEffectPaints?.push(value);
+          }
+          return Reflect.set(target, key, value);
+        },
       }) as unknown as CanvasRenderingContext2D;
       contexts.set(this, context);
     }
@@ -258,6 +266,7 @@ const engines: CanvasEngine[] = [];
 
 afterEach(() => {
   recordedFillColors = undefined;
+  recordedEffectPaints = undefined;
   recordedBlurDraws = undefined;
   for (const engine of engines.splice(0)) {
     engine.destroy();
@@ -591,6 +600,47 @@ it('blurs the layer paint and backdrop on different canvas surfaces', async () =
         ),
     )
     .toBe(true);
+});
+
+it('paints an outer shadow before or after layer blur in the saved effect order', async () => {
+  const shadow = {
+    type: 'drop_shadow',
+    color: '#123456',
+    offsetX: 2,
+    offsetY: 4,
+    blurRadius: 3,
+  };
+  const blur = { type: 'layer_blur', radius: 8 };
+  const design = (effect: unknown[]) =>
+    documentFrom({
+      version: 2,
+      children: [
+        {
+          id: 'shape',
+          type: 'rectangle',
+          width: 80,
+          height: 40,
+          fill: [{ type: 'color', color: '#ff5555' }],
+          effect,
+        },
+      ],
+    });
+  const paints: string[] = [];
+  recordedEffectPaints = paints;
+  const { engine } = await createHarness([], design([shadow, blur]));
+  const effectPaints = (start: number) =>
+    paints
+      .slice(start)
+      .filter((paint) => paint === '#123456' || paint === 'blur(8px)');
+  await expect
+    .poll(() => effectPaints(0).slice(0, 2))
+    .toEqual(['#123456', 'blur(8px)']);
+
+  const start = paints.length;
+  engine.setScene(buildCanvasScene(design([blur, shadow])), []);
+  await expect
+    .poll(() => effectPaints(start).slice(0, 2))
+    .toEqual(['blur(8px)', '#123456']);
 });
 
 describe('real LeaferJS creation preview', () => {

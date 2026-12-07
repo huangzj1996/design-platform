@@ -34,7 +34,7 @@ import {
   type ShaderFillSourceRequest,
 } from '../fill-layers';
 import { strokeCap, strokeDashPattern } from '../stroke-style';
-import { applyBlur } from './blur';
+import { applyBlur, type LayerBlurPass } from './blur';
 import { ICON_VIEWBOX_SIZE, iconPaintKey, type IconPaintMap } from './icons';
 import { meshGradientImageUrl } from './mesh-gradient';
 
@@ -514,23 +514,49 @@ function elementCornerRadius(
   return resolvedNumber(value, variables);
 }
 
-function elementShadows(
+interface ShadowPaint {
+  color: string;
+  x: number;
+  y: number;
+  blur: number;
+}
+
+interface ElementShadows {
+  shadow: ShadowPaint[] | undefined;
+  innerShadow: ShadowPaint[] | undefined;
+}
+
+function elementEffects(
   element: DesignElement,
   variables: Readonly<DesignVariables>,
 ) {
-  const shadow: { color: string; x: number; y: number; blur: number }[] = [];
-  const innerShadow: typeof shadow = [];
+  const shadow: ShadowPaint[] = [];
+  const innerShadow: ShadowPaint[] = [];
+  const layers: LayerBlurPass[] = [];
+  let backgroundBlur = 0;
+
   for (const effect of element.effect ?? []) {
-    if (
-      (effect.type !== 'drop_shadow' && effect.type !== 'inner_shadow') ||
-      effect.enabled === false
-    ) {
+    if ('radius' in effect) {
+      const radius = resolvedNumber(effect.radius, variables) ?? 0;
+      if (effect.type === 'background_blur') {
+        backgroundBlur = Math.hypot(backgroundBlur, radius);
+      } else if (radius > 0) {
+        const previous = layers.at(-1);
+        if (previous && previous.shadows.length === 0) {
+          previous.radius = Math.hypot(previous.radius, radius);
+        } else {
+          layers.push({ radius, shadows: [] });
+        }
+      }
       continue;
     }
+    if (effect.enabled === false) continue;
     const color = resolvedString(effect.color, variables);
     if (color === undefined) continue;
 
-    const shadows = effect.type === 'drop_shadow' ? shadow : innerShadow;
+    const kind = effect.type === 'drop_shadow' ? 'shadow' : 'innerShadow';
+    const shadows = kind === 'shadow' ? shadow : innerShadow;
+    layers.at(-1)?.shadows.push({ kind, index: shadows.length });
     shadows.push({
       color,
       x: resolvedNumber(effect.offsetX, variables) ?? 0,
@@ -539,8 +565,12 @@ function elementShadows(
     });
   }
   return {
-    shadow: shadow.length > 0 ? shadow : undefined,
-    innerShadow: innerShadow.length > 0 ? innerShadow : undefined,
+    shadows: {
+      shadow: shadow.length > 0 ? shadow : undefined,
+      innerShadow: innerShadow.length > 0 ? innerShadow : undefined,
+    } satisfies ElementShadows,
+    layers,
+    backgroundBlur,
   };
 }
 
@@ -572,10 +602,11 @@ function nodeInput(
   box: LayoutBox,
   variables: Readonly<DesignVariables>,
   options: LeaferSceneOptions,
+  shadows: ElementShadows,
 ) {
   return {
     ...baseNodeInput(element, box, variables),
-    ...elementShadows(element, variables),
+    ...shadows,
     fill: fillPaint(element.fill, variables, box, options),
     ...elementStroke(element, variables, box, options),
     cornerRadius: elementCornerRadius(element, variables),
@@ -697,10 +728,10 @@ function createIconNode(
   box: LayoutBox,
   variables: Readonly<DesignVariables>,
   options: LeaferSceneOptions,
+  shadows: ElementShadows,
 ): { node: UI; icon: LeaferSceneIcon } {
   const icon = resolveIcon(element, variables);
   const input = baseNodeInput(element, box, variables);
-  const shadows = elementShadows(element, variables);
   // Normal blending makes Leafer composite the icon's children with the
   // box, between the outer and inner shadow passes.
   const node =
@@ -723,10 +754,14 @@ function createElementNode(
   box: LayoutBox,
   variables: Readonly<DesignVariables>,
   options: LeaferSceneOptions,
+  shadows: ElementShadows,
 ): { node: UI; text?: string; icon?: LeaferSceneIcon } {
+  if (element.type === 'icon')
+    return createIconNode(element, box, variables, options, shadows);
+
+  const input = nodeInput(element, box, variables, options, shadows);
   switch (element.type) {
     case 'frame': {
-      const input = nodeInput(element, box, variables, options);
       return {
         node: new Frame({
           ...input,
@@ -736,14 +771,14 @@ function createElementNode(
       };
     }
     case 'rectangle':
-      return { node: new Rect(nodeInput(element, box, variables, options)) };
+      return { node: new Rect(input) };
     case 'ellipse': {
       const startAngle = resolvedNumber(element.startAngle, variables) ?? 0;
       const endAngle = resolvedNumber(element.endAngle, variables) ?? 360;
       const full = (endAngle - startAngle) % 360 === 0;
       return {
         node: new Ellipse({
-          ...nodeInput(element, box, variables, options),
+          ...input,
           ...(full ? {} : { startAngle, endAngle }),
           innerRadius: resolvedNumber(element.innerRadius, variables),
           closed: true,
@@ -751,7 +786,6 @@ function createElementNode(
       };
     }
     case 'polygon': {
-      const input = nodeInput(element, box, variables, options);
       return {
         node: new Polygon({
           ...input,
@@ -763,7 +797,6 @@ function createElementNode(
       };
     }
     case 'text': {
-      const input = nodeInput(element, box, variables, options);
       const textFields = textInput(element, box, variables);
       return {
         node: new Text({
@@ -781,8 +814,6 @@ function createElementNode(
         text: textFields.text,
       };
     }
-    case 'icon':
-      return createIconNode(element, box, variables, options);
   }
 }
 
@@ -792,27 +823,16 @@ function sceneNode(
   options: LeaferSceneOptions,
 ): LeaferSceneNode {
   const element = node.element;
+  const { shadows, layers, backgroundBlur } = elementEffects(
+    element,
+    variables,
+  );
   const {
     node: leaferNode,
     text,
     icon,
-  } = createElementNode(element, node.box, variables, options);
-  let layerBlur = 0;
-  let backgroundBlur = 0;
-  for (const effect of element.effect ?? []) {
-    if (effect.type === 'layer_blur') {
-      layerBlur = Math.hypot(
-        layerBlur,
-        resolvedNumber(effect.radius, variables) ?? 0,
-      );
-    } else if (effect.type === 'background_blur') {
-      backgroundBlur = Math.hypot(
-        backgroundBlur,
-        resolvedNumber(effect.radius, variables) ?? 0,
-      );
-    }
-  }
-  applyBlur(leaferNode, layerBlur, backgroundBlur);
+  } = createElementNode(element, node.box, variables, options, shadows);
+  applyBlur(leaferNode, layers, backgroundBlur);
   leaferNode.draggable = true;
   const children = node.children.map((child) =>
     sceneNode(child, variables, options),
@@ -830,7 +850,7 @@ function sceneNode(
     movable: true,
     clips: resolvedBoolean(element.clip, variables),
     node: leaferNode,
-    ...(layerBlur > 0 || backgroundBlur > 0 ? { hasBlur: true } : {}),
+    ...(layers.length > 0 || backgroundBlur > 0 ? { hasBlur: true } : {}),
     ...(text === undefined ? {} : { text }),
     ...(icon === undefined ? {} : { icon }),
     children,

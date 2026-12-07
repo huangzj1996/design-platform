@@ -10,12 +10,7 @@ import {
   withHexColorAlpha,
   withHexColorRgb,
 } from '@design-ai/editor-core';
-import {
-  ChevronDown,
-  CircleDashed,
-  Droplet,
-  type LucideIcon,
-} from 'lucide-react';
+import { CircleDashed, Droplet } from 'lucide-react';
 import { useRef, type ReactNode } from 'react';
 import { PopoverContent } from '@/components/ui/popover';
 import { Separator } from '@/components/ui/separator';
@@ -40,9 +35,8 @@ interface ShadowSettingsProps {
   document: DesignDocument;
   shadow: ShadowEffect;
   label: string;
-  icon: LucideIcon;
   restoreFocus: boolean;
-  onClose: () => void;
+  typePicker: ReactNode;
   onPreview: (changes: Partial<ShadowEffect>) => void;
   onCommit: () => void;
   onCancel: () => void;
@@ -72,9 +66,8 @@ export function ShadowSettings({
   document: design,
   shadow,
   label,
-  icon: Icon,
   restoreFocus,
-  onClose,
+  typePicker,
   onPreview,
   onCommit,
   onCancel,
@@ -135,24 +128,7 @@ export function ShadowSettings({
       className="flex w-[259px] max-h-[var(--radix-popover-content-available-height)] max-w-[var(--radix-popover-content-available-width)] flex-col gap-2.5 overflow-auto rounded-[14px] border-0 bg-white p-3.5 shadow-[0_6px_22px_#00000014] inset-ring inset-ring-[#ECECEE]"
     >
       <div className={ROW}>
-        <button
-          type="button"
-          aria-label={`收起${label}设置`}
-          onClick={onClose}
-          className={`${FIELD} flex-1 cursor-pointer px-[9px] text-left text-[12px] text-[#1C1C1F]`}
-        >
-          <Icon
-            size={13}
-            className="shrink-0 text-[#54545A]"
-            aria-hidden="true"
-          />
-          <span className="flex-1">{label}</span>
-          <ChevronDown
-            size={13}
-            className="text-[#9A9AA0]"
-            aria-hidden="true"
-          />
-        </button>
+        {typePicker}
         <label className="relative flex size-[30px] shrink-0 items-center justify-center text-[#9A9AA0] focus-within:outline-1 focus-within:outline-ring">
           <Droplet size={15} aria-hidden="true" />
           <input

@@ -1,8 +1,14 @@
-import { Creator, Matrix, type UI } from '@leafer-ui/draw';
+import { Creator, Effect, Matrix, Paint, type UI } from '@leafer-ui/draw';
 
 type RenderCanvas = Parameters<UI['__render']>[0];
 type RenderOptions = Parameters<UI['__render']>[1];
 type RenderWorld = ReturnType<UI['__getNowWorld']>;
+type ShadowIndex = { kind: 'shadow' | 'innerShadow'; index: number };
+
+export interface LayerBlurPass {
+  radius: number;
+  shadows: ShadowIndex[];
+}
 
 function blurBackdrop(
   node: UI,
@@ -100,44 +106,126 @@ function blurLayer(
   }
 }
 
-/** Supplies the blur passes missing from Leafer 2.3's element renderer. */
-export function applyBlur(node: UI, layer: number, background: number): void {
-  if (layer === 0 && background === 0) return;
+function scaledRadius(
+  radius: number,
+  world: RenderWorld,
+  canvas: RenderCanvas,
+): number {
+  const scale = Math.hypot(world.a, world.b);
+  // Keep very large declared radii finite at render time.
+  return scale === 0
+    ? 0
+    : Math.min(radius * scale, Math.max(canvas.width, canvas.height));
+}
 
-  if (layer > 0)
-    node.renderSpread = Math.min(layer * 3, Number.MAX_SAFE_INTEGER);
+function shadowPrefix<T>(
+  shadows: T[] | undefined,
+  deferred: number,
+): T[] | undefined {
+  if (!shadows || deferred === 0) return shadows;
+  return shadows.length > deferred ? shadows.slice(0, -deferred) : undefined;
+}
+
+function renderBeforeBlur(
+  node: UI,
+  render: UI['__render'],
+  layers: readonly LayerBlurPass[],
+): UI['__render'] {
+  let outer = 0;
+  let inner = 0;
+  for (const layer of layers) {
+    for (const { kind } of layer.shadows) {
+      if (kind === 'shadow') outer++;
+      else inner++;
+    }
+  }
+  if (outer === 0 && inner === 0) return render;
+
+  return (canvas, options) => {
+    const data = node.__;
+    const { shadow, innerShadow, __isFastShadow } = data;
+    data.shadow = shadowPrefix(shadow, outer);
+    data.innerShadow = shadowPrefix(innerShadow, inner);
+    data.__isFastShadow = false;
+    try {
+      render(canvas, options);
+    } finally {
+      data.shadow = shadow;
+      data.innerShadow = innerShadow;
+      data.__isFastShadow = __isFastShadow;
+    }
+  };
+}
+
+function drawShadowsAfterBlur(
+  node: UI,
+  canvas: RenderCanvas,
+  options: RenderOptions,
+  shadows: readonly ShadowIndex[],
+): void {
+  node.__nowWorld = node.__getNowWorld(options);
+  const shape = Paint.shape(node, canvas, options);
+  canvas.save();
+  try {
+    canvas.setWorld((node.__nowWorld = node.__getNowWorld(options)));
+    canvas.opacity = options.ignoreOpacity
+      ? 1
+      : (node.opacity ?? 1) * (options.dimOpacity || 1);
+    for (const { kind, index } of shadows) {
+      const nativeShadows = node.__[kind];
+      const shadow = nativeShadows?.[index];
+      if (shadow === undefined) continue;
+      // An outer shadow above the blur still belongs outside the element silhouette.
+      node.__[kind] = [kind === 'shadow' ? { ...shadow, box: true } : shadow];
+      try {
+        Effect[kind](node, canvas, shape);
+      } finally {
+        node.__[kind] = nativeShadows;
+      }
+    }
+  } finally {
+    canvas.restore();
+    shape.worldCanvas?.recycle();
+    shape.canvas.recycle();
+  }
+}
+
+/** Renders background blur behind the element and stacks layer blur with its shadows. */
+export function applyBlur(
+  node: UI,
+  layers: readonly LayerBlurPass[],
+  background: number,
+): void {
+  if (layers.length === 0 && background === 0) return;
+
+  const spread = layers.reduce((total, { radius }) => total + radius * 3, 0);
+  if (spread > 0) node.renderSpread = Math.min(spread, Number.MAX_SAFE_INTEGER);
+
   const render = node.__render.bind(node);
-  node.__render = (canvas: RenderCanvas, options: RenderOptions) => {
+  let content = renderBeforeBlur(node, render, layers);
+  for (const layer of layers) {
+    const previous = content;
+    content = (canvas, options) => {
+      const world = node.__getNowWorld(options);
+      const radius = scaledRadius(layer.radius, world, canvas);
+      if (radius > 0) blurLayer(previous, canvas, options, world, radius);
+      else previous(canvas, options);
+      if (layer.shadows.length > 0)
+        drawShadowsAfterBlur(node, canvas, options, layer.shadows);
+    };
+  }
+
+  node.__render = (canvas, options) => {
     if (options.shape || !node.__worldOpacity) {
       render(canvas, options);
       return;
     }
-
-    const world = node.__getNowWorld(options);
-    const scale = Math.hypot(world.a, world.b);
-    // Radius values larger than the available surface still need a finite filter.
-    const maxRadius = Math.max(canvas.width, canvas.height);
-    if (background > 0 && scale > 0) {
-      blurBackdrop(
-        node,
-        canvas,
-        world,
-        Math.min(background * scale, maxRadius),
-        node.opacity ?? 1,
-      );
+    if (background > 0) {
+      const world = node.__getNowWorld(options);
+      const radius = scaledRadius(background, world, canvas);
+      if (radius > 0)
+        blurBackdrop(node, canvas, world, radius, node.opacity ?? 1);
     }
-    if (layer === 0 || scale === 0) {
-      render(canvas, options);
-      return;
-    }
-
-    // The layer's paint and descendants share one isolated surface.
-    blurLayer(
-      render,
-      canvas,
-      options,
-      world,
-      Math.min(layer * scale, maxRadius),
-    );
+    content(canvas, options);
   };
 }

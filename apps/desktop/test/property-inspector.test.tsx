@@ -554,7 +554,8 @@ describe('effects inspector', () => {
     expect(
       document.body.querySelector('[aria-label="内阴影设置"]'),
     ).not.toBeNull();
-    await click(propertyControl('effect-row-0')!.querySelector('button')!);
+    expect(propertyControl('effect-row-0')?.textContent).toBe('内阴影');
+    await click(propertyControl('effect-row-1')!.querySelector('button')!);
     expect(document.body.querySelector('[aria-label="内阴影设置"]')).toBeNull();
     expect(
       document.body.querySelector('[aria-label="外阴影设置"]'),
@@ -593,9 +594,7 @@ describe('effects inspector', () => {
 
       await setInput(label, String(radius));
       await pressKey(label, 'Enter');
-      await click(
-        document.body.querySelector(`[aria-label="收起${name}设置"]`)!,
-      );
+      await click(propertyControl('effect-row-0')!.querySelector('button')!);
     }
 
     await click(document.body.querySelector('[aria-label="删除背景模糊"]')!);
@@ -614,15 +613,131 @@ describe('effects inspector', () => {
     });
     await pageReload(filePath, 'item');
     expect(sceneNode('item').element.effect).toEqual(savedEffects);
-    for (const [index, { name, radius }] of blurTypes.entries()) {
-      await click(
-        propertyControl(`effect-row-${index}`)!.querySelector('button')!,
-      );
+    for (const [index, { name, radius }] of [...blurTypes]
+      .reverse()
+      .entries()) {
+      const row = propertyControl(`effect-row-${index}`)!;
+      expect(row.textContent).toBe(name);
+      await click(row.querySelector('button')!);
       expect(propertyInput(`${name}半径`).value).toBe(String(radius));
-      await click(
-        document.body.querySelector(`[aria-label="收起${name}设置"]`)!,
-      );
+      await click(row.querySelector('button')!);
     }
+  });
+
+  it('reorders effect rows by dragging, saves the paint order and undoes the move', async () => {
+    const bottom = { type: 'layer_blur', radius: 7 };
+    const top = {
+      type: 'drop_shadow',
+      color: '#112233',
+      offsetX: 0,
+      offsetY: 4,
+      blurRadius: 8,
+    };
+    const filePath = await startWithDocument('effect-order.json', {
+      ...propertyDocument,
+      children: [{ ...propertyDocument.children[0], effect: [bottom, top] }],
+    });
+    await selectLayer('item');
+
+    const first = propertyControl('effect-row-0')!;
+    const second = propertyControl('effect-row-1')!;
+    expect(first.textContent).toBe('外阴影');
+    expect(second.textContent).toBe('图层模糊');
+    const dataTransfer = {
+      effectAllowed: 'none',
+      dropEffect: 'none',
+      setData: vi.fn(),
+    };
+    vi.spyOn(second, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 100, 210, 32),
+    );
+    const drag = async (target: HTMLElement, type: string, clientY: number) => {
+      await act(async () => {
+        const event = new MouseEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          clientY,
+        });
+        Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
+        target.dispatchEvent(event);
+      });
+    };
+
+    const grip = propertyControl('effect-grip-0')!;
+    await drag(grip, 'dragstart', 76);
+    await drag(second, 'dragover', 104);
+    expect(propertyControl('effect-drop-before')).not.toBeNull();
+    await drag(second, 'drop', 104);
+    expect(buttonByText('撤销').disabled).toBe(true);
+
+    await drag(grip, 'dragstart', 76);
+    await drag(second, 'dragover', 124);
+    expect(propertyControl('effect-drop-after')).not.toBeNull();
+    await drag(second, 'drop', 124);
+    expect(propertyControl('effect-drop-after')).toBeNull();
+    expect(propertyControl('effect-row-0')?.textContent).toBe('图层模糊');
+    expect(sceneNode('item').element.effect).toEqual([top, bottom]);
+
+    await clickButton('撤销');
+    expect(sceneNode('item').element.effect).toEqual([bottom, top]);
+    await clickButton('重做');
+    await requestClose();
+    expect(savedItem(await readSaved(filePath))).toMatchObject({
+      effect: [top, bottom],
+    });
+  });
+
+  it('replaces a row with defaults and prevents duplicate blur types in both menus', async () => {
+    const layer = { type: 'layer_blur', radius: 24 };
+    const background = { type: 'background_blur', radius: 32 };
+    await startWithDocument('effect-types.json', {
+      ...propertyDocument,
+      children: [
+        { ...propertyDocument.children[0], effect: [layer, background] },
+      ],
+    });
+    await selectLayer('item');
+
+    const option = (menuLabel: string, name: string) =>
+      Array.from(
+        document.body.querySelectorAll<HTMLButtonElement>(
+          `[aria-label="${menuLabel}"] button`,
+        ),
+      ).find((button) => button.textContent === name)!;
+    const add = propertyControl('effects-add')!;
+    const first = propertyControl('effect-row-0')!;
+    await click(add);
+    expect(option('添加效果类型', '图层模糊').disabled).toBe(true);
+    expect(option('添加效果类型', '背景模糊').disabled).toBe(true);
+    await click(add);
+
+    await click(first.querySelector('button')!);
+    await click(
+      document.body.querySelector('[aria-label="切换背景模糊类型"]')!,
+    );
+    expect(option('切换效果类型', '图层模糊').disabled).toBe(true);
+    await click(option('切换效果类型', '内阴影'));
+    const shadow = {
+      type: 'inner_shadow',
+      color: '#00000040',
+      offsetX: 0,
+      offsetY: 4,
+      blurRadius: 4,
+    };
+    expect(sceneNode('item').element.effect).toEqual([layer, shadow]);
+    expect(propertyInput('阴影模糊').value).toBe('4');
+
+    await click(document.body.querySelector('[aria-label="切换内阴影类型"]')!);
+    await click(option('切换效果类型', '背景模糊'));
+    expect(sceneNode('item').element.effect).toEqual([
+      layer,
+      { ...background, radius: 10 },
+    ]);
+    expect(propertyInput('背景模糊半径').value).toBe('10');
+    await clickButton('撤销');
+    expect(sceneNode('item').element.effect).toEqual([layer, shadow]);
+    await clickButton('撤销');
+    expect(sceneNode('item').element.effect).toEqual([layer, background]);
   });
 
   it('previews and saves inner shadow edits, and undoes visibility and removal', async () => {
@@ -640,7 +755,7 @@ describe('effects inspector', () => {
     await click(
       document.body.querySelector('[aria-label="添加效果类型"]')!.children[1],
     );
-    const row = propertyControl('effect-row-1')!;
+    const row = propertyControl('effect-row-0')!;
     const settings = document.body.querySelector('[aria-label="内阴影设置"]')!;
     expect(settings).not.toBeNull();
 
@@ -663,7 +778,7 @@ describe('effects inspector', () => {
     }
     const paint = { color: '#22446699', x: -5, y: 9, blur: 12 };
     expect(sceneNode('item').node.innerShadow).toEqual([paint]);
-    await click(settings.querySelector('[aria-label="收起内阴影设置"]')!);
+    await click(row.querySelector('button')!);
 
     await click(row.querySelector('[aria-label="隐藏内阴影"]')!);
     expect(sceneNode('item').node.innerShadow).toBeUndefined();
@@ -674,7 +789,7 @@ describe('effects inspector', () => {
     await clickButton('撤销');
     expect(sceneNode('item').node.innerShadow).toEqual([paint]);
     await click(
-      propertyControl('effect-row-1')!.querySelector(
+      propertyControl('effect-row-0')!.querySelector(
         '[aria-label="隐藏内阴影"]',
       )!,
     );
@@ -696,7 +811,7 @@ describe('effects inspector', () => {
     });
     await pageReload(filePath, 'item');
     expect(sceneNode('item').node.innerShadow).toBeUndefined();
-    const restored = propertyControl('effect-row-1')!;
+    const restored = propertyControl('effect-row-0')!;
     await click(restored.querySelector('[aria-label="显示内阴影"]')!);
     expect(sceneNode('item').node.innerShadow).toEqual([paint]);
     await click(restored.querySelector('button')!);
