@@ -20,19 +20,17 @@ const request = {
 };
 
 try {
-  await assert.rejects(
-    runCodex({ ...request, cwd: path.join(cwd, 'missing') }),
-    (error: unknown) =>
-      error instanceof CodexProviderError && error.stage === 'startup',
-  );
-  console.log('Confirmed startup error for a missing working directory');
-
+  console.log(`Codex working directory: ${cwd}`);
   const eventTypes = new Set<string>();
   const { value, stderr } = await runCodex({
     ...request,
     onEvent(event) {
       eventTypes.add(event.type);
-      console.log(event.type);
+      if (event.type === 'error' && typeof event.message === 'string') {
+        console.error(`${event.type}: ${event.message}`);
+      } else {
+        console.log(event.type);
+      }
     },
   });
   if (stderr) process.stderr.write(stderr);
@@ -40,6 +38,20 @@ try {
   assert(eventTypes.has('turn.completed'));
   assert.deepEqual(value, { status: 'ready' });
   console.log(JSON.stringify(value));
+
+  await assert.rejects(
+    runCodex({ ...request, cwd: path.join(cwd, 'missing') }),
+    (error: unknown) =>
+      error instanceof CodexProviderError && error.stage === 'startup',
+  );
+  console.log(
+    'PASS: startup failure test with an intentionally missing directory',
+  );
+} catch (error) {
+  if (!(error instanceof CodexProviderError)) throw error;
+  console.error(`Codex failed at ${error.stage}: ${error.message}`);
+  if (error.stderr) process.stderr.write(error.stderr);
+  process.exitCode = 1;
 } finally {
   await rm(cwd, { recursive: true, force: true });
 }
