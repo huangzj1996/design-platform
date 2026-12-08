@@ -18,7 +18,8 @@
     "release": "electron-forge release",
     "lint": "oxlint && oxfmt --check",
     "lint:fix": "oxlint --fix && oxfmt --write",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "verify:codex": "tsx test/codex-provider.smoke.mts"
   },
   "engines": {
     "node": "26.x"
@@ -34,8 +35,10 @@
     "@radix-ui/react-separator": "^1.2.0",
     "@radix-ui/react-slot": "^1.5.0",
     "@radix-ui/react-tooltip": "^1.4.1",
+    "ajv": "^8.20.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "cross-spawn": "^7.0.6",
     "electron-squirrel-startup": "^1.0.1",
     "fontkit": "^3.0.0",
     "leafer-ui": "^2.3.4",
@@ -59,6 +62,7 @@
     "@electron/fuses": "^2.0.0",
     "@electron/get": "^5.1.0",
     "@tailwindcss/vite": "^4.3.5",
+    "@types/cross-spawn": "^6.0.6",
     "@types/electron-squirrel-startup": "^1.0.2",
     "@types/fontkit": "^2.0.9",
     "@types/react": "^19.3.0",
