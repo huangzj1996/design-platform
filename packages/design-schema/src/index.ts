@@ -37,6 +37,7 @@ export {
   DESIGN_DOCUMENT_VERSION,
   MAX_POLYGON_SIDES,
   MIN_POLYGON_SIDES,
+  describeElementProperties,
   parseDesignDocument,
   validateDesignDocument,
   type DesignDocument,

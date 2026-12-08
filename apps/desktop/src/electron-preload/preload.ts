@@ -6,6 +6,8 @@ import {
   CREATE_DESIGN_FILE_CHANNEL,
   DELETE_DESIGN_FILE_CHANNEL,
   EXPORT_PAGE_DESCRIPTION_CHANNEL,
+  REQUEST_ELEMENT_SUGGESTIONS_CHANNEL,
+  ELEMENT_SUGGESTION_PROGRESS_CHANNEL,
   LOAD_IMAGE_ASSETS_CHANNEL,
   LOAD_SESSION_CHANNEL,
   LOAD_SHADER_ASSETS_CHANNEL,
@@ -16,9 +18,22 @@ import {
   SAVE_LAYER_EXPORT_CHANNEL,
   SAVE_SESSION_CHANNEL,
   type DesignAiApi,
+  type ElementSuggestionProgress,
 } from './contract';
 
 const api: DesignAiApi = {
+  requestElementSuggestions: (input) =>
+    ipcRenderer.invoke(REQUEST_ELEMENT_SUGGESTIONS_CHANNEL, input),
+  onElementSuggestionProgress: (listener) => {
+    const receive = (
+      _event: Electron.IpcRendererEvent,
+      progress: ElementSuggestionProgress,
+    ) => listener(progress);
+    ipcRenderer.on(ELEMENT_SUGGESTION_PROGRESS_CHANNEL, receive);
+    return () => {
+      ipcRenderer.removeListener(ELEMENT_SUGGESTION_PROGRESS_CHANNEL, receive);
+    };
+  },
   openDesignFile: () => ipcRenderer.invoke(OPEN_DESIGN_FILE_CHANNEL),
   openDesignFileAt: (filePath) =>
     ipcRenderer.invoke(OPEN_DESIGN_FILE_PATH_CHANNEL, filePath),

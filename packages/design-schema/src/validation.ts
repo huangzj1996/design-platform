@@ -367,6 +367,34 @@ export type CornerRadiusV2 = NonNullable<DesignElement['cornerRadius']>;
 export type EffectV2 = NonNullable<DesignElement['effect']>[number];
 export type TextStyleV2 = Extract<DesignElement, { type: 'text' }>['textStyle'];
 
+/** Describes replaceable properties; document validation remains authoritative. */
+export function describeElementProperties(type: DesignElement['type']) {
+  const element = elementSchema.options.find(
+    (option) => option.shape.type.value === type,
+  );
+  if (element === undefined) throw new Error(`Unknown element type: ${type}`);
+  const shape: Record<string, z.ZodType> = {};
+  for (const [name, schema] of Object.entries(element.shape)) {
+    if (name !== 'id' && name !== 'type' && name !== 'children') {
+      shape[name] = schema;
+    }
+  }
+  return {
+    properties: Object.keys(shape),
+    schema: z.toJSONSchema(z.strictObject(shape), {
+      target: 'draft-7',
+      io: 'input',
+      unrepresentable: 'any',
+      override: ({ zodSchema, jsonSchema }) => {
+        if (zodSchema === variableReferenceSchema) {
+          jsonSchema.type = 'string';
+          jsonSchema.pattern = '^\\$[a-z0-9]+(?:-[a-z0-9]+)*$';
+        }
+      },
+    }),
+  };
+}
+
 function jsonRecord<Value extends z.ZodType>(
   key: z.ZodType<string>,
   value: Value,

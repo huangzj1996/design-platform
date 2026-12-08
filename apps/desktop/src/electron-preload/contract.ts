@@ -20,6 +20,35 @@ export const LOAD_SESSION_CHANNEL = 'design-ai:load-session';
 export const SAVE_SESSION_CHANNEL = 'design-ai:save-session';
 export const CLOSE_REQUEST_CHANNEL = 'design-ai:close-request';
 export const CONFIRM_CLOSE_CHANNEL = 'design-ai:confirm-close';
+export const REQUEST_ELEMENT_SUGGESTIONS_CHANNEL =
+  'design-ai:request-element-suggestions';
+export const ELEMENT_SUGGESTION_PROGRESS_CHANNEL =
+  'design-ai:element-suggestion-progress';
+
+export interface ElementSuggestionInput {
+  projectId: string;
+  runId: string;
+  elementId: string;
+  requirement: string;
+  document: DesignDocument;
+}
+
+export interface ElementPropertySuggestion {
+  targetElementId: string;
+  property: string;
+  value: unknown;
+  reason: string;
+}
+
+export type ElementSuggestionResult =
+  | { status: 'succeeded'; suggestions: ElementPropertySuggestion[] }
+  | { status: 'failed'; message: string };
+
+export interface ElementSuggestionProgress {
+  projectId: string;
+  runId: string;
+  message: string;
+}
 
 /** Tab id of the home page in a persisted app session. */
 export const HOME_SESSION_TAB = 'home';
@@ -171,6 +200,12 @@ export interface AppSession {
 }
 
 export interface DesignAiApi {
+  requestElementSuggestions(
+    input: ElementSuggestionInput,
+  ): Promise<ElementSuggestionResult>;
+  onElementSuggestionProgress(
+    listener: (progress: ElementSuggestionProgress) => void,
+  ): () => void;
   openDesignFile(): Promise<OpenDesignFileResult>;
   /** Reads a known design file, used when restoring a previous session. */
   openDesignFileAt(filePath: string): Promise<OpenDesignFileResult>;

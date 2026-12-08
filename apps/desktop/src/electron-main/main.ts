@@ -25,6 +25,7 @@ import {
 } from './image-assets';
 import { renameDesignFile, trashDesignFile } from './manage-design-file';
 import { loadShaderAssets } from './shader-assets';
+import { ElementSuggestionService } from './element-suggestions';
 import {
   CHOOSE_IMAGE_ASSET_CHANNEL,
   CLOSE_REQUEST_CHANNEL,
@@ -33,6 +34,8 @@ import {
   DELETE_DESIGN_FILE_CHANNEL,
   DesktopDiagnosticCodes,
   EXPORT_PAGE_DESCRIPTION_CHANNEL,
+  REQUEST_ELEMENT_SUGGESTIONS_CHANNEL,
+  ELEMENT_SUGGESTION_PROGRESS_CHANNEL,
   LOAD_IMAGE_ASSETS_CHANNEL,
   LOAD_SESSION_CHANNEL,
   LOAD_SHADER_ASSETS_CHANNEL,
@@ -356,6 +359,17 @@ app.whenReady().then(() => {
   registerDesignFileHandlers(projectDirectory);
   registerSessionHandlers(
     path.join(app.getPath('userData'), 'design-session.json'),
+  );
+  const suggestions = new ElementSuggestionService();
+  ipcMain.handle(REQUEST_ELEMENT_SUGGESTIONS_CHANNEL, (event, input: unknown) =>
+    suggestions.run({
+      ownerId: event.sender.id,
+      input,
+      onProgress: (progress) => {
+        if (!event.sender.isDestroyed())
+          event.sender.send(ELEMENT_SUGGESTION_PROGRESS_CHANNEL, progress);
+      },
+    }),
   );
   createWindow();
 

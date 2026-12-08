@@ -103,6 +103,7 @@ import {
 import { useAutosave } from './use-autosave';
 import { useImageAssets } from './use-image-assets';
 import { useShaderFills } from './use-shader-fills';
+import { useElementSuggestions } from './use-element-suggestions';
 import {
   HOME_TAB_ID,
   activateProjectTab,
@@ -404,6 +405,11 @@ function AppContent({
   const editorState = activeProject?.state ?? initialEditorState;
   const document = documentOf(editorState);
   const selectionIds = selectionIdsOf(editorState);
+  const suggestions = useElementSuggestions({
+    projectId: workspace.activeTabId,
+    document: previewDocumentOf(editorState) ?? document,
+    selectionIds,
+  });
   const hasSelection = selectionIds.length > 0;
   const layout = useMemo(
     () =>
@@ -1370,6 +1376,7 @@ function AppContent({
             ) : null}
 
             <Editor
+              suggestions={suggestions}
               document={document}
               layout={layout}
               canvasSessionKey={workspace.activeTabId}

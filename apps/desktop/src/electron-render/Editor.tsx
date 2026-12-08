@@ -34,6 +34,7 @@ import { LayerTree } from './LayerTree';
 import { cn } from './lib/utils';
 import { PromptDock } from './PromptDock';
 import { PropertiesPanel, type LayerExportControls } from './PropertiesPanel';
+import type { ElementSuggestionControls } from './use-element-suggestions';
 
 /** Zoom stops used by the canvas zoom control. */
 export const ZOOM_LEVELS = [
@@ -104,6 +105,7 @@ interface SidebarResizeStart {
 }
 
 export interface EditorProps {
+  suggestions?: ElementSuggestionControls;
   document: DesignDocument | null;
   layout: DesignLayout | null;
   canvasSessionKey: string;
@@ -177,6 +179,7 @@ export interface EditorProps {
  * floating canvas toolbar, zoom and pan, and the right inspector.
  */
 export function Editor({
+  suggestions,
   document,
   layout,
   canvasSessionKey,
@@ -707,7 +710,7 @@ export function Editor({
                     hidden={sidebarView !== 'agent'}
                     className="min-h-0 flex-1"
                   >
-                    <AgentPanel />
+                    <AgentPanel run={suggestions?.run} />
                   </div>
                   <div
                     id={layersPanelId}
@@ -760,7 +763,19 @@ export function Editor({
                   />
                 </section>
 
-                <PromptDock />
+                <PromptDock
+                  key={canvasSessionKey}
+                  running={suggestions?.run?.status === 'running'}
+                  notice={suggestions?.notice}
+                  onSend={
+                    suggestions === undefined
+                      ? undefined
+                      : (requirement) => {
+                          setSidebarView('agent');
+                          suggestions.send(requirement);
+                        }
+                  }
+                />
               </div>
             </aside>
           ) : null}

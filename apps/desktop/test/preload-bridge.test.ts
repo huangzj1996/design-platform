@@ -4,6 +4,8 @@ import {
   CHOOSE_IMAGE_ASSET_CHANNEL,
   CLOSE_REQUEST_CHANNEL,
   CONFIRM_CLOSE_CHANNEL,
+  REQUEST_ELEMENT_SUGGESTIONS_CHANNEL,
+  ELEMENT_SUGGESTION_PROGRESS_CHANNEL,
   CREATE_DESIGN_FILE_CHANNEL,
   DELETE_DESIGN_FILE_CHANNEL,
   HOME_SESSION_TAB,
@@ -49,6 +51,42 @@ beforeAll(async () => {
 });
 
 describe('preload bridge', () => {
+  it('forwards the suggestion snapshot and execution identity through the dedicated channel', async () => {
+    const input = {
+      projectId: 'project-1',
+      runId: 'run-1',
+      elementId: 'button',
+      requirement: '修改宽度',
+      document: createBlankDocument(),
+    };
+    const result = { status: 'failed', message: '本地 Codex 无法启动' };
+    electron.invoke.mockResolvedValueOnce(result);
+    await expect(exposedApi.requestElementSuggestions(input)).resolves.toEqual(
+      result,
+    );
+    expect(electron.invoke).toHaveBeenCalledWith(
+      REQUEST_ELEMENT_SUGGESTIONS_CHANNEL,
+      input,
+    );
+  });
+
+  it('passes progress payloads to the renderer without exposing the native event', () => {
+    const listener = vi.fn();
+    const unsubscribe = exposedApi.onElementSuggestionProgress(listener);
+    const registration = electron.on.mock.calls.findLast(
+      ([channel]) => channel === ELEMENT_SUGGESTION_PROGRESS_CHANNEL,
+    );
+    if (!registration) throw new Error('Missing progress listener');
+    const progress = {
+      projectId: 'project-1',
+      runId: 'run-1',
+      message: 'Codex 已启动',
+    };
+    registration[1]({ sender: 'native-event' }, progress);
+    expect(listener).toHaveBeenCalledWith(progress);
+    unsubscribe();
+  });
+
   it('exposes the design API as window.designAi', () => {
     expect(exposeCalls).toBe(1);
     expect(exposedName).toBe('designAi');
