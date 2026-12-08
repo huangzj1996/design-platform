@@ -405,8 +405,13 @@ function AppContent({
   const editorState = activeProject?.state ?? initialEditorState;
   const document = documentOf(editorState);
   const selectionIds = selectionIdsOf(editorState);
+  const openSuggestionProjectIds = useMemo(
+    () => workspace.projects.map((project) => project.id),
+    [workspace.projects],
+  );
   const suggestions = useElementSuggestions({
     projectId: workspace.activeTabId,
+    openProjectIds: openSuggestionProjectIds,
     document: previewDocumentOf(editorState) ?? document,
     selectionIds,
   });

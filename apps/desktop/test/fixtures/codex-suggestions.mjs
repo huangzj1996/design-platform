@@ -1,19 +1,40 @@
-import { access, appendFile, readFile, writeFile } from 'node:fs/promises';
+import {
+  access,
+  appendFile,
+  mkdtemp,
+  readFile,
+  writeFile,
+} from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import { setTimeout } from 'node:timers/promises';
 
-const directory = process.env.DESIGN_AI_FAKE_CODEX_DIRECTORY;
+const rootDirectory = process.env.DESIGN_AI_FAKE_CODEX_DIRECTORY;
+const directory = process.env.DESIGN_AI_FAKE_CODEX_ISOLATE
+  ? await mkdtemp(path.join(rootDirectory, 'run-'))
+  : rootDirectory;
 const args = process.argv.slice(2);
 let prompt = '';
 for await (const chunk of process.stdin) prompt += chunk;
 await writeFile(
-  path.join(directory, 'request.json'),
-  JSON.stringify({ prompt, args, pid: process.pid, cwd: process.cwd() }),
+  path.join(rootDirectory, 'request.json'),
+  JSON.stringify({
+    prompt,
+    args,
+    pid: process.pid,
+    cwd: process.cwd(),
+    directory,
+  }),
 );
 await appendFile(
-  path.join(directory, 'requests.jsonl'),
-  JSON.stringify({ prompt }) + '\n',
+  path.join(rootDirectory, 'requests.jsonl'),
+  JSON.stringify({
+    prompt,
+    args,
+    pid: process.pid,
+    cwd: process.cwd(),
+    directory,
+  }) + '\n',
 );
 process.stdout.write('{"type":"thread.started"}\n');
 if (prompt.includes('取消验收')) {

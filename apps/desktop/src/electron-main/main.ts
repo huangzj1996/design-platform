@@ -62,6 +62,8 @@ if (started) {
 }
 
 const confirmedCloseWindows = new WeakSet<BrowserWindow>();
+const suggestions = new ElementSuggestionService();
+const suggestionSenders = new WeakSet<Electron.WebContents>();
 const TRASH_CONFIRMATION_RESPONSE = 1;
 
 interface AssetLoadRequest {
@@ -216,11 +218,13 @@ const registerDesignFileHandlers = (projectDirectory: string) => {
     },
   );
 
-  ipcMain.on(CONFIRM_CLOSE_CHANNEL, (event) => {
+  ipcMain.on(CONFIRM_CLOSE_CHANNEL, async (event) => {
     const browserWindow = BrowserWindow.fromWebContents(event.sender);
     if (browserWindow === null) {
       return;
     }
+    await suggestions.releaseOwner(event.sender.id);
+    if (event.sender.isDestroyed()) return;
     confirmedCloseWindows.add(browserWindow);
     browserWindow.close();
   });
@@ -361,19 +365,31 @@ app.whenReady().then(() => {
   registerSessionHandlers(
     path.join(app.getPath('userData'), 'design-session.json'),
   );
-  const suggestions = new ElementSuggestionService();
   ipcMain.handle(CANCEL_ELEMENT_SUGGESTIONS_CHANNEL, (event, input: unknown) =>
     suggestions.cancel({ ownerId: event.sender.id, input }),
   );
-  ipcMain.handle(REQUEST_ELEMENT_SUGGESTIONS_CHANNEL, (event, input: unknown) =>
-    suggestions.run({
-      ownerId: event.sender.id,
-      input,
-      onProgress: (progress) => {
-        if (!event.sender.isDestroyed())
-          event.sender.send(ELEMENT_SUGGESTION_PROGRESS_CHANNEL, progress);
-      },
-    }),
+  ipcMain.handle(
+    REQUEST_ELEMENT_SUGGESTIONS_CHANNEL,
+    (event, input: unknown) => {
+      const sender = event.sender;
+      if (sender.isDestroyed())
+        return { status: 'failed', message: '请求窗口已关闭' };
+      if (!suggestionSenders.has(sender)) {
+        suggestionSenders.add(sender);
+        const ownerId = sender.id;
+        sender.once('destroyed', () => {
+          void suggestions.releaseOwner(ownerId);
+        });
+      }
+      return suggestions.run({
+        ownerId: sender.id,
+        input,
+        onProgress: (progress) => {
+          if (!sender.isDestroyed())
+            sender.send(ELEMENT_SUGGESTION_PROGRESS_CHANNEL, progress);
+        },
+      });
+    },
   );
   createWindow();
 
@@ -389,8 +405,9 @@ app.whenReady().then(() => {
 // Quit when all windows are closed, except on macOS. There, it's common
 // for applications and their menu bar to stay active until the user quits
 // explicitly with Cmd + Q.
-app.on('window-all-closed', () => {
+app.on('window-all-closed', async () => {
   if (process.platform !== 'darwin') {
+    await suggestions.releaseAll();
     app.quit();
   }
 });

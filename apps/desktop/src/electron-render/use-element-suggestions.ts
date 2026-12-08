@@ -26,10 +26,12 @@ export interface ElementSuggestionControls {
 /** Runs stay attached to the submission's session and snapshot, never the later selection. */
 export function useElementSuggestions({
   projectId,
+  openProjectIds,
   document,
   selectionIds,
 }: {
   projectId: string;
+  openProjectIds: readonly string[];
   document: DesignDocument | null;
   selectionIds: readonly string[];
 }): ElementSuggestionControls {
@@ -38,7 +40,32 @@ export function useElementSuggestions({
     {},
   );
   const currentRuns = useRef(new Map<string, ElementSuggestionRun>());
+  const subscriptions = useRef(new Map<string, () => void>());
   const mounted = useRef(false);
+
+  function unsubscribe(projectId: string) {
+    subscriptions.current.get(projectId)?.();
+    subscriptions.current.delete(projectId);
+  }
+
+  function release(run: ElementSuggestionRun) {
+    currentRuns.current.delete(run.projectId);
+    unsubscribe(run.projectId);
+    if (run.status === 'running' || run.status === 'cancelling') {
+      void window.designAi
+        ?.cancelElementSuggestions({
+          projectId: run.projectId,
+          runId: run.runId,
+        })
+        .catch((error: unknown) => {
+          console.error('无法停止已关闭设计稿的 Codex 任务', {
+            projectId: run.projectId,
+            runId: run.runId,
+            error,
+          });
+        });
+    }
+  }
 
   function publish(run: ElementSuggestionRun) {
     currentRuns.current.set(run.projectId, run);
@@ -52,6 +79,7 @@ export function useElementSuggestions({
       current?.runId === identity.runId &&
       (current.status === 'running' || current.status === 'cancelling')
     ) {
+      unsubscribe(identity.projectId);
       publish({ ...identity, ...result });
     }
   }
@@ -86,19 +114,36 @@ export function useElementSuggestions({
 
   useEffect(() => {
     mounted.current = true;
-    const unsubscribe = window.designAi?.onElementSuggestionProgress(
-      (progress) => {
-        const current = currentRuns.current.get(progress.projectId);
-        if (current?.runId === progress.runId && current.status === 'running') {
-          publish({ ...current, message: progress.message });
-        }
-      },
-    );
     return () => {
       mounted.current = false;
-      unsubscribe?.();
+      for (const run of currentRuns.current.values()) release(run);
     };
   }, []);
+
+  // Only an actually removed tab releases its task. Switching, saving and renaming retain the session id.
+  useEffect(() => {
+    const open = new Set(openProjectIds);
+    let removed = false;
+    for (const run of currentRuns.current.values()) {
+      if (!open.has(run.projectId)) {
+        release(run);
+        removed = true;
+      }
+    }
+    if (removed) {
+      setRuns((previous) =>
+        Object.fromEntries(
+          Object.entries(previous).filter(([id]) => open.has(id)),
+        ),
+      );
+    }
+    setNotices((previous) => {
+      const remaining = Object.entries(previous).filter(([id]) => open.has(id));
+      return remaining.length === Object.keys(previous).length
+        ? previous
+        : Object.fromEntries(remaining);
+    });
+  }, [openProjectIds]);
 
   async function send(requirement: string) {
     const notice = (message: string) =>
@@ -132,6 +177,17 @@ export function useElementSuggestions({
     try {
       if (window.designAi === undefined)
         throw new Error('本地 Codex 调用桥接不可用');
+      const stop = window.designAi.onElementSuggestionProgress((progress) => {
+        if (
+          progress.projectId !== identity.projectId ||
+          progress.runId !== identity.runId
+        )
+          return;
+        const current = currentRuns.current.get(identity.projectId);
+        if (current?.runId === identity.runId && current.status === 'running')
+          publish({ ...current, message: progress.message });
+      });
+      subscriptions.current.set(projectId, stop);
       const result = await window.designAi.requestElementSuggestions({
         ...identity,
         document: snapshot,

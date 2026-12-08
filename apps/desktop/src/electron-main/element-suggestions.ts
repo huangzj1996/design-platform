@@ -25,7 +25,11 @@ const requestSchema = z.strictObject({
   document: z.unknown(),
 });
 const cancelSchema = requestSchema.pick({ projectId: true, runId: true });
-type ActiveSuggestionRun = { runId: string; controller: AbortController };
+type ActiveSuggestionRun = {
+  runId: string;
+  controller: AbortController;
+  finished: Promise<void>;
+};
 
 /** Ancestors supply layout context without including unrelated sibling subtrees. */
 function ancestorContext(
@@ -64,6 +68,18 @@ export class ElementSuggestionService {
     if (run?.runId === request.runId) run.controller.abort();
   }
 
+  async releaseOwner(ownerId: number): Promise<void> {
+    const runs = [...(this.active.get(ownerId)?.values() ?? [])];
+    for (const run of runs) run.controller.abort();
+    await Promise.all(runs.map((run) => run.finished));
+  }
+
+  async releaseAll(): Promise<void> {
+    await Promise.all(
+      [...this.active.keys()].map((ownerId) => this.releaseOwner(ownerId)),
+    );
+  }
+
   async run({
     ownerId,
     input,
@@ -91,10 +107,15 @@ export class ElementSuggestionService {
       if (active.has(request.projectId))
         throw new Error('当前设计稿已有任务正在执行，请等待完成');
       const controller = new AbortController();
+      const finished = Promise.withResolvers<void>();
       const executionSignal = signal
         ? AbortSignal.any([signal, controller.signal])
         : controller.signal;
-      active.set(request.projectId, { runId: request.runId, controller });
+      active.set(request.projectId, {
+        runId: request.runId,
+        controller,
+        finished: finished.promise,
+      });
       this.active.set(ownerId, active);
 
       let directory: string | undefined;
@@ -207,6 +228,7 @@ export class ElementSuggestionService {
       } finally {
         active.delete(request.projectId);
         if (active.size === 0) this.active.delete(ownerId);
+        finished.resolve();
       }
     } catch (error) {
       if (error instanceof CodexProviderError && error.stage === 'cancelled')

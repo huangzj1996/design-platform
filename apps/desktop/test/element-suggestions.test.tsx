@@ -45,14 +45,35 @@ const electron = vi.hoisted(
   },
 );
 const events = new EventEmitter();
-const sender = {
-  id: 1,
-  isDestroyed: () => false,
-  send: (channel: string, value: unknown) => events.emit(channel, {}, value),
-};
+const applicationEvents = new EventEmitter();
+const quitApp = vi.fn();
+function createSender(id: number) {
+  let destroyed = false;
+  const contents = Object.assign(new EventEmitter(), {
+    id,
+    isDestroyed: () => destroyed,
+    send: (channel: string, value: unknown) => {
+      contents.emit(channel, {}, value);
+      if (id === 1) events.emit(channel, {}, value);
+    },
+    destroy: () => {
+      destroyed = true;
+      contents.emit('destroyed');
+    },
+  });
+  return contents;
+}
+let sender: ReturnType<typeof createSender>;
+const pendingRequests = new Map<string, Promise<unknown>>();
 
 vi.mock('electron', () => ({
-  app: { getPath: () => appDirectory, on: vi.fn(), whenReady: async () => {} },
+  app: {
+    getPath: () => appDirectory,
+    on: (channel: string, listener: (...args: unknown[]) => void) =>
+      applicationEvents.on(channel, listener),
+    quit: quitApp,
+    whenReady: async () => {},
+  },
   BrowserWindow: function () {
     return {
       on: vi.fn(),
@@ -85,6 +106,20 @@ vi.mock('electron', () => ({
         throw new Error(electron.cancelFailure);
       const result = handler({ sender }, structuredClone(input));
       if (channel === 'design-ai:request-element-suggestions') {
+        if (
+          typeof input === 'object' &&
+          input !== null &&
+          'runId' in input &&
+          typeof input.runId === 'string'
+        ) {
+          const runId = input.runId;
+          const pending = Promise.resolve(result);
+          pendingRequests.set(runId, pending);
+          void pending.then(
+            () => pendingRequests.delete(runId),
+            () => pendingRequests.delete(runId),
+          );
+        }
         await writeFile(
           path.join(directory, 'identity.json'),
           JSON.stringify(input),
@@ -131,6 +166,8 @@ let directory: string;
 let container: HTMLDivElement;
 let root: Root;
 let canvas: TestCanvasRegistry;
+let nextOpenFileName: string;
+let failSaves: boolean;
 const design: DesignDocument = {
   version: 2,
   variables: { 'button-color': { type: 'color', value: '#FF0000' } },
@@ -176,6 +213,10 @@ beforeAll(async () => {
   await import('../src/electron-preload/preload');
 });
 beforeEach(async () => {
+  quitApp.mockClear();
+  sender = createSender(1);
+  nextOpenFileName = 'design.json';
+  failSaves = false;
   electron.cancelFailure = undefined;
   electron.cleanupFailure = undefined;
   directory = await mkdtemp(path.join(tmpdir(), 'design-ai-suggestions-cli-'));
@@ -191,10 +232,23 @@ beforeEach(async () => {
       <App
         openDesignFile={async () => ({
           status: 'opened',
-          filePath: path.join(appDirectory, 'design.json'),
+          filePath: path.join(appDirectory, nextOpenFileName),
           document: structuredClone(design),
         })}
         createCanvasEngine={canvas.factory}
+        saveDelayMs={60_000}
+        saveDesignFile={async (input) => {
+          if (failSaves)
+            return {
+              status: 'failed',
+              filePath: input.filePath,
+              errors: [
+                { code: 'file_write_error', path: '$', message: '磁盘已满' },
+              ],
+            };
+          if (!window.designAi) throw new Error('Missing preload API');
+          return window.designAi.saveDesignFile(input);
+        }}
       />,
     );
   });
@@ -207,10 +261,12 @@ beforeEach(async () => {
   });
 });
 afterEach(async () => {
+  electron.cancelFailure = undefined;
   electron.cleanupFailure = undefined;
   await writeFile(path.join(directory, 'release'), '');
   await act(async () => {
     root.unmount();
+    await Promise.allSettled(pendingRequests.values());
   });
   container.remove();
   delete window.designAi;
@@ -240,14 +296,83 @@ async function input(value: string) {
     textarea.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
-async function waitForText(text: string) {
+async function waitForDom(condition: () => boolean) {
   for (let attempt = 0; attempt < 150; attempt += 1) {
-    if (container.textContent?.includes(text)) return;
+    if (condition()) return;
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
   }
-  expect(container.textContent).toContain(text);
+  expect(condition()).toBe(true);
+}
+async function waitForText(text: string) {
+  await waitForDom(() => container.textContent?.includes(text) === true);
+}
+
+async function selectTab(label: string) {
+  const tab = [
+    ...container.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+  ].find((item) => item.textContent?.trim() === label);
+  if (!tab) throw new Error(`Missing tab: ${label}`);
+  await act(async () => {
+    tab.click();
+  });
+}
+
+async function openAnotherDesign(name: string) {
+  nextOpenFileName = name;
+  const open = [...container.querySelectorAll('button')].find((item) =>
+    item.textContent?.includes('打开设计稿'),
+  );
+  if (!open) throw new Error('Missing open button');
+  await act(async () => {
+    open.click();
+  });
+}
+
+async function startSuggestion(requirement: string) {
+  await act(async () => {
+    canvas.engine?.tap('button');
+  });
+  await input(requirement);
+  await act(async () => {
+    button('发送提示词').click();
+  });
+  await waitForText('Codex 已启动');
+  const request = JSON.parse(
+    await readFile(path.join(directory, 'request.json'), 'utf8'),
+  );
+  const identity = JSON.parse(
+    await readFile(path.join(directory, 'identity.json'), 'utf8'),
+  );
+  return {
+    ...request,
+    identity,
+    finished: pendingRequests.get(identity.runId),
+  };
+}
+
+async function completeSuggestion(
+  run: Awaited<ReturnType<typeof startSuggestion>>,
+  width: number,
+) {
+  await writeFile(
+    path.join(run.directory, 'reply.json'),
+    JSON.stringify({
+      suggestions: [
+        {
+          targetElementId: 'button',
+          property: 'width',
+          valueJson: JSON.stringify(width),
+          reason: '根据本设计稿需求修改宽度',
+        },
+      ],
+    }),
+  );
+  await act(async () => {
+    await writeFile(path.join(run.directory, 'release'), '');
+    await run.finished;
+  });
 }
 
 it('sends the complete subtree through IPC and displays suggestions for the button and nested text without changing the canvas', async () => {
@@ -508,6 +633,266 @@ it('cancels through the panel and IPC, waits for cleanup, discards late output a
       .split('\n'),
   ).toHaveLength(2);
 }, 15_000);
+
+it('stops a task and releases its subscription only after the design tab actually closes', async () => {
+  await act(async () => {
+    canvas.engine?.tap('button');
+  });
+  await input('关闭设计稿时停止任务');
+  await act(async () => {
+    button('发送提示词').click();
+  });
+  await waitForText('Codex 已启动');
+  const request = JSON.parse(
+    await readFile(path.join(directory, 'request.json'), 'utf8'),
+  );
+  const identity = JSON.parse(
+    await readFile(path.join(directory, 'identity.json'), 'utf8'),
+  );
+  await act(async () => {
+    button('关闭 design.json').click();
+  });
+  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(1);
+  await act(async () => {
+    await vi.waitFor(
+      () => expect(() => process.kill(request.pid, 0)).toThrow(),
+      { timeout: 5000 },
+    );
+    await Promise.all(pendingRequests.values());
+  });
+  expect(events.listenerCount(ELEMENT_SUGGESTION_PROGRESS_CHANNEL)).toBe(0);
+  await expect(stat(request.cwd)).rejects.toMatchObject({ code: 'ENOENT' });
+  const open = [...container.querySelectorAll('button')].find((item) =>
+    item.textContent?.includes('打开设计稿'),
+  );
+  if (!open) throw new Error('Missing open button');
+  await act(async () => {
+    open.click();
+  });
+  await act(async () => {
+    events.emit(
+      ELEMENT_SUGGESTION_PROGRESS_CHANNEL,
+      {},
+      { ...identity, message: '关闭后迟到的进度' },
+    );
+  });
+  expect(container.querySelector('[role="status"]')?.textContent).toBe(
+    '尚未执行',
+  );
+  expect(container.textContent).not.toContain('关闭后迟到的进度');
+  expect(container.textContent).not.toContain('关闭设计稿时停止任务');
+}, 15_000);
+
+it('stops the owning window task and cleans its resources when its web contents are destroyed', async () => {
+  vi.stubEnv('DESIGN_AI_FAKE_CODEX_ISOLATE', '1');
+  const request = await startSuggestion('窗口销毁时停止任务');
+  const other = createSender(2);
+  const handler = electron.handlers.get(
+    'design-ai:request-element-suggestions',
+  );
+  if (!handler) throw new Error('Missing request handler');
+  const started = new Promise<void>((resolve) =>
+    other.once(ELEMENT_SUGGESTION_PROGRESS_CHANNEL, () => resolve()),
+  );
+  const otherFinished = Promise.resolve(
+    handler({ sender: other }, request.identity),
+  );
+  await started;
+  const otherRequest = JSON.parse(
+    await readFile(path.join(directory, 'request.json'), 'utf8'),
+  );
+  sender.destroy();
+  await act(async () => {
+    await request.finished;
+  });
+  expect(() => process.kill(request.pid, 0)).toThrow();
+  await expect(stat(request.cwd)).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(sender.listenerCount('destroyed')).toBe(0);
+  expect(process.kill(otherRequest.pid, 0)).toBe(true);
+  await completeSuggestion(
+    { ...otherRequest, identity: request.identity, finished: otherFinished },
+    180,
+  );
+  await expect(otherFinished).resolves.toMatchObject({ status: 'succeeded' });
+  other.destroy();
+}, 15_000);
+
+it.skipIf(process.platform === 'darwin')(
+  'waits for running tasks and cleanup before quitting after the last window closes',
+  async () => {
+    const run = await startSuggestion('最后一个窗口关闭时清理任务');
+    const shutdown = Promise.all(
+      applicationEvents
+        .listeners('window-all-closed')
+        .map((listener) => listener()),
+    );
+    expect(quitApp).not.toHaveBeenCalled();
+    await act(async () => {
+      await shutdown;
+      await run.finished;
+    });
+    expect(() => process.kill(run.pid, 0)).toThrow();
+    await expect(stat(run.cwd)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(events.listenerCount(ELEMENT_SUGGESTION_PROGRESS_CHANNEL)).toBe(0);
+    expect(quitApp).toHaveBeenCalledOnce();
+  },
+  15_000,
+);
+
+it('keeps simultaneous design records isolated across switching and closing a background design', async () => {
+  vi.stubEnv('DESIGN_AI_FAKE_CODEX_ISOLATE', '1');
+  const first = await startSuggestion('第一份需求');
+  await openAnotherDesign('second.json');
+  expect(container.querySelector('[role="status"]')?.textContent).toBe(
+    '尚未执行',
+  );
+  expect(
+    container.querySelector('[aria-label="Codex 运行记录"]')?.textContent,
+  ).not.toContain('第一份需求');
+  const second = await startSuggestion('第二份需求');
+  expect(first.identity.projectId).not.toBe(second.identity.projectId);
+  expect(events.listenerCount(ELEMENT_SUGGESTION_PROGRESS_CHANNEL)).toBe(2);
+  await selectTab('design.json');
+  expect(container.querySelector('[role="status"]')?.textContent).toBe(
+    '执行中',
+  );
+  expect(
+    container.querySelector('[aria-label="Codex 运行记录"]')?.textContent,
+  ).toContain('第一份需求');
+  await completeSuggestion(second, 180);
+  expect(container.querySelector('[role="status"]')?.textContent).toBe(
+    '执行中',
+  );
+  expect(events.listenerCount(ELEMENT_SUGGESTION_PROGRESS_CHANNEL)).toBe(1);
+  await selectTab('second.json');
+  expect(container.querySelector('[role="status"]')?.textContent).toBe(
+    '已成功',
+  );
+  expect(
+    container.querySelector('[aria-label="Codex 运行记录"]')?.textContent,
+  ).toContain('180');
+  expect(
+    container.querySelector('[aria-label="Codex 运行记录"]')?.textContent,
+  ).not.toContain('第一份需求');
+  const replacement = await startSuggestion('第二份新需求');
+  expect(
+    container.querySelector('[aria-label="Codex 运行记录"]')?.textContent,
+  ).not.toContain('第二份需求');
+  await selectTab('design.json');
+  await act(async () => {
+    button('关闭 second.json').click();
+  });
+  await waitForDom(
+    () => container.querySelectorAll('[role="tab"]').length === 2,
+  );
+  await act(async () => {
+    await replacement.finished;
+  });
+  expect(() => process.kill(replacement.pid, 0)).toThrow();
+  expect(process.kill(first.pid, 0)).toBe(true);
+  expect(container.querySelector('[role="status"]')?.textContent).toBe(
+    '执行中',
+  );
+  expect(events.listenerCount(ELEMENT_SUGGESTION_PROGRESS_CHANNEL)).toBe(1);
+  await completeSuggestion(first, 160);
+  expect(container.querySelector('[role="status"]')?.textContent).toBe(
+    '已成功',
+  );
+  expect(
+    container.querySelector('[aria-label="Codex 运行记录"]')?.textContent,
+  ).toContain('160');
+  expect(events.listenerCount(ELEMENT_SUGGESTION_PROGRESS_CHANNEL)).toBe(0);
+  await openAnotherDesign('second.json');
+  await act(async () => {
+    events.emit(
+      ELEMENT_SUGGESTION_PROGRESS_CHANNEL,
+      {},
+      { ...replacement.identity, message: '已关闭设计稿的迟到事件' },
+    );
+  });
+  expect(container.querySelector('[role="status"]')?.textContent).toBe(
+    '尚未执行',
+  );
+  expect(container.textContent).not.toContain('已关闭设计稿的迟到事件');
+}, 20_000);
+
+it('retains the task and record when saving prevents a close, then stops it when a retry closes the tab', async () => {
+  const run = await startSuggestion('保存失败时保留任务');
+  failSaves = true;
+  await act(async () => {
+    canvas.engine?.tap('label');
+  });
+  await editCanvasText(canvas, container, 'label', '未保存的修改');
+  await act(async () => {
+    button('关闭 design.json').click();
+  });
+  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(2);
+  expect(container.textContent).toContain('磁盘已满');
+  expect(container.querySelector('[role="status"]')?.textContent).toBe(
+    '执行中',
+  );
+  expect(process.kill(run.pid, 0)).toBe(true);
+  expect(events.listenerCount(ELEMENT_SUGGESTION_PROGRESS_CHANNEL)).toBe(1);
+  failSaves = false;
+  await act(async () => {
+    button('关闭 design.json').click();
+  });
+  await waitForDom(
+    () => container.querySelectorAll('[role="tab"]').length === 1,
+  );
+  await act(async () => {
+    await run.finished;
+  });
+  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(1);
+  expect(() => process.kill(run.pid, 0)).toThrow();
+  expect(events.listenerCount(ELEMENT_SUGGESTION_PROGRESS_CHANNEL)).toBe(0);
+}, 15_000);
+
+it('keeps a running design attached to its session when its file is renamed from home', async () => {
+  await writeFile(
+    path.join(appDirectory, 'design.json'),
+    JSON.stringify(design),
+  );
+  const run = await startSuggestion('重命名后仍属于原会话的需求');
+  await selectTab('主页');
+  await act(async () => {
+    button('更多操作 design.json').click();
+  });
+  await act(async () => {
+    button('重命名 design.json').click();
+  });
+  const fileName = container.querySelector<HTMLInputElement>(
+    'input[aria-label="文件名"]',
+  );
+  if (!fileName) throw new Error('Missing file name input');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )?.set?.call(fileName, 'renamed');
+    fileName.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const save = [
+    ...container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
+  ].find((item) => item.textContent?.trim() === '保存');
+  if (!save) throw new Error('Missing rename save button');
+  await act(async () => {
+    save.click();
+  });
+  await waitForText('renamed.json');
+  await selectTab('renamed.json');
+  expect(container.querySelector('[role="status"]')?.textContent).toBe(
+    '执行中',
+  );
+  expect(
+    container.querySelector('[aria-label="Codex 运行记录"]')?.textContent,
+  ).toContain('重命名后仍属于原会话的需求');
+  expect(process.kill(run.pid, 0)).toBe(true);
+  await completeSuggestion(run, 160);
+  expect(container.querySelector('[role="status"]')?.textContent).toBe(
+    '已成功',
+  );
+});
 
 it('ignores cancellation for another window, project or execution and accepts repeated stale cancellation', async () => {
   await act(async () => {
