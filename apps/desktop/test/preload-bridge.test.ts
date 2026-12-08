@@ -5,6 +5,7 @@ import {
   CLOSE_REQUEST_CHANNEL,
   CONFIRM_CLOSE_CHANNEL,
   REQUEST_ELEMENT_SUGGESTIONS_CHANNEL,
+  CANCEL_ELEMENT_SUGGESTIONS_CHANNEL,
   ELEMENT_SUGGESTION_PROGRESS_CHANNEL,
   CREATE_DESIGN_FILE_CHANNEL,
   DELETE_DESIGN_FILE_CHANNEL,
@@ -51,6 +52,18 @@ beforeAll(async () => {
 });
 
 describe('preload bridge', () => {
+  it('forwards cancellation with both project and execution identities through its dedicated channel', async () => {
+    const input = { projectId: 'project-1', runId: 'run-1' };
+    electron.invoke.mockResolvedValueOnce(undefined);
+    await expect(
+      exposedApi.cancelElementSuggestions(input),
+    ).resolves.toBeUndefined();
+    expect(electron.invoke).toHaveBeenCalledWith(
+      CANCEL_ELEMENT_SUGGESTIONS_CHANNEL,
+      input,
+    );
+  });
+
   it('forwards the suggestion snapshot and execution identity through the dedicated channel', async () => {
     const input = {
       projectId: 'project-1',

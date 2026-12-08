@@ -41,7 +41,8 @@ const result = await new ElementSuggestionService().run({
   },
 });
 console.log(JSON.stringify(result, null, 2));
-if (result.status !== 'succeeded') throw new Error(result.message);
+if (result.status !== 'succeeded')
+  throw new Error(result.status === 'failed' ? result.message : '执行已取消');
 assert(events.includes('Codex 已启动'));
 assert(events.includes('正在校验修改建议'));
 assert(

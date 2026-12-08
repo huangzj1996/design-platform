@@ -3,7 +3,7 @@
 
 import { spawn, type SpawnOptions } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { act } from 'react';
@@ -19,6 +19,10 @@ import {
 } from 'vitest';
 import type { DesignDocument } from '@design-ai/design-schema';
 import type { DesignAiApi } from '../src/electron-preload/contract';
+import {
+  CANCEL_ELEMENT_SUGGESTIONS_CHANNEL,
+  ELEMENT_SUGGESTION_PROGRESS_CHANNEL,
+} from '../src/electron-preload/contract';
 import { App } from '../src/electron-render/App';
 import {
   editCanvasText,
@@ -30,6 +34,8 @@ const electron = vi.hoisted(
   (): {
     handlers: Map<string, (event: unknown, input: unknown) => unknown>;
     api: DesignAiApi | null;
+    cancelFailure?: string;
+    cleanupFailure?: string;
   } => {
     const handlers = new Map<
       string,
@@ -72,7 +78,19 @@ vi.mock('electron', () => ({
     invoke: async (channel: string, input: unknown) => {
       const handler = electron.handlers.get(channel);
       if (!handler) throw new Error(`Missing IPC handler: ${channel}`);
-      return handler({ sender }, structuredClone(input));
+      if (
+        channel === CANCEL_ELEMENT_SUGGESTIONS_CHANNEL &&
+        electron.cancelFailure
+      )
+        throw new Error(electron.cancelFailure);
+      const result = handler({ sender }, structuredClone(input));
+      if (channel === 'design-ai:request-element-suggestions') {
+        await writeFile(
+          path.join(directory, 'identity.json'),
+          JSON.stringify(input),
+        );
+      }
+      return result;
     },
     on: (channel: string, listener: (...args: unknown[]) => void) =>
       events.on(channel, listener),
@@ -81,6 +99,21 @@ vi.mock('electron', () => ({
   },
 }));
 vi.mock('electron-squirrel-startup', () => ({ default: false }));
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...actual,
+    rm: async (...args: Parameters<typeof actual.rm>) => {
+      await actual.rm(...args);
+      if (
+        electron.cleanupFailure &&
+        typeof args[0] === 'string' &&
+        path.basename(args[0]).startsWith('design-ai-suggestion-')
+      )
+        throw new Error(electron.cleanupFailure);
+    },
+  };
+});
 vi.mock('cross-spawn', () => ({
   default: (_command: string, args: string[], options: SpawnOptions) =>
     spawn(
@@ -143,6 +176,8 @@ beforeAll(async () => {
   await import('../src/electron-preload/preload');
 });
 beforeEach(async () => {
+  electron.cancelFailure = undefined;
+  electron.cleanupFailure = undefined;
   directory = await mkdtemp(path.join(tmpdir(), 'design-ai-suggestions-cli-'));
   vi.stubEnv('DESIGN_AI_FAKE_CODEX_DIRECTORY', directory);
   if (!electron.api) throw new Error('Missing preload API');
@@ -172,6 +207,7 @@ beforeEach(async () => {
   });
 });
 afterEach(async () => {
+  electron.cleanupFailure = undefined;
   await writeFile(path.join(directory, 'release'), '');
   await act(async () => {
     root.unmount();
@@ -375,6 +411,230 @@ it('reports a failed local call and replaces that record with a new successful s
     120,
   );
 });
+
+it('cancels through the panel and IPC, waits for cleanup, discards late output and allows another request', async () => {
+  const before = structuredClone(canvas.engine?.scene);
+  await act(async () => {
+    canvas.engine?.tap('button');
+  });
+  await input('取消验收：把宽度改成 160');
+  await writeFile(
+    path.join(directory, 'reply.json'),
+    JSON.stringify({
+      suggestions: [
+        {
+          targetElementId: 'button',
+          property: 'width',
+          valueJson: '160',
+          reason: '根据需求修改宽度',
+        },
+      ],
+    }),
+  );
+  await act(async () => {
+    button('发送提示词').click();
+  });
+  await waitForText('正在校验修改建议');
+  const request = JSON.parse(
+    await readFile(path.join(directory, 'request.json'), 'utf8'),
+  );
+  const identity = JSON.parse(
+    await readFile(path.join(directory, 'identity.json'), 'utf8'),
+  );
+  expect(process.kill(request.pid, 0)).toBe(true);
+  await act(async () => {
+    button('取消任务').click();
+  });
+  expect(container.querySelector('[role="status"]')?.textContent).toBe(
+    '正在取消',
+  );
+  expect(button('取消任务').disabled).toBe(true);
+  expect(button('发送提示词').disabled).toBe(true);
+  await expect(
+    window.designAi?.requestElementSuggestions({
+      ...identity,
+      runId: 'duplicate-during-cancellation',
+    }),
+  ).resolves.toMatchObject({
+    status: 'failed',
+    message: expect.stringContaining('已有任务正在执行'),
+  });
+  await act(async () => {
+    button('发送提示词').click();
+  });
+  await waitForText('已取消');
+  expect(() => process.kill(request.pid, 0)).toThrow();
+  await expect(stat(request.cwd)).rejects.toMatchObject({ code: 'ENOENT' });
+  const output =
+    request.args[request.args.indexOf('--output-last-message') + 1];
+  await expect(stat(path.dirname(output))).rejects.toMatchObject({
+    code: 'ENOENT',
+  });
+  expect(
+    container.querySelector('[aria-label="Codex 运行记录"] dl'),
+  ).toBeNull();
+  expect(button('发送提示词').disabled).toBe(false);
+  const progress = { projectId: identity.projectId, runId: identity.runId };
+  await act(async () => {
+    events.emit(
+      ELEMENT_SUGGESTION_PROGRESS_CHANNEL,
+      {},
+      { ...progress, message: '迟到的旧任务进度' },
+    );
+  });
+  expect(container.textContent).not.toContain('迟到的旧任务进度');
+  await input('把宽度改成 160');
+  await act(async () => {
+    button('发送提示词').click();
+  });
+  await waitForText('Codex 已启动');
+  await act(async () => {
+    events.emit(
+      ELEMENT_SUGGESTION_PROGRESS_CHANNEL,
+      {},
+      { ...progress, message: '迟到的旧任务进度' },
+    );
+  });
+  expect(container.textContent).not.toContain('迟到的旧任务进度');
+  await writeFile(path.join(directory, 'release'), '');
+  await waitForText('已成功');
+  expect(
+    container.querySelector('[aria-label="Codex 运行记录"] dl')?.textContent,
+  ).toContain('160');
+  expect(canvas.engine?.scene).toEqual(before);
+  expect(
+    (await readFile(path.join(directory, 'requests.jsonl'), 'utf8'))
+      .trim()
+      .split('\n'),
+  ).toHaveLength(2);
+}, 15_000);
+
+it('ignores cancellation for another window, project or execution and accepts repeated stale cancellation', async () => {
+  await act(async () => {
+    canvas.engine?.tap('button');
+  });
+  await input('把宽度改成 160');
+  await writeFile(
+    path.join(directory, 'reply.json'),
+    JSON.stringify({
+      suggestions: [
+        {
+          targetElementId: 'button',
+          property: 'width',
+          valueJson: '160',
+          reason: '增加宽度',
+        },
+      ],
+    }),
+  );
+  await act(async () => {
+    button('发送提示词').click();
+  });
+  await waitForText('Codex 已启动');
+  const { projectId, runId } = JSON.parse(
+    await readFile(path.join(directory, 'identity.json'), 'utf8'),
+  );
+  await window.designAi?.cancelElementSuggestions({
+    projectId: `${projectId}-other`,
+    runId,
+  });
+  await window.designAi?.cancelElementSuggestions({
+    projectId,
+    runId: `${runId}-old`,
+  });
+  const cancelHandler = electron.handlers.get(
+    CANCEL_ELEMENT_SUGGESTIONS_CHANNEL,
+  );
+  if (!cancelHandler) throw new Error('Missing cancel IPC handler');
+  await cancelHandler({ sender: { ...sender, id: 2 } }, { projectId, runId });
+  await writeFile(path.join(directory, 'release'), '');
+  await waitForText('已成功');
+  await window.designAi?.cancelElementSuggestions({ projectId, runId });
+  await window.designAi?.cancelElementSuggestions({ projectId, runId });
+  expect(container.querySelector('[role="status"]')?.textContent).toBe(
+    '已成功',
+  );
+});
+
+it('shows a failed cancellation request while keeping the task locked and allows cancellation to be retried', async () => {
+  await act(async () => {
+    canvas.engine?.tap('button');
+  });
+  await input('取消验收：把宽度改成 160');
+  await writeFile(
+    path.join(directory, 'reply.json'),
+    JSON.stringify({
+      suggestions: [
+        {
+          targetElementId: 'button',
+          property: 'width',
+          valueJson: '160',
+          reason: '增加宽度',
+        },
+      ],
+    }),
+  );
+  await act(async () => {
+    button('发送提示词').click();
+  });
+  await waitForText('正在校验修改建议');
+  electron.cancelFailure = '取消 IPC 不可用';
+  await act(async () => {
+    button('取消任务').click();
+  });
+  expect(
+    container.querySelector('[aria-label="Codex 运行记录"]')?.textContent,
+  ).toContain('取消任务失败：取消 IPC 不可用');
+  expect(container.querySelector('[role="status"]')?.textContent).toBe(
+    '执行中',
+  );
+  expect(button('发送提示词').disabled).toBe(true);
+  expect(button('取消任务').disabled).toBe(false);
+  electron.cancelFailure = undefined;
+  await act(async () => {
+    button('取消任务').click();
+  });
+  await waitForText('已取消');
+}, 15_000);
+
+it('reports cleanup failure after cancelling rather than claiming the task was cancelled', async () => {
+  await act(async () => {
+    canvas.engine?.tap('button');
+  });
+  await input('取消验收：把宽度改成 160');
+  await writeFile(
+    path.join(directory, 'reply.json'),
+    JSON.stringify({
+      suggestions: [
+        {
+          targetElementId: 'button',
+          property: 'width',
+          valueJson: '160',
+          reason: '增加宽度',
+        },
+      ],
+    }),
+  );
+  await act(async () => {
+    button('发送提示词').click();
+  });
+  await waitForText('正在校验修改建议');
+  electron.cleanupFailure = '临时目录清理失败';
+  await act(async () => {
+    button('取消任务').click();
+  });
+  await waitForText('执行失败');
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    '临时目录清理失败',
+  );
+  expect(container.querySelector('[role="status"]')?.textContent).toBe(
+    '执行失败',
+  );
+  expect(
+    container.querySelector('[aria-label="Codex 运行记录"] dl'),
+  ).toBeNull();
+  expect(button('发送提示词').disabled).toBe(false);
+}, 15_000);
 
 it('keeps a text suggestion bound to the send-time snapshot after the user edits the text and selects another element', async () => {
   await act(async () => {

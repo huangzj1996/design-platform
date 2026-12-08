@@ -22,6 +22,8 @@ export const CLOSE_REQUEST_CHANNEL = 'design-ai:close-request';
 export const CONFIRM_CLOSE_CHANNEL = 'design-ai:confirm-close';
 export const REQUEST_ELEMENT_SUGGESTIONS_CHANNEL =
   'design-ai:request-element-suggestions';
+export const CANCEL_ELEMENT_SUGGESTIONS_CHANNEL =
+  'design-ai:cancel-element-suggestions';
 export const ELEMENT_SUGGESTION_PROGRESS_CHANNEL =
   'design-ai:element-suggestion-progress';
 
@@ -40,8 +42,14 @@ export interface ElementPropertySuggestion {
   reason: string;
 }
 
+export type CancelElementSuggestionInput = Pick<
+  ElementSuggestionInput,
+  'projectId' | 'runId'
+>;
+
 export type ElementSuggestionResult =
   | { status: 'succeeded'; suggestions: ElementPropertySuggestion[] }
+  | { status: 'cancelled' }
   | { status: 'failed'; message: string };
 
 export interface ElementSuggestionProgress {
@@ -203,6 +211,7 @@ export interface DesignAiApi {
   requestElementSuggestions(
     input: ElementSuggestionInput,
   ): Promise<ElementSuggestionResult>;
+  cancelElementSuggestions(input: CancelElementSuggestionInput): Promise<void>;
   onElementSuggestionProgress(
     listener: (progress: ElementSuggestionProgress) => void,
   ): () => void;

@@ -7,6 +7,7 @@ import {
   DELETE_DESIGN_FILE_CHANNEL,
   EXPORT_PAGE_DESCRIPTION_CHANNEL,
   REQUEST_ELEMENT_SUGGESTIONS_CHANNEL,
+  CANCEL_ELEMENT_SUGGESTIONS_CHANNEL,
   ELEMENT_SUGGESTION_PROGRESS_CHANNEL,
   LOAD_IMAGE_ASSETS_CHANNEL,
   LOAD_SESSION_CHANNEL,
@@ -24,6 +25,8 @@ import {
 const api: DesignAiApi = {
   requestElementSuggestions: (input) =>
     ipcRenderer.invoke(REQUEST_ELEMENT_SUGGESTIONS_CHANNEL, input),
+  cancelElementSuggestions: (input) =>
+    ipcRenderer.invoke(CANCEL_ELEMENT_SUGGESTIONS_CHANNEL, input),
   onElementSuggestionProgress: (listener) => {
     const receive = (
       _event: Electron.IpcRendererEvent,

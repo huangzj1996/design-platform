@@ -11,12 +11,16 @@ type RunIdentity = Pick<
   'projectId' | 'runId' | 'elementId' | 'requirement'
 >;
 export type ElementSuggestionRun = RunIdentity &
-  ({ status: 'running'; message: string } | ElementSuggestionResult);
+  (
+    | { status: 'running' | 'cancelling'; message: string }
+    | ElementSuggestionResult
+  );
 
 export interface ElementSuggestionControls {
   run: ElementSuggestionRun | undefined;
   notice: string | undefined;
   send: (requirement: string) => void;
+  cancel: () => void;
 }
 
 /** Runs stay attached to the submission's session and snapshot, never the later selection. */
@@ -42,6 +46,44 @@ export function useElementSuggestions({
       setRuns((previous) => ({ ...previous, [run.projectId]: run }));
   }
 
+  function finish(identity: RunIdentity, result: ElementSuggestionResult) {
+    const current = currentRuns.current.get(identity.projectId);
+    if (
+      current?.runId === identity.runId &&
+      (current.status === 'running' || current.status === 'cancelling')
+    ) {
+      publish({ ...identity, ...result });
+    }
+  }
+
+  async function cancel() {
+    const current = currentRuns.current.get(projectId);
+    if (current?.status !== 'running') return;
+    publish({
+      ...current,
+      status: 'cancelling',
+      message: '正在取消，等待本地 Codex 结束及清理资源',
+    });
+    setNotices((previous) => ({ ...previous, [projectId]: undefined }));
+    try {
+      if (window.designAi === undefined)
+        throw new Error('本地 Codex 调用桥接不可用');
+      await window.designAi.cancelElementSuggestions({
+        projectId: current.projectId,
+        runId: current.runId,
+      });
+    } catch (error) {
+      const latest = currentRuns.current.get(projectId);
+      if (latest?.runId !== current.runId || latest.status !== 'cancelling')
+        return;
+      publish({
+        ...latest,
+        status: 'running',
+        message: `取消任务失败：${errorMessage(error)}。任务仍在执行，可重试取消`,
+      });
+    }
+  }
+
   useEffect(() => {
     mounted.current = true;
     const unsubscribe = window.designAi?.onElementSuggestionProgress(
@@ -61,7 +103,8 @@ export function useElementSuggestions({
   async function send(requirement: string) {
     const notice = (message: string) =>
       setNotices((previous) => ({ ...previous, [projectId]: message }));
-    if (currentRuns.current.get(projectId)?.status === 'running') {
+    const current = currentRuns.current.get(projectId);
+    if (current?.status === 'running' || current?.status === 'cancelling') {
       notice('当前设计稿已有任务正在执行，请等待完成');
       return;
     }
@@ -93,11 +136,11 @@ export function useElementSuggestions({
         ...identity,
         document: snapshot,
       });
-      publish({ ...identity, ...result });
+      finish(identity, result);
     } catch (error) {
-      publish({ ...identity, status: 'failed', message: errorMessage(error) });
+      finish(identity, { status: 'failed', message: errorMessage(error) });
     }
   }
 
-  return { run: runs[projectId], notice: notices[projectId], send };
+  return { run: runs[projectId], notice: notices[projectId], send, cancel };
 }

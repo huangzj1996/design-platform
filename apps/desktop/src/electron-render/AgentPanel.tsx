@@ -7,22 +7,45 @@ import {
 import { ScrollArea } from './ScrollArea';
 import type { ElementSuggestionRun } from './use-element-suggestions';
 
-export function AgentPanel({ run }: { run?: ElementSuggestionRun }) {
+export function AgentPanel({
+  run,
+  onCancel,
+}: {
+  run?: ElementSuggestionRun;
+  onCancel?: () => void;
+}) {
   const status =
     run === undefined
       ? '尚未执行'
       : run.status === 'running'
         ? '执行中'
-        : run.status === 'succeeded'
-          ? '已成功'
-          : '执行失败';
+        : run.status === 'cancelling'
+          ? '正在取消'
+          : run.status === 'cancelled'
+            ? '已取消'
+            : run.status === 'succeeded'
+              ? '已成功'
+              : '执行失败';
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-xl px-2.5 text-xs">
         <span role="status" aria-live="polite" className="text-[#828282]">
           {status}
         </span>
-        <span className="text-[#5F6068]">Codex</span>
+        <div className="flex items-center gap-2">
+          <span className="text-[#5F6068]">Codex</span>
+          {run?.status === 'running' || run?.status === 'cancelling' ? (
+            <button
+              type="button"
+              aria-label="取消任务"
+              disabled={run.status === 'cancelling'}
+              onClick={onCancel}
+              className="rounded-md px-2 py-1 text-[#596273] hover:bg-[#F8F9FB] disabled:cursor-wait disabled:opacity-50"
+            >
+              {run.status === 'cancelling' ? '正在取消' : '取消'}
+            </button>
+          ) : null}
+        </div>
       </div>
       <ScrollArea key={run?.runId} label="Codex 运行记录">
         <div className="flex flex-col gap-2.5 px-2.5 pb-2 text-xs">
@@ -38,8 +61,13 @@ export function AgentPanel({ run }: { run?: ElementSuggestionRun }) {
               <p className="wrap-anywhere text-[#596273]">
                 选中元素：{run.elementId}
               </p>
-              {run.status === 'running' ? (
+              {run.status === 'running' || run.status === 'cancelling' ? (
                 <p className="text-[#596273]">{run.message}</p>
+              ) : null}
+              {run.status === 'cancelled' ? (
+                <p className="text-[#596273]">
+                  本次执行已取消，可以重新发送需求。
+                </p>
               ) : null}
               {run.status === 'failed' ? (
                 <p

@@ -710,7 +710,10 @@ export function Editor({
                     hidden={sidebarView !== 'agent'}
                     className="min-h-0 flex-1"
                   >
-                    <AgentPanel run={suggestions?.run} />
+                    <AgentPanel
+                      run={suggestions?.run}
+                      onCancel={suggestions?.cancel}
+                    />
                   </div>
                   <div
                     id={layersPanelId}
@@ -765,7 +768,10 @@ export function Editor({
 
                 <PromptDock
                   key={canvasSessionKey}
-                  running={suggestions?.run?.status === 'running'}
+                  running={
+                    suggestions?.run?.status === 'running' ||
+                    suggestions?.run?.status === 'cancelling'
+                  }
                   notice={suggestions?.notice}
                   onSend={
                     suggestions === undefined

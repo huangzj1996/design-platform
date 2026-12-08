@@ -35,6 +35,7 @@ import {
   DesktopDiagnosticCodes,
   EXPORT_PAGE_DESCRIPTION_CHANNEL,
   REQUEST_ELEMENT_SUGGESTIONS_CHANNEL,
+  CANCEL_ELEMENT_SUGGESTIONS_CHANNEL,
   ELEMENT_SUGGESTION_PROGRESS_CHANNEL,
   LOAD_IMAGE_ASSETS_CHANNEL,
   LOAD_SESSION_CHANNEL,
@@ -361,6 +362,9 @@ app.whenReady().then(() => {
     path.join(app.getPath('userData'), 'design-session.json'),
   );
   const suggestions = new ElementSuggestionService();
+  ipcMain.handle(CANCEL_ELEMENT_SUGGESTIONS_CHANNEL, (event, input: unknown) =>
+    suggestions.cancel({ ownerId: event.sender.id, input }),
+  );
   ipcMain.handle(REQUEST_ELEMENT_SUGGESTIONS_CHANNEL, (event, input: unknown) =>
     suggestions.run({
       ownerId: event.sender.id,
