@@ -1,9 +1,11 @@
+import { addAbortListener } from 'node:events';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import Ajv, { type ValidateFunction } from 'ajv';
 import spawn from 'cross-spawn';
+import { terminateCodexTree } from './codex-process-tree';
 import { errorMessage } from './error-message';
 
 type CodexErrorStage =
@@ -17,7 +19,9 @@ type CodexErrorStage =
   | 'missing-output'
   | 'invalid-output'
   | 'validation'
-  | 'cleanup';
+  | 'cleanup'
+  | 'cancelled'
+  | 'termination';
 
 export class CodexProviderError extends Error {
   constructor(
@@ -39,6 +43,7 @@ interface CodexRequest {
   prompt: string;
   cwd: string;
   schema: Record<string, unknown>;
+  signal?: AbortSignal;
   onEvent?: (event: CodexEvent) => void;
 }
 
@@ -104,6 +109,17 @@ function startupError(cause: unknown, stderr = '') {
   );
 }
 
+function cancellationError(signal: AbortSignal, stderr = '') {
+  return new CodexProviderError(
+    'cancelled',
+    'Codex execution cancelled',
+    stderr,
+    {
+      cause: signal.reason,
+    },
+  );
+}
+
 function startCodex(cwd: string, { schemaPath, outputPath }: CodexFiles) {
   try {
     return spawn(
@@ -123,14 +139,25 @@ function startCodex(cwd: string, { schemaPath, outputPath }: CodexFiles) {
         outputPath,
         '-',
       ],
-      { cwd, stdio: 'pipe', windowsHide: true },
+      {
+        cwd,
+        stdio: 'pipe',
+        windowsHide: true,
+        // Give this execution its own POSIX process group, including descendants.
+        detached: process.platform !== 'win32',
+      },
     );
   } catch (cause) {
     throw startupError(cause);
   }
 }
 
-async function executeCodex(request: CodexRequest, files: CodexFiles) {
+async function executeCodex(
+  request: CodexRequest,
+  files: CodexFiles,
+  validate: ValidateFunction<unknown>,
+) {
+  const launchedAt = Date.now();
   const child = startCodex(request.cwd, files);
   const { stdin, stdout, stderr: errorOutput } = child;
   if (!stdin || !stdout || !errorOutput) {
@@ -143,26 +170,31 @@ async function executeCodex(request: CodexRequest, files: CodexFiles) {
     | undefined;
   let failureEvent = '';
 
-  child.on('error', (error) => {
+  const onProcessError = (error: Error) => {
     processError = error;
-  });
-  const closed = new Promise<{
+  };
+  child.on('error', onProcessError);
+  const closed = Promise.withResolvers<{
     code: number | null;
     signal: NodeJS.Signals | null;
-  }>((resolve) =>
-    child.once('close', (code, signal) => resolve({ code, signal })),
-  );
+  }>();
+  const onClose = (code: number | null, signal: NodeJS.Signals | null) =>
+    closed.resolve({ code, signal });
+  child.once('close', onClose);
   const lines = createInterface({ input: stdout, crlfDelay: Infinity });
-  errorOutput.setEncoding('utf8').on('data', (chunk: string) => {
+  const onStderr = (chunk: string) => {
     stderr = (stderr + chunk).slice(-32_768);
-  });
-  for (const stream of [lines, errorOutput, stdin]) {
-    stream.on('error', (cause: unknown) => {
-      streamError ??= { stage: 'execution', cause };
-    });
+  };
+  const onStreamError = (cause: unknown) => {
+    streamError ??= { stage: 'execution', cause };
+  };
+  const streams = [lines, errorOutput, stdin];
+  errorOutput.setEncoding('utf8').on('data', onStderr);
+  for (const stream of streams) {
+    stream.on('error', onStreamError);
   }
-  lines.on('line', (line) => {
-    if (!line.trim() || streamError) return;
+  const onLine = (line: string) => {
+    if (request.signal?.aborted || !line.trim() || streamError) return;
 
     let event: CodexEvent;
     try {
@@ -189,37 +221,95 @@ async function executeCodex(request: CodexRequest, files: CodexFiles) {
     } catch (cause) {
       streamError = { stage: 'event-handler', cause };
     }
-  });
-  stdin.end(request.prompt, 'utf8');
+  };
+  lines.on('line', onLine);
+  const cancelled = Promise.withResolvers<never>();
+  const { signal: abortSignal } = request;
+  const abortListener =
+    abortSignal &&
+    addAbortListener(abortSignal, () => {
+      const terminate =
+        child.pid === undefined
+          ? Promise.resolve()
+          : terminateCodexTree(child.pid, launchedAt);
+      void terminate.then(
+        async () => {
+          await closed.promise;
+          cancelled.reject(cancellationError(abortSignal, stderr));
+        },
+        (cause: unknown) => {
+          // Stop the direct child even if the tree operation failed.
+          child.kill('SIGKILL');
+          cancelled.reject(
+            new CodexProviderError(
+              'termination',
+              `Could not terminate Codex: ${errorMessage(cause)}`,
+              stderr,
+              { cause },
+            ),
+          );
+        },
+      );
+    });
 
-  const { code, signal } = await closed;
-  if (processError) {
-    throw startupError(processError, stderr);
+  async function finish(exit: Awaited<typeof closed.promise>) {
+    if (abortSignal?.aborted) return cancelled.promise;
+    const { code, signal } = exit;
+    if (processError) {
+      throw startupError(processError, stderr);
+    }
+    // A broken event stream is a protocol failure even if the CLI also fails.
+    if (streamError && (streamError.stage !== 'execution' || code === 0)) {
+      throw new CodexProviderError(
+        streamError.stage,
+        errorMessage(streamError.cause),
+        stderr,
+        { cause: streamError.cause },
+      );
+    }
+    if (code !== 0) {
+      const diagnostic = stderr
+        .split(/\r?\n/)
+        .filter(
+          (line) => !/^(?:\S+\s+)?WARN(?:ING)?(?:\s|:)/i.test(line.trim()),
+        )
+        .join('\n')
+        .trim();
+      const detail = failureEvent || diagnostic;
+      const status = signal ? `signal ${signal}` : `code ${code}`;
+      throw new CodexProviderError(
+        isPermissionFailure(detail) ? 'permission' : 'execution',
+        `Codex exited with ${status}${detail ? `: ${detail}` : ''}`,
+        stderr,
+      );
+    }
+    return readResult(files.outputPath, validate, stderr);
   }
-  // A broken event stream is a protocol failure even if the CLI also fails.
-  if (streamError && (streamError.stage !== 'execution' || code === 0)) {
-    throw new CodexProviderError(
-      streamError.stage,
-      errorMessage(streamError.cause),
-      stderr,
-      { cause: streamError.cause },
-    );
+
+  try {
+    stdin.end(request.prompt, 'utf8');
+    const result = await Promise.race([
+      closed.promise.then(finish),
+      cancelled.promise,
+    ]);
+    return abortSignal?.aborted ? await cancelled.promise : result;
+  } catch (cause) {
+    if (abortSignal?.aborted) return await cancelled.promise;
+    throw cause;
+  } finally {
+    abortListener?.[Symbol.dispose]();
+    lines.close();
+    stdin.destroy();
+    stdout.destroy();
+    errorOutput.destroy();
+    lines.off('line', onLine);
+    errorOutput.off('data', onStderr);
+    child.off('close', onClose);
+    child.off('error', onProcessError);
+    for (const stream of streams) {
+      stream.off('error', onStreamError);
+    }
   }
-  if (code !== 0) {
-    const diagnostic = stderr
-      .split(/\r?\n/)
-      .filter((line) => !/^(?:\S+\s+)?WARN(?:ING)?(?:\s|:)/i.test(line.trim()))
-      .join('\n')
-      .trim();
-    const detail = failureEvent || diagnostic;
-    const status = signal ? `signal ${signal}` : `code ${code}`;
-    throw new CodexProviderError(
-      isPermissionFailure(detail) ? 'permission' : 'execution',
-      `Codex exited with ${status}${detail ? `: ${detail}` : ''}`,
-      stderr,
-    );
-  }
-  return stderr;
 }
 
 async function readResult(
@@ -276,15 +366,18 @@ async function readResult(
 
 /** Runs the configured local Codex CLI and returns its schema-validated final reply. */
 export async function runCodex(request: CodexRequest): Promise<CodexResult> {
+  const { signal } = request;
+  if (signal?.aborted) throw cancellationError(signal);
   const { json, validate } = compileSchema(request.schema);
   let directory: string;
   try {
     directory = await mkdtemp(path.join(tmpdir(), 'design-ai-codex-'));
   } catch (cause) {
+    if (signal?.aborted) throw cancellationError(signal);
     throw new CodexProviderError('setup', errorMessage(cause), '', { cause });
   }
 
-  let runFailure: unknown;
+  let outcome: { value: CodexResult } | { error: unknown };
   try {
     const files = {
       schemaPath: path.join(directory, 'schema.json'),
@@ -293,29 +386,31 @@ export async function runCodex(request: CodexRequest): Promise<CodexResult> {
     try {
       await writeFile(files.schemaPath, json);
     } catch (cause) {
+      if (signal?.aborted) throw cancellationError(signal);
       throw new CodexProviderError('setup', errorMessage(cause), '', { cause });
     }
 
-    const stderr = await executeCodex(request, files);
-    return await readResult(files.outputPath, validate, stderr);
-  } catch (cause) {
-    runFailure = cause;
-    throw cause;
-  } finally {
-    await rm(directory, { recursive: true, force: true }).catch(
-      (cause: unknown) => {
-        if (runFailure instanceof CodexProviderError) {
-          throw new CodexProviderError(
-            runFailure.stage,
-            `${runFailure.message}; temporary file cleanup also failed: ${errorMessage(cause)}`,
-            runFailure.stderr,
-            { cause: new AggregateError([runFailure, cause]) },
-          );
-        }
-        throw new CodexProviderError('cleanup', errorMessage(cause), '', {
-          cause,
-        });
-      },
-    );
+    if (signal?.aborted) throw cancellationError(signal);
+    outcome = { value: await executeCodex(request, files, validate) };
+  } catch (error) {
+    outcome = { error };
   }
+
+  try {
+    await rm(directory, { recursive: true, force: true });
+  } catch (cause) {
+    const failure = 'error' in outcome ? outcome.error : undefined;
+    if (failure instanceof CodexProviderError) {
+      throw new CodexProviderError(
+        failure.stage === 'cancelled' ? 'cleanup' : failure.stage,
+        `${failure.message}; temporary file cleanup also failed: ${errorMessage(cause)}`,
+        failure.stderr,
+        { cause: new AggregateError([failure, cause]) },
+      );
+    }
+    throw new CodexProviderError('cleanup', errorMessage(cause), '', { cause });
+  }
+
+  if ('error' in outcome) throw outcome.error;
+  return outcome.value;
 }
