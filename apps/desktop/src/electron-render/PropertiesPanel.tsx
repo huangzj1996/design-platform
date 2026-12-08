@@ -53,7 +53,7 @@ import { selectionLabel } from './element-labels';
 import type { FillAssetControlProps } from './fill-control';
 import { InspectorSelect } from './inspector-select';
 import { SECTION_CLASS, TITLE_CLASS } from './inspector-styles';
-import { InspectorScrollArea } from './InspectorScrollArea';
+import { ScrollArea } from './ScrollArea';
 import { PropertyFields } from './property-fields';
 
 const IconSection = lazy(() => import('./icon-section'));
@@ -516,9 +516,9 @@ export function PropertiesPanel({
         </ControlTooltip>
       </div>
       {expanded ? (
-        <InspectorScrollArea id={contentId}>
+        <ScrollArea id={contentId} label="属性内容">
           <InspectorFields {...fields} />
-        </InspectorScrollArea>
+        </ScrollArea>
       ) : null}
     </aside>
   );

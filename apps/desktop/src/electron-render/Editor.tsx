@@ -10,6 +10,7 @@ import { CircleUser, Menu, PanelLeft, Play } from 'lucide-react';
 import {
   useEffect,
   useEffectEvent,
+  useId,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
@@ -17,6 +18,7 @@ import {
   type ReactNode,
 } from 'react';
 import { ControlTooltip } from '@/components/control-tooltip';
+import { AgentPanel } from './AgentPanel';
 import { Canvas } from './Canvas';
 import {
   DEFAULT_CANVAS_VIEWPORT,
@@ -52,6 +54,8 @@ const FILE_MENU_ITEM_CLASS =
 const MIN_SIDEBAR_CARD_WIDTH = 250;
 const DEFAULT_SIDEBAR_CARD_WIDTH = 280;
 const MIN_SPACE_OUTSIDE_SIDEBAR_CARDS = 380;
+const SIDEBAR_TAB_CLASS =
+  'flex h-[30px] cursor-pointer items-center rounded-lg px-2 text-[13px] text-[#5F6068] hover:bg-[#F4F4F5] aria-pressed:bg-[#E9E9E9] aria-pressed:font-medium aria-pressed:text-[#1A1A1A] focus-visible:outline-2 focus-visible:outline-ring';
 
 function isEditingTarget(target: EventTarget | null): boolean {
   return (
@@ -70,10 +74,10 @@ interface SidebarToggleProps {
 
 function SidebarToggle({ open, onToggle }: SidebarToggleProps) {
   return (
-    <ControlTooltip content="切换图层面板">
+    <ControlTooltip content="切换左侧面板">
       <button
         type="button"
-        aria-label="切换图层面板"
+        aria-label="切换左侧面板"
         aria-pressed={open}
         onClick={onToggle}
         className={SIDEBAR_TOGGLE_CLASS}
@@ -169,7 +173,7 @@ export interface EditorProps {
 }
 
 /**
- * Pencil editor shell: layer sidebar, window chrome with the shared tab bar,
+ * Editor shell: left sidebar, window chrome with the shared tab bar,
  * floating canvas toolbar, zoom and pan, and the right inspector.
  */
 export function Editor({
@@ -228,6 +232,9 @@ export function Editor({
     DEFAULT_CANVAS_VIEWPORT,
   );
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarView, setSidebarView] = useState<'agent' | 'layers'>('agent');
+  const agentPanelId = useId();
+  const layersPanelId = useId();
   const [sidebarCardWidth, setSidebarCardWidth] = useState(
     DEFAULT_SIDEBAR_CARD_WIDTH,
   );
@@ -665,29 +672,48 @@ export function Editor({
                 }}
               >
                 <section
-                  aria-label="图层面板"
+                  aria-label="左侧面板"
                   className="relative flex min-h-0 flex-1 flex-col rounded-2xl border border-[#ECECEE] bg-white p-2 shadow-[0_6px_24px_#00000012]"
                 >
-                  <div className="flex h-10 shrink-0 items-center gap-3">
+                  <div
+                    role="group"
+                    aria-label="左侧面板视图"
+                    className="flex h-10 shrink-0 items-center gap-3"
+                  >
                     <button
                       type="button"
                       data-testid="sidebar-tab-agent"
-                      disabled
-                      className="flex h-[30px] cursor-not-allowed items-center rounded-lg px-2 text-[13px] text-[#C2C3C9]"
+                      aria-controls={agentPanelId}
+                      aria-pressed={sidebarView === 'agent'}
+                      onClick={() => setSidebarView('agent')}
+                      className={SIDEBAR_TAB_CLASS}
                     >
                       Agent
                     </button>
                     <button
                       type="button"
                       data-testid="sidebar-tab-layers"
-                      aria-pressed="true"
-                      className="flex h-[30px] items-center rounded-lg bg-[#E9E9E9] px-2 text-[13px] font-medium text-[#1A1A1A]"
+                      aria-controls={layersPanelId}
+                      aria-pressed={sidebarView === 'layers'}
+                      onClick={() => setSidebarView('layers')}
+                      className={SIDEBAR_TAB_CLASS}
                     >
                       图层
                     </button>
                   </div>
 
-                  <div className="min-h-0 flex-1 overflow-auto">
+                  <div
+                    id={agentPanelId}
+                    hidden={sidebarView !== 'agent'}
+                    className="min-h-0 flex-1"
+                  >
+                    <AgentPanel />
+                  </div>
+                  <div
+                    id={layersPanelId}
+                    hidden={sidebarView !== 'layers'}
+                    className="min-h-0 flex-1 overflow-auto"
+                  >
                     <LayerTree
                       document={document}
                       selectionIds={selectionIds}
@@ -701,7 +727,7 @@ export function Editor({
                   </div>
                   <div
                     role="separator"
-                    aria-label="调整图层面板宽度"
+                    aria-label="调整左侧面板宽度"
                     aria-orientation="vertical"
                     aria-valuemin={MIN_SIDEBAR_CARD_WIDTH}
                     aria-valuemax={maxSidebarCardWidth()}

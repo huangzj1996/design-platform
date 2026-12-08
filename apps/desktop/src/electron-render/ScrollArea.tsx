@@ -7,11 +7,13 @@ import {
   type ReactNode,
 } from 'react';
 
-export function InspectorScrollArea({
+export function ScrollArea({
   id,
+  label,
   children,
 }: {
-  id: string;
+  id?: string;
+  label: string;
   children: ReactNode;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
@@ -69,7 +71,7 @@ export function InspectorScrollArea({
         ref={viewport}
         id={id}
         role="region"
-        aria-label="属性内容"
+        aria-label={label}
         tabIndex={0}
         onScroll={syncThumb}
         className="h-full overflow-x-hidden overflow-y-auto overscroll-contain outline-none [scrollbar-width:none] focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
