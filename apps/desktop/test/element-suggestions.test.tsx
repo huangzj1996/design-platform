@@ -20,7 +20,11 @@ import {
 import type { DesignDocument } from '@design-ai/design-schema';
 import type { DesignAiApi } from '../src/electron-preload/contract';
 import { App } from '../src/electron-render/App';
-import { findSceneNode, TestCanvasRegistry } from './test-canvas-engine';
+import {
+  editCanvasText,
+  findSceneNode,
+  TestCanvasRegistry,
+} from './test-canvas-engine';
 
 const electron = vi.hoisted(
   (): {
@@ -107,11 +111,24 @@ const design: DesignDocument = {
       fill: [{ type: 'color', color: '$button-color' }],
       children: [
         {
-          id: 'label',
-          type: 'text',
-          textStyle: { content: '确定', fontSize: 14 },
+          id: 'content',
+          type: 'frame',
+          width: 100,
+          height: 30,
+          children: [
+            {
+              id: 'label',
+              type: 'text',
+              textStyle: { content: '确定', fontSize: 14 },
+            },
+          ],
         },
       ],
+    },
+    {
+      id: 'outside',
+      type: 'text',
+      textStyle: { content: '子树外的文字' },
     },
   ],
 };
@@ -197,7 +214,7 @@ async function waitForText(text: string) {
   expect(container.textContent).toContain(text);
 }
 
-it('sends the complete selected element through IPC and displays real property suggestions without changing the canvas', async () => {
+it('sends the complete subtree through IPC and displays suggestions for the button and nested text without changing the canvas', async () => {
   const before = canvas.engine?.scene;
   const elementBefore = structuredClone(
     findSceneNode(before ?? null, 'button').element,
@@ -205,7 +222,7 @@ it('sends the complete selected element through IPC and displays real property s
   await act(async () => {
     canvas.engine?.tap('button');
   });
-  await input('把按钮改成蓝色，圆角设为 8');
+  await input('把按钮改成蓝色，文字改成提交');
   await writeFile(
     path.join(directory, 'reply.json'),
     JSON.stringify({
@@ -222,6 +239,18 @@ it('sends the complete selected element through IPC and displays real property s
           valueJson: '8',
           reason: '根据需求设置圆角',
         },
+        {
+          targetElementId: 'label',
+          property: 'textStyle',
+          valueJson: '{"content":"提交","fontSize":14}',
+          reason: '将按钮内部的文字改成提交',
+        },
+        {
+          targetElementId: 'label',
+          property: 'fill',
+          valueJson: '[{"type":"color","color":"#FFFFFF"}]',
+          reason: '使用白色文字以便在蓝色按钮上阅读',
+        },
       ],
     }),
   );
@@ -237,10 +266,11 @@ it('sends the complete selected element through IPC and displays real property s
   const request = JSON.parse(
     await readFile(path.join(directory, 'request.json'), 'utf8'),
   );
-  expect(request.prompt).toContain('把按钮改成蓝色，圆角设为 8');
-  expect(request.prompt).toContain('确定');
-  expect(request.prompt).toContain('button-color');
-  expect(request.prompt).toContain('#FF0000');
+  const payload = JSON.parse(request.prompt.trim().split('\n').at(-1));
+  expect(payload.requirement).toBe('把按钮改成蓝色，文字改成提交');
+  expect(payload.selectedElement).toEqual(design.children[0]);
+  expect(payload.variables).toEqual(design.variables);
+  expect(request.prompt).not.toContain('子树外的文字');
   expect(
     (await readFile(path.join(directory, 'requests.jsonl'), 'utf8'))
       .trim()
@@ -253,10 +283,18 @@ it('sends the complete selected element through IPC and displays real property s
   await waitForText('已成功');
 
   const panel = container.querySelector('[aria-label="Codex 运行记录"]');
-  expect(panel?.textContent).toContain('button');
-  expect(panel?.textContent).toContain('#0000FF');
-  expect(panel?.textContent).toContain('cornerRadius');
-  expect(panel?.textContent).toContain('根据需求设置圆角');
+  const suggestions = panel?.querySelectorAll('dl');
+  expect(suggestions).toHaveLength(4);
+  expect(
+    [...(suggestions ?? [])].map(
+      (item) => item.querySelector('dd')?.textContent,
+    ),
+  ).toEqual(['button', 'button', 'label', 'label']);
+  expect(suggestions?.[0].textContent).toContain('#0000FF');
+  expect(suggestions?.[1].textContent).toContain('根据需求设置圆角');
+  expect(suggestions?.[2].textContent).toContain('"content": "提交"');
+  expect(suggestions?.[2].textContent).toContain('"fontSize": 14');
+  expect(suggestions?.[3].textContent).toContain('#FFFFFF');
   expect(canvas.engine?.scene).toBe(before);
   expect(findSceneNode(canvas.engine?.scene ?? null, 'button').element).toEqual(
     elementBefore,
@@ -336,4 +374,148 @@ it('reports a failed local call and replaces that record with a new successful s
   expect(findSceneNode(canvas.engine?.scene ?? null, 'button').box.width).toBe(
     120,
   );
+});
+
+it('keeps a text suggestion bound to the send-time snapshot after the user edits the text and selects another element', async () => {
+  await act(async () => {
+    canvas.engine?.tap('label');
+  });
+  await input('把文字改成提交');
+  await writeFile(
+    path.join(directory, 'reply.json'),
+    JSON.stringify({
+      suggestions: [
+        {
+          targetElementId: 'label',
+          property: 'textStyle',
+          valueJson: '{"content":"提交","fontSize":14}',
+          reason: '根据发送时的需求修改文字',
+        },
+      ],
+    }),
+  );
+  await act(async () => {
+    button('发送提示词').click();
+  });
+  await waitForText('Codex 已启动');
+  const request = JSON.parse(
+    await readFile(path.join(directory, 'request.json'), 'utf8'),
+  );
+  const payload = JSON.parse(request.prompt.trim().split('\n').at(-1));
+  expect(payload.selectedElement).toMatchObject({
+    id: 'label',
+    textStyle: { content: '确定', fontSize: 14 },
+  });
+  expect(payload.variables).toEqual(design.variables);
+  expect(
+    payload.ancestors.map((element: { id: string }) => element.id),
+  ).toEqual(['button', 'content']);
+  expect(payload.ancestors[0]).not.toHaveProperty('children');
+  await editCanvasText(canvas, container, 'label', '发送后手动修改');
+  await act(async () => {
+    canvas.engine?.tap('outside');
+  });
+  await writeFile(path.join(directory, 'release'), '');
+  await waitForText('已成功');
+  expect(
+    container.querySelector('[aria-label="Codex 运行记录"] dl')?.textContent,
+  ).toContain('"content": "提交"');
+  expect(
+    findSceneNode(canvas.engine?.scene ?? null, 'label').element,
+  ).toMatchObject({
+    textStyle: { content: '发送后手动修改', fontSize: 14 },
+  });
+});
+
+it.each([
+  ['nonexistent target', 'button', 'missing', 'width', '160'],
+  ['target outside the subtree', 'button', 'outside', 'width', '160'],
+  ['ancestor of the selected element', 'content', 'button', 'width', '160'],
+  [
+    'text property on a frame',
+    'button',
+    'button',
+    'textStyle',
+    '{"content":"提交"}',
+  ],
+  [
+    'frame property on nested text',
+    'button',
+    'label',
+    'layout',
+    '{"axis":"horizontal"}',
+  ],
+  [
+    'invalid nested text value',
+    'button',
+    'label',
+    'textStyle',
+    '{"content":42}',
+  ],
+  ['invalid nested text JSON', 'button', 'label', 'textStyle', 'not JSON'],
+  ['changed identity', 'button', 'label', 'id', '"new-label"'],
+  ['changed type', 'button', 'label', 'type', '"frame"'],
+  ['changed subtree', 'button', 'content', 'children', '[]'],
+])(
+  'rejects a suggestion with %s through the existing business path',
+  async (_case, selectedId, targetElementId, property, valueJson) => {
+    const before = structuredClone(canvas.engine?.scene);
+    await act(async () => {
+      canvas.engine?.tap(selectedId);
+    });
+    await input('修改选中的元素及其内部元素');
+    await writeFile(
+      path.join(directory, 'reply.json'),
+      JSON.stringify({
+        suggestions: [
+          { targetElementId, property, valueJson, reason: '根据需求修改' },
+        ],
+      }),
+    );
+    await writeFile(path.join(directory, 'release'), '');
+    await act(async () => {
+      button('发送提示词').click();
+    });
+    await waitForText('执行失败');
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'Codex 建议生成失败',
+    );
+    expect(
+      container
+        .querySelector('[aria-label="Codex 运行记录"]')
+        ?.querySelector('dl'),
+    ).toBeNull();
+    expect(canvas.engine?.scene).toEqual(before);
+  },
+);
+
+it('rejects conflicting suggestions for the same property on the same nested target', async () => {
+  await act(async () => {
+    canvas.engine?.tap('button');
+  });
+  await input('修改内部文字');
+  await writeFile(
+    path.join(directory, 'reply.json'),
+    JSON.stringify({
+      suggestions: ['提交', '取消'].map((content) => ({
+        targetElementId: 'label',
+        property: 'textStyle',
+        valueJson: JSON.stringify({ content }),
+        reason: '根据需求修改文字',
+      })),
+    }),
+  );
+  await writeFile(path.join(directory, 'release'), '');
+  await act(async () => {
+    button('发送提示词').click();
+  });
+  await waitForText('执行失败');
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    '同一目标的同一属性',
+  );
+  expect(
+    findSceneNode(canvas.engine?.scene ?? null, 'label').element,
+  ).toMatchObject({
+    textStyle: { content: '确定', fontSize: 14 },
+  });
 });

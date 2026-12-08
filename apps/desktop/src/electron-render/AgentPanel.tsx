@@ -36,7 +36,7 @@ export function AgentPanel({ run }: { run?: ElementSuggestionRun }) {
                 {run.requirement}
               </p>
               <p className="wrap-anywhere text-[#596273]">
-                目标元素：{run.elementId}
+                选中元素：{run.elementId}
               </p>
               {run.status === 'running' ? (
                 <p className="text-[#596273]">{run.message}</p>
@@ -56,7 +56,10 @@ export function AgentPanel({ run }: { run?: ElementSuggestionRun }) {
                   </p>
                   {run.suggestions.map((suggestion) => (
                     <Collapsible
-                      key={suggestion.property}
+                      key={JSON.stringify([
+                        suggestion.targetElementId,
+                        suggestion.property,
+                      ])}
                       defaultOpen
                       className="rounded-xl border border-[#E8EAEE] bg-white shadow-[0_1px_2px_#00000008]"
                     >
@@ -71,7 +74,7 @@ export function AgentPanel({ run }: { run?: ElementSuggestionRun }) {
                             aria-hidden="true"
                           />
                           <span className="wrap-anywhere">
-                            {suggestion.property}
+                            {suggestion.targetElementId} · {suggestion.property}
                           </span>
                         </span>
                         <ChevronDown

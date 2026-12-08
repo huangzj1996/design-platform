@@ -31,7 +31,7 @@ const result = await new ElementSuggestionService().run({
     projectId: 'smoke-project',
     runId: 'smoke-run',
     elementId: 'acceptance-button',
-    requirement: '把按钮改成蓝色，圆角设为 8',
+    requirement: '把按钮改成蓝色，文字改成提交',
     document,
   },
   signal: AbortSignal.timeout(90_000),
@@ -47,18 +47,21 @@ assert(events.includes('正在校验修改建议'));
 assert(
   result.suggestions.every(
     (suggestion) =>
-      suggestion.targetElementId === 'acceptance-button' &&
-      suggestion.reason.trim() !== '',
+      ['acceptance-button', 'button-label'].includes(
+        suggestion.targetElementId,
+      ) && suggestion.reason.trim() !== '',
   ),
 );
-assert.equal(
-  result.suggestions.find(
-    (suggestion) => suggestion.property === 'cornerRadius',
-  )?.value,
-  8,
-);
+const textStyle = result.suggestions.find(
+  (suggestion) =>
+    suggestion.targetElementId === 'button-label' &&
+    suggestion.property === 'textStyle',
+)?.value;
+assert.deepEqual(textStyle, { content: '提交', fontSize: 14 });
 const fill = result.suggestions.find(
-  (suggestion) => suggestion.property === 'fill',
+  (suggestion) =>
+    suggestion.targetElementId === 'acceptance-button' &&
+    suggestion.property === 'fill',
 )?.value;
 assert(
   Array.isArray(fill) &&
@@ -79,5 +82,5 @@ assert(
 );
 assert.equal(JSON.stringify(document), before);
 console.log(
-  'PASS: real Codex returned validated button property suggestions; the source design stayed unchanged.',
+  'PASS: real Codex returned validated button and nested text suggestions; the source design stayed unchanged.',
 );
