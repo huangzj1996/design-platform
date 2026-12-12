@@ -84,20 +84,6 @@ export function applyDesignOperationBatch(
     children: copyTree(document.children, newId),
   };
 
-  function resolve(id: string) {
-    const isReference = id.startsWith('@') && !id.startsWith('@@');
-    const target = isReference
-      ? references.get(id.slice(1))
-      : id.replace(/^@@/, '@');
-    return {
-      isReference,
-      location:
-        target === undefined
-          ? undefined
-          : findElementLocation(candidate, target),
-    };
-  }
-
   const { operations } = parsed.request;
   for (const [operationIndex, operation] of operations.entries()) {
     function fail(
@@ -113,16 +99,36 @@ export function applyDesignOperationBatch(
       });
     }
 
+    function resolve(id: string, field: 'id' | 'parentId') {
+      const isReference = id.startsWith('@') && !id.startsWith('@@');
+      const target = isReference
+        ? references.get(id.slice(1))
+        : id.replace(/^@@/, '@');
+      const location =
+        target === undefined
+          ? undefined
+          : findElementLocation(candidate, target);
+      if (isReference && !location) {
+        return {
+          failure: fail(
+            'INVALID_REFERENCE',
+            field,
+            `批内引用 "${id}" 未定义或已失效`,
+          ),
+        };
+      }
+      return { location };
+    }
+
     if (operation.type === 'update') {
-      const { location, isReference } = resolve(operation.id);
+      const { location, failure } = resolve(operation.id, 'id');
+      if (failure) return failure;
       if (!location) {
-        return isReference
-          ? fail(
-              'INVALID_REFERENCE',
-              'id',
-              `批内引用 "${operation.id}" 未定义或已失效`,
-            )
-          : fail('ELEMENT_NOT_FOUND', 'id', `找不到目标元素 "${operation.id}"`);
+        return fail(
+          'ELEMENT_NOT_FOUND',
+          'id',
+          `找不到目标元素 "${operation.id}"`,
+        );
       }
       const { element, siblings, index } = location;
       const edit = editElementProperties(
@@ -152,20 +158,21 @@ export function applyDesignOperationBatch(
       return fail('INVALID_OPERATION', 'type', '暂不支持此操作');
     }
     const { parentId, element, ref } = operation;
+    if (ref?.startsWith('@')) {
+      return fail(
+        'INVALID_REFERENCE',
+        'ref',
+        '引用名称不能以 @ 开头，@@ 用于转义真实 ID',
+      );
+    }
     if (ref !== undefined && references.has(ref)) {
       return fail('INVALID_REFERENCE', 'ref', `批内引用 "${ref}" 重复定义`);
     }
     let siblings = candidate.children;
     if (parentId !== null) {
-      const { location, isReference } = resolve(parentId);
+      const { location, failure } = resolve(parentId, 'parentId');
+      if (failure) return failure;
       const parent = location?.element;
-      if (isReference && !parent) {
-        return fail(
-          'INVALID_REFERENCE',
-          'parentId',
-          `批内引用 "${parentId}" 未定义或已失效`,
-        );
-      }
       if (parent?.type !== 'frame') {
         return fail('INVALID_PARENT', 'parentId', '父级必须是已存在的画框');
       }

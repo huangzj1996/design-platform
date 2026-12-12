@@ -3,7 +3,11 @@ import {
   isPlainObject,
   type DesignElement,
 } from '@design-ai/design-schema';
-import { applyElementPatch, type ElementPatch } from '@design-ai/editor-core';
+import {
+  applyElementPatch,
+  getPropertyValue,
+  type ElementPatch,
+} from '@design-ai/editor-core';
 import { z } from 'zod';
 
 type PropertiesOf<T> = T extends DesignElement
@@ -50,17 +54,22 @@ export function editElementProperties(
   // The request schema already checked nested fields, paths and values.
   // Only the available top-level fields vary between v2 element types.
   const fields = elementPropertyFields(element.type);
-  for (const property of Object.keys(properties)) {
+  const patch: ElementPatch = {};
+  for (const [property, value] of Object.entries(properties)) {
     if (!Object.hasOwn(fields, property)) return { property };
+    if (isPlainObject(value) && !Object.keys(value).length) continue;
+    patch[property] = value;
   }
-  const patch: ElementPatch = { ...properties };
   for (const [unsetIndex, path] of unset.entries()) {
     const [field, nested] = path.split('.');
     if (!Object.hasOwn(fields, field)) return { unsetIndex };
+    if (getPropertyValue(element, path) === undefined) continue;
     if (nested === undefined) {
       patch[field] = undefined;
     } else {
       const value = patch[field];
+      // Clearing the whole object subsumes all of its nested paths.
+      if (Object.hasOwn(patch, field) && value === undefined) continue;
       patch[field] = {
         ...(isPlainObject(value) && value),
         [nested]: undefined,

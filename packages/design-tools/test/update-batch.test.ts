@@ -253,12 +253,22 @@ it('leaves the revision and counts unchanged when cleared paths are absent', () 
   const session = createEditorSession({
     version: 2,
     variables: {},
-    children: [{ id: 'title', type: 'text', textStyle: { content: '登录' } }],
+    children: [
+      {
+        id: 'title',
+        type: 'text',
+        textStyle: { content: '登录' },
+        layoutOffset: {},
+      },
+    ],
   });
   const before = session.getSnapshot();
   const result = applyDesignOperationBatch(session, {
     operations: [
-      { ...update, unset: ['stroke.width', 'textStyle.letterSpacing'] },
+      {
+        ...update,
+        unset: ['stroke.width', 'textStyle.letterSpacing', 'layoutOffset.x'],
+      },
     ],
   });
   expect(result).toMatchObject({
@@ -268,6 +278,65 @@ it('leaves the revision and counts unchanged when cleared paths are absent', () 
   });
   expect(session.getSnapshot()).toBe(before);
 });
+
+it('rejects an ambiguous reference before an update could hit the escaped real ID', () => {
+  const session = createEditorSession({
+    version: 2,
+    variables: {},
+    children: [{ id: '@card', type: 'frame', width: 40, height: 40 }],
+  });
+  const before = session.getSnapshot();
+  expect(
+    applyDesignOperationBatch(session, {
+      operations: [
+        {
+          type: 'insert',
+          parentId: null,
+          ref: '@card',
+          element: { type: 'frame' },
+        },
+        { type: 'update', id: '@@card', properties: { enabled: false } },
+      ],
+    }),
+  ).toMatchObject({
+    success: false,
+    error: {
+      code: 'INVALID_REFERENCE',
+      operationIndex: 0,
+      path: '$.operations[0].ref',
+    },
+  });
+  expect(session.getSnapshot()).toBe(before);
+});
+
+it.each([
+  { unset: ['stroke', 'stroke.width'] },
+  { unset: ['stroke.width', 'stroke'] },
+])(
+  'clears the entire stroke regardless of the order in $unset',
+  ({ unset }) => {
+    const session = createEditorSession({
+      version: 2,
+      variables: {},
+      children: [
+        {
+          id: 'title',
+          type: 'text',
+          textStyle: { content: '登录' },
+          stroke: { fill: [{ type: 'color', color: '#000000' }], width: 2 },
+        },
+      ],
+    });
+    expect(
+      applyDesignOperationBatch(session, {
+        operations: [{ ...update, unset }],
+      }),
+    ).toMatchObject({ success: true, summary: { updated: 1 } });
+    expect(session.getSnapshot().document.children[0]).not.toHaveProperty(
+      'stroke',
+    );
+  },
+);
 
 it('rejects a hide if the remaining visible layout still has an invalid dimension', () => {
   const session = createEditorSession({
