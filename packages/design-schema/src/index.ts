@@ -25,6 +25,7 @@ export {
   layoutDesignDocumentV2 as layoutDesignDocument,
   layoutDesignDocumentV2,
   rememberVisibilityLayout,
+  resolveVisibilityLayout,
 } from './layout-v2';
 export * from './path';
 export type {

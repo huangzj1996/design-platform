@@ -1,7 +1,9 @@
 import {
   elementPropertyFields,
+  isPlainObject,
   type DesignElement,
 } from '@design-ai/design-schema';
+import { applyElementPatch, type ElementPatch } from '@design-ai/editor-core';
 import { z } from 'zod';
 
 type PropertiesOf<T> = T extends DesignElement
@@ -38,3 +40,32 @@ export const propertiesSchema: z.ZodType<ElementProperties> = partialFields(
 export const unsetPathSchema = z
   .string()
   .refine((path) => optionalPaths.has(path), '只能清除 v2 元素的可选字段');
+
+/** Apply parsed properties or copy overrides once the target type is known. */
+export function editElementProperties(
+  element: DesignElement,
+  properties: ElementProperties = {},
+  unset: string[] = [],
+): { element: DesignElement } | { property: string } | { unsetIndex: number } {
+  // The request schema already checked nested fields, paths and values.
+  // Only the available top-level fields vary between v2 element types.
+  const fields = elementPropertyFields(element.type);
+  for (const property of Object.keys(properties)) {
+    if (!Object.hasOwn(fields, property)) return { property };
+  }
+  const patch: ElementPatch = { ...properties };
+  for (const [unsetIndex, path] of unset.entries()) {
+    const [field, nested] = path.split('.');
+    if (!Object.hasOwn(fields, field)) return { unsetIndex };
+    if (nested === undefined) {
+      patch[field] = undefined;
+    } else {
+      const value = patch[field];
+      patch[field] = {
+        ...(isPlainObject(value) && value),
+        [nested]: undefined,
+      };
+    }
+  }
+  return { element: applyElementPatch(element, patch) };
+}

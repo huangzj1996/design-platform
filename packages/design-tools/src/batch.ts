@@ -1,13 +1,16 @@
-import type {
-  DesignElement,
-  ElementInput,
-  ElementType,
+import {
+  isPlainObject,
+  type DesignElement,
+  type ElementInput,
+  type ElementType,
 } from '@design-ai/design-schema';
 import {
   createElementIdAllocator,
   findElement,
+  findElementLocation,
   type EditorSession,
 } from '@design-ai/editor-core';
+import { editElementProperties } from './element';
 import { validateDesignOperationRequest } from './request';
 import {
   designOperationFailure,
@@ -43,8 +46,22 @@ function copyTree(
   return roots;
 }
 
-/** Applies a whole-document insert request to the bound local session. */
-export function applyInsertBatch(
+// Reordering JSON object keys (e.g. clearing then restoring a field) isn't
+// an edit. Array order matters, and child edits count against their own IDs.
+function directProperties(element: DesignElement) {
+  return JSON.stringify({ ...element, children: undefined }, (_, value) =>
+    isPlainObject(value)
+      ? Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map((key) => [key, value[key]]),
+        )
+      : value,
+  );
+}
+
+/** Applies a whole-document batch to the bound local session. */
+export function applyDesignOperationBatch(
   session: EditorSession,
   input: unknown,
 ): DesignOperationResponse {
@@ -55,6 +72,7 @@ export function applyInsertBatch(
   const references = new Map<string, string>();
   const allocate = createElementIdAllocator(document);
   let created = 0;
+  const touched = new Map<string, DesignElement>();
 
   function newId(type: ElementType) {
     created++;
@@ -65,6 +83,21 @@ export function applyInsertBatch(
     ...document,
     children: copyTree(document.children, newId),
   };
+
+  function resolve(id: string) {
+    const isReference = id.startsWith('@') && !id.startsWith('@@');
+    const target = isReference
+      ? references.get(id.slice(1))
+      : id.replace(/^@@/, '@');
+    return {
+      isReference,
+      location:
+        target === undefined
+          ? undefined
+          : findElementLocation(candidate, target),
+    };
+  }
+
   const { operations } = parsed.request;
   for (const [operationIndex, operation] of operations.entries()) {
     function fail(
@@ -80,8 +113,43 @@ export function applyInsertBatch(
       });
     }
 
+    if (operation.type === 'update') {
+      const { location, isReference } = resolve(operation.id);
+      if (!location) {
+        return isReference
+          ? fail(
+              'INVALID_REFERENCE',
+              'id',
+              `批内引用 "${operation.id}" 未定义或已失效`,
+            )
+          : fail('ELEMENT_NOT_FOUND', 'id', `找不到目标元素 "${operation.id}"`);
+      }
+      const { element, siblings, index } = location;
+      const edit = editElementProperties(
+        element,
+        operation.properties,
+        operation.unset,
+      );
+      if ('property' in edit) {
+        return fail(
+          'INVALID_OPERATION',
+          `properties.${edit.property}`,
+          `${element.type} 元素不支持字段 "${edit.property}"`,
+        );
+      }
+      if ('unsetIndex' in edit) {
+        return fail(
+          'INVALID_OPERATION',
+          `unset[${edit.unsetIndex}]`,
+          `${element.type} 元素不支持清除此字段`,
+        );
+      }
+      siblings[index] = edit.element;
+      touched.set(element.id, edit.element);
+      continue;
+    }
     if (operation.type !== 'insert') {
-      return fail('INVALID_OPERATION', 'type', '此入口只支持 insert 操作');
+      return fail('INVALID_OPERATION', 'type', '暂不支持此操作');
     }
     const { parentId, element, ref } = operation;
     if (ref !== undefined && references.has(ref)) {
@@ -89,13 +157,8 @@ export function applyInsertBatch(
     }
     let siblings = candidate.children;
     if (parentId !== null) {
-      const isReference =
-        parentId.startsWith('@') && !parentId.startsWith('@@');
-      const target = isReference
-        ? references.get(parentId.slice(1))
-        : parentId.replace(/^@@/, '@');
-      const parent =
-        target === undefined ? undefined : findElement(candidate, target);
+      const { location, isReference } = resolve(parentId);
+      const parent = location?.element;
       if (isReference && !parent) {
         return fail(
           'INVALID_REFERENCE',
@@ -121,6 +184,17 @@ export function applyInsertBatch(
     if (ref !== undefined) references.set(ref, inserted.id);
   }
 
+  let updated = 0;
+  for (const [id, after] of touched) {
+    const before = findElement(document, id);
+    if (before && directProperties(before) !== directProperties(after))
+      updated++;
+  }
+  const summary = { created, updated, deleted: 0 };
+  const ids = Object.fromEntries(references);
+  if (!created && !updated)
+    return designOperationSuccess(revision, ids, summary);
+
   const result = session.dispatch({
     type: 'replace-document',
     document: candidate,
@@ -131,13 +205,5 @@ export function applyInsertBatch(
       invalidDocumentError(result.diagnostics),
     );
   }
-  return designOperationSuccess(
-    result.snapshot.revision,
-    Object.fromEntries(references),
-    {
-      created,
-      updated: 0,
-      deleted: 0,
-    },
-  );
+  return designOperationSuccess(result.snapshot.revision, ids, summary);
 }

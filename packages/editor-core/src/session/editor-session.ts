@@ -1,7 +1,9 @@
 import {
   createDiagnostic,
   DiagnosticCodes,
+  layoutIssueToDiagnostic,
   rememberVisibilityLayout,
+  resolveVisibilityLayout,
   validateDesignDocument,
   type DesignDocument,
   type DesignElement,
@@ -357,10 +359,13 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     if (!validation.ok) {
       return invalid(validation.errors);
     }
-    const next = rememberVisibilityLayout(
+    const { document: next, issues } = resolveVisibilityLayout(
       validation.document,
       snapshot.document,
     );
+    if (issues.length > 0) {
+      return invalid(issues.map(layoutIssueToDiagnostic));
+    }
     if (sameDocumentContent(next, snapshot.document)) {
       if (snapshot.previewDocument === null) {
         return noChange();

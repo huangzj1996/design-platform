@@ -1,6 +1,7 @@
 import {
   layoutDocument,
   type DesignLayout,
+  type LayoutIssue,
   type LayoutNode,
   type TextMeasurementStyle,
 } from './layout';
@@ -374,13 +375,41 @@ export function rememberVisibilityLayout(
   document: DesignDocument,
   previous: DesignDocument,
 ): DesignDocument {
+  return resolveVisibilityLayout(document, previous).document;
+}
+
+/** Translate canvas indices back to the full tree, including hidden siblings. */
+function authoredPath(roots: DesignElement[], path: string) {
+  let siblings = roots;
+  return path.replace(/children\[(\d+)\]/g, (segment, index: string) => {
+    let remaining = Number(index);
+    for (const [position, element] of siblings.entries()) {
+      if (element.enabled === false) continue;
+      if (remaining-- === 0) {
+        siblings = element.type === 'frame' ? (element.children ?? []) : [];
+        return `children[${position}]`;
+      }
+    }
+    return segment;
+  });
+}
+
+/** Resolve fallbacks and surface any remaining canvas errors before commit. */
+export function resolveVisibilityLayout(
+  document: DesignDocument,
+  previous: DesignDocument,
+): { document: DesignDocument; issues: LayoutIssue[] } {
   if (
     document.layoutFallbacks === undefined &&
     !hasHiddenElements(document.children)
   ) {
-    return document;
+    return { document, issues: [] };
   }
   const { layout, sizes } = visibleLayout(document, previous);
+  const issues = layout.issues.map((issue) => ({
+    ...issue,
+    path: authoredPath(document.children, issue.path),
+  }));
   if (document.layoutFallbacks !== undefined) {
     const visible = frameBoxes(layout.roots);
     const stack = [...document.children];
@@ -401,7 +430,7 @@ export function rememberVisibilityLayout(
     }
   }
   if (sizes.size === 0 && document.layoutFallbacks === undefined) {
-    return document;
+    return { document, issues };
   }
   const next = { ...document };
   if (sizes.size === 0) {
@@ -409,7 +438,7 @@ export function rememberVisibilityLayout(
   } else {
     next.layoutFallbacks = Object.fromEntries(sizes);
   }
-  return next;
+  return { document: next, issues };
 }
 
 /** Builds the page description consumed by tools that only need visible content. */

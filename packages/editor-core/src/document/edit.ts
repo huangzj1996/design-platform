@@ -34,17 +34,18 @@ export function findElement(
   document: DesignDocument,
   id: string,
 ): DesignElement | undefined {
-  const stack = [...document.children];
-  while (stack.length > 0) {
-    const element = stack.pop();
-    if (element === undefined) {
-      continue;
-    }
-    if (element.id === id) {
-      return element;
-    }
-    if (element.type === 'frame') {
-      stack.push(...(element.children ?? []));
+  return findElementLocation(document, id)?.element;
+}
+
+/** Locate the element and its slot without recursing through nested frames. */
+export function findElementLocation(document: DesignDocument, id: string) {
+  const pending = [document.children];
+  for (let siblings = pending.pop(); siblings; siblings = pending.pop()) {
+    for (const [index, element] of siblings.entries()) {
+      if (element.id === id) return { element, siblings, index };
+      if (element.type === 'frame' && element.children) {
+        pending.push(element.children);
+      }
     }
   }
   return undefined;
@@ -259,7 +260,7 @@ function mergePatch(
   return Object.keys(next).length === 0 ? undefined : next;
 }
 
-function applyElementPatch(
+export function applyElementPatch(
   element: DesignElement,
   patch: ElementPatch,
 ): DesignElement {
