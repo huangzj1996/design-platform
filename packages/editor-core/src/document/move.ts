@@ -871,10 +871,15 @@ export function placeElement(
     // references, so only a real parent change needs conversion. Auto layout
     // arranges its children itself, so it keeps the declarations untouched.
     if (parentId === null || isFreeLayoutContainer(container?.element)) {
-      // Free layout positions every child by declaration, so re-inserting a
-      // child elsewhere never moves the target container; the pre-move layout
-      // already knows its content origin.
-      const origin = contentOrigin(container, document.variables);
+      // Detaching can reflow an auto-layout ancestor of the free frame.
+      // Convert from the old canvas point to the frame's new content origin.
+      const destination =
+        parentId === null
+          ? null
+          : (locateElements(next).get(parentId) ??
+            locateElements(next, layoutAllDesignElements(next)).get(parentId) ??
+            container);
+      const origin = contentOrigin(destination, document.variables);
       placed = withPosition(
         placed,
         {

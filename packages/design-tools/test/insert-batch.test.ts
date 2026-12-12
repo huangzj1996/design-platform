@@ -238,7 +238,6 @@ it.each([
   [{ ...title, index: 0.5 }, 'INVALID_INDEX', 'index'],
   [{ ...title, parentId: 'missing' }, 'INVALID_PARENT', 'parentId'],
   [{ ...title, parentId: 'existing-text' }, 'INVALID_PARENT', 'parentId'],
-  [{ type: 'delete', id: '@card' }, 'INVALID_OPERATION', 'type'],
   [
     { ...title, element: { ...title.element, id: 'forged' } },
     'INVALID_OPERATION',

@@ -69,6 +69,7 @@ function layoutPadding(
 function projectElements(
   roots: DesignElement[],
   variables: Readonly<DesignVariables>,
+  sizes: ReadonlyMap<string, FrameSizes[string]>,
 ): LayoutElement[] {
   const elements: LayoutElement[] = [];
   const pending: {
@@ -135,6 +136,7 @@ function projectElements(
         const children: LayoutElement[] = [];
         target.push({
           ...sized,
+          ...sizes.get(source.id),
           type: 'frame',
           layout,
           gap: numericValue(source.gap, variables),
@@ -198,12 +200,12 @@ function attachSource(
   return roots;
 }
 
-/** Lays out the authored tree, including content that is hidden on the canvas. */
-export function layoutAllDesignElements(
+function layoutTree(
   document: DesignDocument,
+  sizes: ReadonlyMap<string, FrameSizes[string]>,
 ): DesignLayout<DesignElement> {
   const layout = layoutDocument(
-    projectElements(document.children, document.variables),
+    projectElements(document.children, document.variables, sizes),
     {
       dimensionField: (element, axis) =>
         element.type === 'text' ? `textStyle.${axis}` : axis,
@@ -278,9 +280,13 @@ function frameBoxes(roots: LayoutNode<DesignElement>[]) {
 }
 
 /** Finds frames whose content no longer supplies a size for the given axis. */
-function missingFrameAxes(layout: DesignLayout<DesignElement>) {
+function missingFrameAxes(
+  layout: DesignLayout<DesignElement>,
+  sizes: ReadonlyMap<string, FrameSizes[string]>,
+) {
   const issues = new Set(layout.issues.map(({ path }) => path));
-  const result: { id: string; axis: Axis; depth: number }[] = [];
+  const result: { id: string; axis: Axis; depth: number; empty: boolean }[] =
+    [];
   const groups = [{ nodes: layout.roots, parentPath: '$', depth: 0 }];
   for (let group = groups.pop(); group !== undefined; group = groups.pop()) {
     group.nodes.forEach(({ element, children }, index) => {
@@ -290,10 +296,17 @@ function missingFrameAxes(layout: DesignLayout<DesignElement>) {
       const path = `${group.parentPath}.children[${index}]`;
       for (const axis of ['width', 'height'] as const) {
         if (
+          element.layout !== 'none' &&
+          sizes.get(element.id)?.[axis] === undefined &&
           (element[axis] === undefined || element[axis] === 'fit_content') &&
-          issues.has(`${path}.${axis}`)
+          (!children.length || issues.has(`${path}.${axis}`))
         ) {
-          result.push({ id: element.id, axis, depth: group.depth });
+          result.push({
+            id: element.id,
+            axis,
+            depth: group.depth,
+            empty: !children.length,
+          });
         }
       }
       groups.push({
@@ -306,34 +319,24 @@ function missingFrameAxes(layout: DesignLayout<DesignElement>) {
   return result;
 }
 
-function visibleLayout(document: DesignDocument, previous?: DesignDocument) {
+/** A saved size only applies while the content still lacks a size basis. */
+function layoutWithFallbacks(
+  document: DesignDocument,
+  fallback?: (id: string, axis: Axis) => number | undefined,
+) {
   const sizes = new Map<string, FrameSizes[string]>();
-  if (!hasHiddenElements(document.children)) {
-    return { layout: layoutAllDesignElements(document), sizes };
-  }
-
-  const children = visibleChildren(document.children);
-  let layout = layoutAllDesignElements({ ...document, children });
-  if (layout.issues.length === 0) {
-    return { layout, sizes };
-  }
-
-  const authored = frameBoxes(layoutAllDesignElements(document).roots);
-  const prior =
-    previous === undefined
-      ? undefined
-      : frameBoxes(layoutDesignDocumentV2(previous).roots);
-
-  while (layout.issues.length > 0) {
-    const candidates = missingFrameAxes(layout).flatMap(
-      ({ id, axis, depth }) => {
+  let layout = layoutTree(document, sizes);
+  while (document.layoutFallbacks || (fallback && layout.issues.length)) {
+    const candidates = missingFrameAxes(layout, sizes).flatMap(
+      ({ id, axis, depth, empty }) => {
         const saved = document.layoutFallbacks;
         const recorded =
           saved !== undefined && Object.hasOwn(saved, id)
             ? saved[id]?.[axis]
             : undefined;
-        const size =
-          prior?.get(id)?.[axis] ?? recorded ?? authored.get(id)?.[axis];
+        // New empty frames fit their padding. Only deletion supplies a saved
+        // size when an empty frame used to fit its last visible child.
+        const size = recorded ?? (empty ? undefined : fallback?.(id, axis));
         return size === undefined ? [] : [{ id, axis, depth, size }];
       },
     );
@@ -351,16 +354,31 @@ function visibleLayout(document: DesignDocument, previous?: DesignDocument) {
         sizes.set(id, { ...sizes.get(id), [axis]: size });
       }
     }
-    layout = layoutAllDesignElements({
-      ...document,
-      children: visibleChildren(children, sizes),
-    });
+    layout = layoutTree(document, sizes);
   }
+  return { layout, sizes };
+}
 
-  return {
-    layout: { ...layout, roots: attachSource(layout.roots, children) },
-    sizes,
-  };
+/** Lays out the authored tree, including content that is hidden on the canvas. */
+export function layoutAllDesignElements(document: DesignDocument) {
+  return layoutWithFallbacks(document).layout;
+}
+
+function visibleLayout(document: DesignDocument, previous?: DesignDocument) {
+  if (!hasHiddenElements(document.children))
+    return layoutWithFallbacks(document);
+
+  let prior: ReturnType<typeof frameBoxes> | undefined;
+  let authored: ReturnType<typeof frameBoxes> | undefined;
+  return layoutWithFallbacks(
+    { ...document, children: visibleChildren(document.children) },
+    (id, axis) => {
+      if (previous)
+        prior ??= frameBoxes(layoutDesignDocumentV2(previous).roots);
+      authored ??= frameBoxes(layoutAllDesignElements(document).roots);
+      return prior?.get(id)?.[axis] ?? authored.get(id)?.[axis];
+    },
+  );
 }
 
 /** Computes canvas geometry from the visible hierarchy. */

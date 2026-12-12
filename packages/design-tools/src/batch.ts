@@ -1,13 +1,19 @@
 import {
+  findLayoutNode,
   isPlainObject,
+  layoutAllDesignElements,
+  layoutDesignDocument,
+  type DesignDocument,
   type DesignElement,
   type ElementInput,
   type ElementType,
 } from '@design-ai/design-schema';
 import {
+  containsElement,
   createElementIdAllocator,
-  findElement,
   findElementLocation,
+  findElementParent,
+  placeElement,
   type EditorSession,
 } from '@design-ai/editor-core';
 import { editElementProperties } from './element';
@@ -60,6 +66,61 @@ function directProperties(element: DesignElement) {
   );
 }
 
+function indexTree(roots: DesignElement[]) {
+  const entries = new Map<
+    string,
+    { element: DesignElement; parentId: string | null }
+  >();
+  const pending: { children: DesignElement[]; parentId: string | null }[] = [
+    { children: roots, parentId: null },
+  ];
+  for (let group = pending.pop(); group; group = pending.pop()) {
+    for (const element of group.children) {
+      entries.set(element.id, { element, parentId: group.parentId });
+      if (element.type === 'frame' && element.children) {
+        pending.push({ children: element.children, parentId: element.id });
+      }
+    }
+  }
+  return entries;
+}
+
+// Compare order only among siblings that kept their parent. Inserts, removals
+// and arrivals from another parent can all shift the absolute index.
+function retainedRanks(
+  tree: ReturnType<typeof indexTree>,
+  other: ReturnType<typeof indexTree>,
+) {
+  const ranks = new Map<string, number>();
+  const counts = new Map<string | null, number>();
+  for (const [id, { parentId }] of tree) {
+    if (other.get(id)?.parentId !== parentId) continue;
+    const index = counts.get(parentId) ?? 0;
+    ranks.set(id, index);
+    counts.set(parentId, index + 1);
+  }
+  return ranks;
+}
+
+// Measure before detaching, including any earlier edits in this batch. The
+// layout engine discards sizes for axes that still have a content basis.
+function rememberParentSize(document: DesignDocument, id: string) {
+  const parent = findElementParent(document, id);
+  if (!parent || parent.layout === 'none') return;
+  const axes = (['width', 'height'] as const).filter(
+    (axis) => parent[axis] === undefined || parent[axis] === 'fit_content',
+  );
+  if (!axes.length) return;
+  const node =
+    findLayoutNode(layoutDesignDocument(document), parent.id) ??
+    findLayoutNode(layoutAllDesignElements(document), parent.id);
+  if (!node) return;
+  document.layoutFallbacks = {
+    ...document.layoutFallbacks,
+    [parent.id]: Object.fromEntries(axes.map((axis) => [axis, node.box[axis]])),
+  };
+}
+
 /** Applies a whole-document batch to the bound local session. */
 export function applyDesignOperationBatch(
   session: EditorSession,
@@ -70,16 +131,11 @@ export function applyDesignOperationBatch(
   if (!parsed.ok) return designOperationFailure(revision, parsed.error);
 
   const references = new Map<string, string>();
-  const allocate = createElementIdAllocator(document);
-  let created = 0;
-  const touched = new Map<string, DesignElement>();
+  const newId = createElementIdAllocator(document);
+  const touched = new Set<string>();
+  const moved = new Set<string>();
 
-  function newId(type: ElementType) {
-    created++;
-    return allocate(type);
-  }
-
-  const candidate = {
+  let candidate = {
     ...document,
     children: copyTree(document.children, newId),
   };
@@ -120,7 +176,58 @@ export function applyDesignOperationBatch(
       return { location };
     }
 
-    if (operation.type === 'update') {
+    function destination(
+      parentId: string | null,
+      requestedIndex?: number,
+      source?: DesignElement,
+    ) {
+      let siblings = candidate.children;
+      if (parentId !== null) {
+        const { location, failure } = resolve(parentId, 'parentId');
+        if (failure) return { failure };
+        const parent = location?.element;
+        if (parent?.type !== 'frame') {
+          return {
+            failure: fail(
+              'INVALID_PARENT',
+              'parentId',
+              '父级必须是已存在的画框',
+            ),
+          };
+        }
+        if (source && containsElement(source, parent.id)) {
+          return {
+            failure: fail(
+              'INVALID_PARENT',
+              'parentId',
+              '不能将元素移入自身或其后代',
+            ),
+          };
+        }
+        parentId = parent.id;
+        siblings = parent.children ??= [];
+      }
+      const remaining = source
+        ? siblings.filter((child) => child !== source)
+        : siblings;
+      const index = requestedIndex ?? remaining.length;
+      if (index > remaining.length) {
+        return {
+          failure: fail(
+            'INVALID_INDEX',
+            'index',
+            `插入索引必须在 0 到 ${remaining.length} 之间`,
+          ),
+        };
+      }
+      return { parentId, siblings: remaining, index };
+    }
+
+    if (
+      operation.type === 'update' ||
+      operation.type === 'move' ||
+      operation.type === 'delete'
+    ) {
       const { location, failure } = resolve(operation.id, 'id');
       if (failure) return failure;
       if (!location) {
@@ -131,6 +238,30 @@ export function applyDesignOperationBatch(
         );
       }
       const { element, siblings, index } = location;
+      if (operation.type === 'delete') {
+        rememberParentSize(candidate, element.id);
+        siblings.splice(index, 1);
+        continue;
+      }
+      if (operation.type === 'move') {
+        const target = destination(
+          operation.parentId,
+          operation.index,
+          element,
+        );
+        if (target.failure) return target.failure;
+        const next = placeElement(candidate, element.id, {
+          parentId: target.parentId,
+          beforeId: target.siblings[target.index]?.id,
+          preserveCanvasPosition: true,
+        });
+        if (next !== candidate) {
+          touched.add(element.id);
+          moved.add(element.id);
+        }
+        candidate = next;
+        continue;
+      }
       const edit = editElementProperties(
         element,
         operation.properties,
@@ -151,7 +282,7 @@ export function applyDesignOperationBatch(
         );
       }
       siblings[index] = edit.element;
-      touched.set(element.id, edit.element);
+      touched.add(element.id);
       continue;
     }
     if (operation.type !== 'insert') {
@@ -168,38 +299,40 @@ export function applyDesignOperationBatch(
     if (ref !== undefined && references.has(ref)) {
       return fail('INVALID_REFERENCE', 'ref', `批内引用 "${ref}" 重复定义`);
     }
-    let siblings = candidate.children;
-    if (parentId !== null) {
-      const { location, failure } = resolve(parentId, 'parentId');
-      if (failure) return failure;
-      const parent = location?.element;
-      if (parent?.type !== 'frame') {
-        return fail('INVALID_PARENT', 'parentId', '父级必须是已存在的画框');
-      }
-      siblings = parent.children ??= [];
-    }
-    const index = operation.index ?? siblings.length;
-    if (index > siblings.length) {
-      return fail(
-        'INVALID_INDEX',
-        'index',
-        `插入索引必须在 0 到 ${siblings.length} 之间`,
-      );
-    }
+    const target = destination(parentId, operation.index);
+    if (target.failure) return target.failure;
     const [inserted] = copyTree([element], newId);
-    siblings.splice(index, 0, inserted);
+    target.siblings.splice(target.index, 0, inserted);
     if (ref !== undefined) references.set(ref, inserted.id);
   }
 
   let updated = 0;
-  for (const [id, after] of touched) {
-    const before = findElement(document, id);
-    if (before && directProperties(before) !== directProperties(after))
+  const original = indexTree(document.children);
+  const final = indexTree(candidate.children);
+  const beforeRanks = retainedRanks(original, final);
+  const afterRanks = retainedRanks(final, original);
+  for (const id of touched) {
+    const before = original.get(id);
+    const after = final.get(id);
+    if (
+      before &&
+      after &&
+      (before.parentId !== after.parentId ||
+        (moved.has(id) && beforeRanks.get(id) !== afterRanks.get(id)) ||
+        directProperties(before.element) !== directProperties(after.element))
+    )
       updated++;
   }
-  const summary = { created, updated, deleted: 0 };
-  const ids = Object.fromEntries(references);
-  if (!created && !updated)
+  let deleted = 0;
+  for (const id of original.keys()) {
+    if (!final.has(id)) deleted++;
+  }
+  const created = final.size - (original.size - deleted);
+  const summary = { created, updated, deleted };
+  const ids = Object.fromEntries(
+    [...references].filter(([, id]) => final.has(id)),
+  );
+  if (!created && !updated && !deleted)
     return designOperationSuccess(revision, ids, summary);
 
   const result = session.dispatch({
