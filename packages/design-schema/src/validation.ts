@@ -39,7 +39,14 @@ const variableReferenceSchema = z.custom<VariableReference>(
   (value) => variableReferenceName(value) !== undefined,
 );
 
-function createElementSchema(variables?: Readonly<DesignVariables>) {
+export const elementIdSchema = z
+  .string()
+  .refine((id) => id.trim().length > 0, '元素 ID 必须是非空字符串');
+
+function createElementSchema<Identity extends { id?: typeof elementIdSchema }>(
+  identity: Identity,
+  variables?: Readonly<DesignVariables>,
+) {
   function bound<Schema extends z.ZodType>(
     schema: Schema,
     variableTypes: readonly VariableType[],
@@ -295,9 +302,7 @@ function createElementSchema(variables?: Readonly<DesignVariables>) {
     alignItems: z.enum([...frameAlignItems, 'stretch']).optional(),
   };
   const commonFields = {
-    id: z
-      .string()
-      .refine((id) => id.trim().length > 0, '元素 ID 必须是非空字符串'),
+    ...identity,
     name: bound(z.string(), ['string']).optional(),
     context: z.string().optional(),
     enabled: z.boolean().optional(),
@@ -352,7 +357,7 @@ function createElementSchema(variables?: Readonly<DesignVariables>) {
   ]);
 }
 
-const elementSchema = createElementSchema();
+const elementSchema = createElementSchema({ id: elementIdSchema });
 type ElementFields = z.infer<typeof elementSchema>;
 type FrameFields = Extract<ElementFields, { type: 'frame' }>;
 type LeafElement = Exclude<ElementFields, FrameFields>;
@@ -361,24 +366,40 @@ type FrameElement = Omit<FrameFields, 'children'> & {
 };
 export type DesignElement = FrameElement | LeafElement;
 
+const inputNodeSchema = createElementSchema({});
+type WithoutId<T> = T extends unknown ? Omit<T, 'id'> : never;
+export type ElementInput =
+  | WithoutId<LeafElement>
+  | (Omit<FrameFields, 'id' | 'children'> & { children?: ElementInput[] });
+
+/** A single v2 subtree before ID allocation, binding resolution and layout. */
+export const elementInputSchema: z.ZodType<ElementInput> = z.transform(
+  (value, context) => parseElementTree([value], context, 'input')[0],
+);
+
 export type FillLayerV2 = NonNullable<DesignElement['fill']>[number];
 export type StrokeV2 = NonNullable<DesignElement['stroke']>;
 export type CornerRadiusV2 = NonNullable<DesignElement['cornerRadius']>;
 export type EffectV2 = NonNullable<DesignElement['effect']>[number];
 export type TextStyleV2 = Extract<DesignElement, { type: 'text' }>['textStyle'];
 
-/** Describes replaceable properties; document validation remains authoritative. */
-export function describeElementProperties(type: DesignElement['type']) {
-  const element = elementSchema.options.find(
-    (option) => option.shape.type.value === type,
-  );
-  if (element === undefined) throw new Error(`Unknown element type: ${type}`);
+/** Omit the type to inspect writable fields before the target is known. */
+export function elementPropertyFields(type?: DesignElement['type']) {
   const shape: Record<string, z.ZodType> = {};
-  for (const [name, schema] of Object.entries(element.shape)) {
-    if (name !== 'id' && name !== 'type' && name !== 'children') {
-      shape[name] = schema;
+  for (const element of inputNodeSchema.options) {
+    if (type !== undefined && element.shape.type.value !== type) continue;
+    for (const [name, schema] of Object.entries(element.shape)) {
+      if (name !== 'type' && name !== 'children') shape[name] = schema;
     }
   }
+  if (!Object.keys(shape).length)
+    throw new Error(`Unknown element type: ${type}`);
+  return shape;
+}
+
+/** Describes replaceable properties; document validation remains authoritative. */
+export function describeElementProperties(type: DesignElement['type']) {
+  const shape = elementPropertyFields(type);
   return {
     properties: Object.keys(shape),
     schema: z.toJSONSchema(z.strictObject(shape), {
@@ -435,7 +456,9 @@ const variablesSchema = jsonRecord(
 
 const documentSchema = z.strictObject({
   version: z.literal(DESIGN_DOCUMENT_VERSION),
-  children: rawChildrenSchema.transform(parseElementTree),
+  children: rawChildrenSchema.transform((input, context) =>
+    parseElementTree(input, context, 'document'),
+  ),
   filePath: z.string().refine(isSystemAbsolutePath).optional(),
   variables: variablesSchema.default(() => ({})),
   layoutFallbacks: jsonRecord(
@@ -455,8 +478,20 @@ type Path = PropertyKey[];
 function parseElementTree(
   input: unknown[],
   context: z.RefinementCtx,
-): DesignElement[] {
-  const children: DesignElement[] = [];
+  mode: 'document',
+): DesignElement[];
+function parseElementTree(
+  input: unknown[],
+  context: z.RefinementCtx,
+  mode: 'input',
+): ElementInput[];
+function parseElementTree(
+  input: unknown[],
+  context: z.RefinementCtx,
+  mode: 'document' | 'input',
+): ElementInput[] {
+  const schema = mode === 'document' ? elementSchema : inputNodeSchema;
+  const children: ElementInput[] = [];
   const stack = [{ input, children, path: [] as Path, index: 0 }];
   const ancestors = new Set([input]);
   // Validate one element at a time so the schema does not recurse with tree depth.
@@ -470,8 +505,9 @@ function parseElementTree(
 
     const index = parent.index++;
     const child = parent.input[index];
-    const path = [...parent.path, index];
-    const parsed = elementSchema.safeParse(child);
+    const path =
+      mode === 'input' && stack.length === 1 ? [] : [...parent.path, index];
+    const parsed = schema.safeParse(child);
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
         context.addIssue({ ...issue, path: [...path, ...issue.path] });
@@ -505,7 +541,7 @@ function parseElementTree(
       });
       continue;
     }
-    const nested: DesignElement[] = [];
+    const nested: ElementInput[] = [];
     parent.children.push({ ...frame, children: nested });
     ancestors.add(source);
     stack.push({ input: source, children: nested, path: childPath, index: 0 });
@@ -538,7 +574,7 @@ function checkVersion(input: Record<string, unknown>): Diagnostic | undefined {
   }
 }
 
-function formatPath(path: Path): string {
+export function formatPath(path: Path): string {
   return path.reduce<string>((parent, key) => {
     if (typeof key === 'number') {
       return `${parent}[${key}]`;
@@ -653,7 +689,10 @@ function diagnosticsFromIssues(
 
 function validateDocumentRules(document: DesignDocument): Diagnostic[] {
   const errors: Diagnostic[] = [];
-  const bindingSchema = createElementSchema(document.variables);
+  const bindingSchema = createElementSchema(
+    { id: elementIdSchema },
+    document.variables,
+  );
   const ids = new Map<string, Path>();
   const stack = [
     { children: document.children, path: ['children'] as Path, index: 0 },

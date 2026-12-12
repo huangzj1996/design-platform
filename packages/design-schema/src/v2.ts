@@ -1,5 +1,10 @@
 export {
   DESIGN_DOCUMENT_VERSION as DESIGN_DOCUMENT_VERSION_V2,
+  elementIdSchema,
+  elementInputSchema,
+  elementPropertyFields,
+  type ElementInput,
+  formatPath as formatJsonPath,
   parseDesignDocument as parseDesignDocumentV2,
   validateDesignDocument as validateDesignDocumentV2,
   type DesignDocument as DesignDocumentV2,

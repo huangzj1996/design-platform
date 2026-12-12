@@ -11,6 +11,9 @@ export default defineConfig({
       '@design-ai/design-schema': fileURLToPath(
         new URL('./packages/design-schema/src/index.ts', import.meta.url),
       ),
+      '@design-ai/design-tools': fileURLToPath(
+        new URL('./packages/design-tools/src/index.ts', import.meta.url),
+      ),
       '@design-ai/editor-core/leafer': fileURLToPath(
         new URL('./packages/editor-core/src/leafer.ts', import.meta.url),
       ),

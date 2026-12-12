@@ -379,6 +379,22 @@ importers:
         specifier: ^6.0.0
         version: 6.0.3
 
+  packages/design-tools:
+    dependencies:
+      '@design-ai/design-schema':
+        specifier: workspace:*
+        version: link:../design-schema
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      tsdown:
+        specifier: 0.22.9
+        version: 0.22.9(tsx@4.23.15)(typescript@6.0.3)
+      typescript:
+        specifier: ^6.0.0
+        version: 6.0.3
+
   packages/editor-core:
     dependencies:
       '@design-ai/design-schema':
