@@ -14,7 +14,7 @@ export const DEFAULT_STROKE_COLOR = '#000000';
 
 export const DEFAULT_ICON_SIZE = 14;
 
-const NUMERIC_SUFFIX = /^[0-9]+$/;
+const NUMBERED_ID = /^([a-z]+)-(\d+)$/;
 
 /**
  * Creates the document used by the home page's new-design action.
@@ -58,19 +58,24 @@ export function createElementId(
   document: DesignDocument,
   type: ElementType,
 ): string {
-  const prefix = `${type}-`;
-  let highest = 0;
-  walk(document.children, (element) => {
-    if (!element.id.startsWith(prefix)) {
-      return;
-    }
-    const suffix = element.id.slice(prefix.length);
-    if (!NUMERIC_SUFFIX.test(suffix)) {
-      return;
-    }
-    highest = Math.max(highest, Number(suffix));
+  return createElementIdAllocator(document)(type);
+}
+
+/** Reserve IDs for a batch, including descendants not yet in the document. */
+export function createElementIdAllocator(document: DesignDocument) {
+  const highest = new Map<string, bigint>();
+  walk(document.children, ({ id }) => {
+    const match = NUMBERED_ID.exec(id);
+    if (!match) return;
+    const [, prefix, digits] = match;
+    const suffix = BigInt(digits);
+    if (suffix > (highest.get(prefix) ?? 0n)) highest.set(prefix, suffix);
   });
-  return `${prefix}${highest + 1}`;
+  return (type: ElementType): string => {
+    const next = (highest.get(type) ?? 0n) + 1n;
+    highest.set(type, next);
+    return `${type}-${next}`;
+  };
 }
 
 /**
@@ -348,10 +353,13 @@ function walk(
   elements: readonly DesignElement[],
   visit: (element: DesignElement) => void,
 ): void {
-  for (const element of elements) {
-    visit(element);
-    if (element.type === 'frame' && element.children !== undefined) {
-      walk(element.children, visit);
+  const pending = [elements];
+  for (let group = pending.pop(); group; group = pending.pop()) {
+    for (const element of group) {
+      visit(element);
+      if (element.type === 'frame' && element.children) {
+        pending.push(element.children);
+      }
     }
   }
 }

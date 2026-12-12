@@ -35,6 +35,8 @@ export const EDIT_HISTORY_LIMIT = 100;
 
 /** Immutable state read by the canvas, layer tree and inspector. */
 export interface EditorSnapshot {
+  /** Advances on committed document edits, including undo and redo. */
+  readonly revision: number;
   readonly document: DesignDocument;
   /**
    * Uncommitted property preview derived from `document`, or `null`. The
@@ -259,6 +261,7 @@ function createSelectors(): EditorSelectors {
  */
 export function createEditorSession(document: DesignDocument): EditorSession {
   let snapshot: EditorSnapshot = {
+    revision: 0,
     document,
     previewDocument: null,
     selectedElementIds: [],
@@ -337,6 +340,7 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     );
     return publish({
       ...snapshot,
+      revision: snapshot.revision + 1,
       document,
       previewDocument: null,
       selectedElementIds,

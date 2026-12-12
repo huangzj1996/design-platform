@@ -13,6 +13,7 @@ export {
   createBlankDocument,
   createDefaultElement,
   createElementId,
+  createElementIdAllocator,
   deleteElement,
   findElement,
   mergeElementPatches,
