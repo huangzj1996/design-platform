@@ -24,6 +24,7 @@ export {
   layoutAllDesignElements,
   layoutDesignDocumentV2 as layoutDesignDocument,
   layoutDesignDocumentV2,
+  rememberDeletionLayout,
   rememberVisibilityLayout,
   resolveVisibilityLayout,
 } from './layout-v2';

@@ -440,3 +440,105 @@ it('ignores passive changes to the order of parent subtrees', () => {
     }),
   ).toMatchObject({ success: true, summary: { updated: 1 } });
 });
+
+it('keeps an empty frame stretched when its parent resizes after deletion', () => {
+  const session = sessionWith({
+    id: 'row',
+    type: 'frame',
+    width: 200,
+    height: 80,
+    alignItems: 'stretch',
+    children: [
+      {
+        type: 'frame',
+        id: 'inner',
+        width: 'fit_content',
+        children: [{ ...box, id: 'basis' }],
+      },
+    ],
+  });
+  expect(
+    applyDesignOperationBatch(session, {
+      operations: [{ type: 'delete', id: 'basis' }],
+    }),
+  ).toMatchObject({ success: true });
+  expect(
+    applyDesignOperationBatch(session, {
+      operations: [{ type: 'update', id: 'row', properties: { height: 120 } }],
+    }),
+  ).toMatchObject({ success: true });
+  const doc = session.getSnapshot().document;
+  expect(layoutDesignDocument(doc).roots[0].children[0].box).toMatchObject({
+    width: 10,
+    height: 120,
+  });
+  expect(doc.layoutFallbacks).toEqual({ inner: { width: 10 } });
+});
+
+it('does not use an unrelated deletion to hide a later move that breaks layout', () => {
+  const session = sessionWith({
+    id: 'row',
+    type: 'frame',
+    width: 200,
+    height: 'fit_content',
+    children: [
+      { ...box, id: 'remove', height: 75 },
+      { ...box, id: 'basis' },
+      { ...box, id: 'fill', height: 'fill_container' },
+    ],
+  });
+  session.dispatch({ type: 'select', elementIds: ['remove', 'basis'] });
+  const before = session.getSnapshot();
+  expect(
+    applyDesignOperationBatch(session, {
+      operations: [
+        { type: 'delete', id: 'remove' },
+        { type: 'move', id: 'basis', parentId: null },
+      ],
+    }),
+  ).toMatchObject({ success: false, error: { code: 'INVALID_DOCUMENT' } });
+  expect(session.getSnapshot()).toBe(before);
+});
+
+it('deletes the innermost child of a deeply nested v2 subtree', () => {
+  let child: DesignElement = { ...box, id: 'leaf' };
+  for (let depth = 0; depth < 3000; depth++) {
+    child = { type: 'frame', id: `frame-${depth}`, children: [child] };
+  }
+  const session = sessionWith(child);
+  expect(
+    applyDesignOperationBatch(session, {
+      operations: [{ type: 'delete', id: 'leaf' }],
+    }),
+  ).toMatchObject({ success: true, summary: { deleted: 1 } });
+  expect(session.getSnapshot().document.layoutFallbacks).toEqual({
+    'frame-0': { width: 10, height: 20 },
+  });
+});
+
+it('does not treat a missing size after a move as a valid fallback for the next deletion', () => {
+  const session = sessionWith({
+    id: 'row',
+    type: 'frame',
+    width: 100,
+    height: 'fit_content',
+    children: [
+      { ...box, id: 'basis' },
+      ...['fill', 'remove'].map((id) => ({
+        ...box,
+        id,
+        height: 'fill_container' as const,
+      })),
+    ],
+  });
+  const before = session.getSnapshot();
+  expect(
+    applyDesignOperationBatch(session, {
+      operations: [
+        { type: 'move', id: 'basis', parentId: null },
+        { type: 'delete', id: 'remove' },
+      ],
+    }),
+  ).toMatchObject({ success: false, error: { code: 'INVALID_DOCUMENT' } });
+  expect(session.getSnapshot()).toBe(before);
+});

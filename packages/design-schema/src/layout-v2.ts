@@ -287,7 +287,14 @@ function missingFrameAxes(
   const issues = new Set(layout.issues.map(({ path }) => path));
   const result: { id: string; axis: Axis; depth: number; empty: boolean }[] =
     [];
-  const groups = [{ nodes: layout.roots, parentPath: '$', depth: 0 }];
+  const groups = [
+    {
+      nodes: layout.roots,
+      parentPath: '$',
+      depth: 0,
+      stretchAxis: undefined as Axis | undefined,
+    },
+  ];
   for (let group = groups.pop(); group !== undefined; group = groups.pop()) {
     group.nodes.forEach(({ element, children }, index) => {
       if (element.type !== 'frame') {
@@ -298,7 +305,8 @@ function missingFrameAxes(
         if (
           element.layout !== 'none' &&
           sizes.get(element.id)?.[axis] === undefined &&
-          (element[axis] === undefined || element[axis] === 'fit_content') &&
+          (element[axis] === 'fit_content' ||
+            (element[axis] === undefined && axis !== group.stretchAxis)) &&
           (!children.length || issues.has(`${path}.${axis}`))
         ) {
           result.push({
@@ -313,6 +321,7 @@ function missingFrameAxes(
         nodes: children,
         parentPath: path,
         depth: group.depth + 1,
+        stretchAxis: frameStretchAxis(element.layout, element.alignItems),
       });
     });
   }
@@ -394,6 +403,48 @@ export function rememberVisibilityLayout(
   previous: DesignDocument,
 ): DesignDocument {
   return resolveVisibilityLayout(document, previous).document;
+}
+
+/** Keep only the axes that lost their basis in this deletion. Later moves
+ * must not be able to borrow a size that was still calculable afterwards. */
+export function rememberDeletionLayout(
+  document: DesignDocument,
+  previous: DesignDocument,
+  parentId: string,
+): DesignDocument {
+  const canvas = layoutDesignDocumentV2(previous);
+  const visible = frameBoxes(canvas.roots).get(parentId);
+  const before = visible ? canvas : layoutAllDesignElements(previous);
+  const prior = visible ?? frameBoxes(before.roots).get(parentId);
+  if (!prior) return document;
+
+  const saved = { ...document.layoutFallbacks };
+  const measured: FrameSizes[string] = {
+    width: prior.width,
+    height: prior.height,
+  };
+  // An earlier operation can leave an axis unresolved. The layout engine's
+  // zero placeholder is not a measured size for this deletion.
+  if (before.issues.length) {
+    for (const { id, axis, empty } of missingFrameAxes(before, new Map())) {
+      if (id === parentId && !empty) delete measured[axis];
+    }
+  }
+  const { sizes } = layoutWithFallbacks({
+    ...document,
+    children:
+      visible && hasHiddenElements(document.children)
+        ? visibleChildren(document.children)
+        : document.children,
+    layoutFallbacks: { ...saved, [parentId]: measured },
+  });
+  const lost = sizes.get(parentId);
+  if (lost) {
+    return { ...document, layoutFallbacks: { ...saved, [parentId]: lost } };
+  }
+  if (!Object.hasOwn(saved, parentId)) return document;
+  delete saved[parentId];
+  return { ...document, layoutFallbacks: saved };
 }
 
 /** Translate canvas indices back to the full tree, including hidden siblings. */

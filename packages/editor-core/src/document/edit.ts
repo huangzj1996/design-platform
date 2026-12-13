@@ -325,13 +325,21 @@ function removeElements(
   elements: readonly DesignElement[],
   ids: ReadonlySet<string>,
 ): DesignElement[] {
-  return elements
-    .filter((element) => !ids.has(element.id))
-    .map((element) =>
-      element.type === 'frame' && element.children !== undefined
-        ? { ...element, children: removeElements(element.children, ids) }
-        : element,
-    );
+  const roots: DesignElement[] = [];
+  const pending = [{ elements, target: roots }];
+  for (let group = pending.pop(); group; group = pending.pop()) {
+    for (const element of group.elements) {
+      if (ids.has(element.id)) continue;
+      if (element.type === 'frame' && element.children) {
+        const children: DesignElement[] = [];
+        group.target.push({ ...element, children });
+        pending.push({ elements: element.children, target: children });
+      } else {
+        group.target.push(element);
+      }
+    }
+  }
+  return roots;
 }
 
 function mapElements(

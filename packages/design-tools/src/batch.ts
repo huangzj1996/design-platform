@@ -1,9 +1,6 @@
 import {
-  findLayoutNode,
   isPlainObject,
-  layoutAllDesignElements,
-  layoutDesignDocument,
-  type DesignDocument,
+  rememberDeletionLayout,
   type DesignElement,
   type ElementInput,
   type ElementType,
@@ -11,6 +8,7 @@ import {
 import {
   containsElement,
   createElementIdAllocator,
+  deleteElement,
   findElementLocation,
   findElementParent,
   placeElement,
@@ -100,25 +98,6 @@ function retainedRanks(
     counts.set(parentId, index + 1);
   }
   return ranks;
-}
-
-// Measure before detaching, including any earlier edits in this batch. The
-// layout engine discards sizes for axes that still have a content basis.
-function rememberParentSize(document: DesignDocument, id: string) {
-  const parent = findElementParent(document, id);
-  if (!parent || parent.layout === 'none') return;
-  const axes = (['width', 'height'] as const).filter(
-    (axis) => parent[axis] === undefined || parent[axis] === 'fit_content',
-  );
-  if (!axes.length) return;
-  const node =
-    findLayoutNode(layoutDesignDocument(document), parent.id) ??
-    findLayoutNode(layoutAllDesignElements(document), parent.id);
-  if (!node) return;
-  document.layoutFallbacks = {
-    ...document.layoutFallbacks,
-    [parent.id]: Object.fromEntries(axes.map((axis) => [axis, node.box[axis]])),
-  };
 }
 
 /** Applies a whole-document batch to the bound local session. */
@@ -239,8 +218,12 @@ export function applyDesignOperationBatch(
       }
       const { element, siblings, index } = location;
       if (operation.type === 'delete') {
-        rememberParentSize(candidate, element.id);
-        siblings.splice(index, 1);
+        const parent = findElementParent(candidate, element.id);
+        const next = deleteElement(candidate, element.id);
+        candidate =
+          parent && parent.layout !== 'none'
+            ? rememberDeletionLayout(next, candidate, parent.id)
+            : next;
         continue;
       }
       if (operation.type === 'move') {
