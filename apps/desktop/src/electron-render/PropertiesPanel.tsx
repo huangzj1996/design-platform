@@ -77,6 +77,7 @@ interface InspectorFieldsProps extends FillAssetControlProps {
 }
 
 interface PropertiesPanelProps extends InspectorFieldsProps {
+  writeLocked?: boolean;
   expanded: boolean;
   onToggle: () => void;
 }
@@ -467,6 +468,7 @@ function InspectorFields({
 }
 
 export function PropertiesPanel({
+  writeLocked,
   expanded,
   onToggle,
   ...fields
@@ -517,7 +519,9 @@ export function PropertiesPanel({
       </div>
       {expanded ? (
         <ScrollArea id={contentId} label="属性内容">
-          <InspectorFields {...fields} />
+          <fieldset disabled={writeLocked} className="min-w-0">
+            <InspectorFields {...fields} />
+          </fieldset>
         </ScrollArea>
       ) : null}
     </aside>

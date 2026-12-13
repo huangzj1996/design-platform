@@ -429,9 +429,18 @@ export function prepareBatch(
 export function publishBatch(
   session: EditorSession,
   batch: Candidate | DesignOperationResponse,
+  writer?: symbol,
 ): DesignOperationResponse {
   if ('success' in batch) return batch;
   const { revision, references, summary, document } = batch;
+  if (!session.canWrite(writer)) {
+    return designOperationFailure(
+      revision,
+      writer === undefined
+        ? { code: 'DOCUMENT_BUSY', message: '设计稿已有正在进行的任务' }
+        : { code: 'TASK_INACTIVE', message: '任务已失效' },
+    );
+  }
   const latest = session.getSnapshot();
   if (latest.revision !== revision) {
     return designOperationFailure(revision, {
@@ -454,6 +463,7 @@ export function publishBatch(
   const result = session.dispatch({
     type: 'replace-document',
     document,
+    writer,
   });
   if (!result.ok) {
     return designOperationFailure(

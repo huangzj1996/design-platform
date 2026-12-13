@@ -67,6 +67,7 @@ function LayerRowIcons({ element, selected }: LayerRowIconsProps) {
 }
 
 interface LayerTreeItemProps {
+  writeLocked?: boolean;
   element: DesignElement;
   depth: number;
   selectionIds: readonly string[];
@@ -86,6 +87,7 @@ interface LayerTreeItemProps {
 }
 
 function LayerTreeItem({
+  writeLocked,
   element,
   depth,
   selectionIds,
@@ -230,7 +232,9 @@ function LayerTreeItem({
               onClick={(event) =>
                 onRowClick(element.id, isAdditiveSelection(event))
               }
-              onPointerDown={(event) => onDragStart(event, element)}
+              onPointerDown={
+                writeLocked ? undefined : (event) => onDragStart(event, element)
+              }
               aria-pressed={selected}
               aria-description={ancestorHidden ? '父级画框已隐藏' : undefined}
             >
@@ -239,7 +243,7 @@ function LayerTreeItem({
                 className="layer-label truncate"
                 onDoubleClick={(event) => {
                   event.stopPropagation();
-                  startEditing();
+                  if (!writeLocked) startEditing();
                 }}
               >
                 {label}
@@ -273,6 +277,7 @@ function LayerTreeItem({
               )}
               aria-label={`${enabled ? '隐藏' : '显示'} ${label}`}
               onClick={() => onToggleLayerVisibility(element.id)}
+              disabled={writeLocked}
             >
               <VisibilityIcon data-icon="inline-start" aria-hidden="true" />
             </Button>
@@ -289,6 +294,7 @@ function LayerTreeItem({
           >
             {children.map((child) => (
               <LayerTreeItem
+                writeLocked={writeLocked}
                 key={child.id}
                 element={child}
                 depth={depth + 1}
@@ -327,6 +333,7 @@ function LayerTreeItem({
 }
 
 export interface LayerTreeProps {
+  writeLocked?: boolean;
   document: DesignDocument | null;
   selectionIds: readonly string[];
   collapsedLayerIds: ReadonlySet<string>;
@@ -339,6 +346,7 @@ export interface LayerTreeProps {
 }
 
 export function LayerTree({
+  writeLocked,
   document,
   selectionIds,
   collapsedLayerIds,
@@ -383,6 +391,7 @@ export function LayerTree({
         <ul className="layer-roots">
           {elements.map((element) => (
             <LayerTreeItem
+              writeLocked={writeLocked}
               key={element.id}
               element={element}
               depth={0}

@@ -3,7 +3,8 @@ import {
   type DesignDocument,
   type Diagnostic,
 } from '@design-ai/design-schema';
-import { useCallback, useEffect, useRef } from 'react';
+import type { EditorSession } from '@design-ai/editor-core';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { errorMessage } from './error-message';
 import type {
   SaveDesignFileInput,
@@ -39,6 +40,30 @@ export interface AutosaveOptions {
 interface Autosave {
   /** Saves the latest snapshot now, waiting for any write in flight. */
   flush: () => Promise<FlushResult>;
+}
+
+export type ProjectSaves = Map<string, Autosave['flush']>;
+
+/** Each open tab retains its own debounce timer and in-flight save chain. */
+export function ProjectAutosave({
+  projectId,
+  session,
+  saves,
+  ...options
+}: AutosaveOptions & {
+  projectId: string;
+  session: EditorSession;
+  saves: ProjectSaves;
+}) {
+  const { flush } = useAutosave(options);
+  useLayoutEffect(() => {
+    saves.set(projectId, flush);
+    return () => {
+      saves.delete(projectId);
+      session.stopWriteTask();
+    };
+  }, [projectId, session, saves, flush]);
+  return null;
 }
 
 /**

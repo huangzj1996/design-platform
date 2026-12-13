@@ -22,8 +22,16 @@ import {
   type ElementTransform,
 } from '@design-ai/editor-core';
 import { drawFrame } from '@design-ai/editor-core/leafer';
+import type { DesignTaskInput } from '@design-ai/design-tools';
 import { CircleUser, Play } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import type {
@@ -75,6 +83,7 @@ import {
   selectionIdOf,
   selectionIdsOf,
   setLayerCollapsed,
+  startEditorTask,
   toggleInspectorExpanded,
   toggleLayerVisibility,
   transformSelectionInState,
@@ -100,7 +109,7 @@ import {
   renderShaderFill as renderShaderFillToDataUrl,
   type ShaderFillRenderer,
 } from './shader-render';
-import { useAutosave } from './use-autosave';
+import { ProjectAutosave, type ProjectSaves } from './use-autosave';
 import { useImageAssets } from './use-image-assets';
 import { useShaderFills } from './use-shader-fills';
 import { useElementSuggestions } from './use-element-suggestions';
@@ -115,7 +124,7 @@ import {
   applyRenameDesignFileResult,
   applyOpenToProject,
   applyOpenToWorkspace,
-  applySaveToActiveProject,
+  applySaveToProject,
   closeProjectTab,
   discardActiveChanges,
   emptySession,
@@ -133,7 +142,14 @@ import {
   type WorkspaceState,
 } from './workspace';
 
+export type StartLocalTask = (
+  input: Pick<DesignTaskInput, 'taskId' | 'targets' | 'referenceIds'>,
+  beforePublish?: (signal: AbortSignal) => Promise<void>,
+) => ReturnType<typeof startEditorTask>;
+
 export interface AppProps {
+  /** Local JSON execution bound to the tab active when a task starts. */
+  taskRef?: Ref<StartLocalTask>;
   openDesignFile?: () => Promise<OpenDesignFileResult>;
   /** Reads one known design, used to restore a persisted project tab. */
   openDesignFileAt?: (filePath: string) => Promise<OpenDesignFileResult>;
@@ -322,6 +338,7 @@ export function App(props: AppProps) {
 }
 
 function AppContent({
+  taskRef,
   openDesignFile = openThroughBridge,
   openDesignFileAt = openAtThroughBridge,
   createDesignFile = createThroughBridge,
@@ -398,6 +415,7 @@ function AppContent({
   const [closingProject, setClosingProject] = useState(false);
   const managingRef = useRef(false);
   const closingProjectRef = useRef(false);
+  const closingWindowRef = useRef(false);
   const busy =
     opening || creating || exporting !== null || managing || closingProject;
 
@@ -427,6 +445,52 @@ function AppContent({
   editorStateRef.current = editorState;
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
+  const [windowId] = useState(() => crypto.randomUUID());
+  const [saves] = useState<ProjectSaves>(() => new Map());
+  useImperativeHandle(taskRef, () => (input, beforePublish) => {
+    const project = activeProjectOf(workspaceRef.current);
+    const session = project?.state.session;
+    if (
+      !project ||
+      !session ||
+      !saves.has(project.id) ||
+      closingProjectRef.current ||
+      closingWindowRef.current
+    ) {
+      return {
+        ok: false,
+        error: { code: 'TASK_INACTIVE', message: '请先打开设计稿' },
+      } as const;
+    }
+    if (draftRegistry.promptFirstInvalid()) {
+      return {
+        ok: false,
+        error: { code: 'INVALID_OPERATION', message: '请修正输入后再继续' },
+      } as const;
+    }
+    // Canvas text and inline layer names commit on blur. Invalid property
+    // drafts above must retain focus and their exact input.
+    const focused = window.document.activeElement;
+    if (
+      focused instanceof HTMLInputElement ||
+      focused instanceof HTMLTextAreaElement
+    ) {
+      flushSync(() => focused.blur());
+    }
+    return startEditorTask(
+      { ...input, windowId, sessionId: project.id, session },
+      (update) => {
+        if (saves.has(project.id)) {
+          flushSync(() =>
+            setWorkspace((current) =>
+              updateProjectState(current, project.id, update),
+            ),
+          );
+        }
+      },
+      beforePublish,
+    );
+  });
   const loadSessionRef = useRef(loadSession);
   loadSessionRef.current = loadSession;
   const saveSessionRef = useRef(saveSession);
@@ -535,22 +599,7 @@ function AppContent({
   // A legal preview and an invalid draft both keep the edit open: neither may
   // let a delayed save run before the user finishes or cancels.
   const invalidDraftOpen = invalidDraftsRef.current.size > 0;
-  const { flush } = useAutosave({
-    document: documentOf(editorState),
-    filePath: editorState.filePath,
-    dirty: editorState.dirty,
-    paused: previewDocumentOf(editorState) !== null || invalidDraftOpen,
-    editVersion: editorState.editVersion,
-    saveDesignFile,
-    delayMs: saveDelayMs,
-    onSaving: () => updateActiveEditor(markSaving),
-    onSaved: (result, savedVersion) =>
-      setWorkspace((current) =>
-        applySaveToActiveProject(current, result, savedVersion),
-      ),
-    onFailed: (errors) =>
-      updateActiveEditor((current) => applySaveFailure(current, errors)),
-  });
+  const flush = (id = workspaceRef.current.activeTabId) => saves.get(id)?.();
 
   const runCreate = async () => {
     setCreating(true);
@@ -831,7 +880,7 @@ function AppContent({
   const runPendingAction = async (action: PendingAction) => {
     switch (action.type) {
       case 'close':
-        await finishClose();
+        await handleCloseRequest();
         return;
       case 'create':
         await runCreate();
@@ -874,19 +923,39 @@ function AppContent({
     }
   };
 
+  const saveBackgroundBeforeClose = async (
+    projectId: string,
+    action: PendingAction,
+  ) => {
+    if ((await flush(projectId)) !== 'failed') return true;
+    setWorkspace((latest) =>
+      setPendingActionForActive(activateProjectTab(latest, projectId), action),
+    );
+    return false;
+  };
+
   const handleCloseProject = async (projectId: string) => {
     if (managingRef.current || closingProjectRef.current) {
       return;
     }
     const current = workspaceRef.current;
-    if (current.activeTabId !== projectId) {
-      setWorkspace((latest) => closeProjectTab(latest, projectId));
-      return;
-    }
-
     closingProjectRef.current = true;
     setClosingProject(true);
     try {
+      current.projects
+        .find((tab) => tab.id === projectId)
+        ?.state.session?.stopWriteTask();
+      if (current.activeTabId !== projectId) {
+        if (
+          await saveBackgroundBeforeClose(projectId, {
+            type: 'close-project',
+            projectId,
+          })
+        ) {
+          setWorkspace((latest) => closeProjectTab(latest, projectId));
+        }
+        return;
+      }
       if (!(await saveBeforeAction({ type: 'close-project', projectId }))) {
         return;
       }
@@ -962,8 +1031,22 @@ function AppContent({
     );
 
   const handleCloseRequest = async () => {
-    if (await saveBeforeAction({ type: 'close' })) {
+    if (closingWindowRef.current) return;
+    closingWindowRef.current = true;
+    try {
+      const { projects, activeTabId } = workspaceRef.current;
+      for (const { state } of projects) state.session?.stopWriteTask();
+      if (!(await saveBeforeAction({ type: 'close' }))) return;
+      for (const { id } of projects) {
+        if (
+          id !== activeTabId &&
+          !(await saveBackgroundBeforeClose(id, { type: 'close' }))
+        )
+          return;
+      }
       await finishClose();
+    } finally {
+      closingWindowRef.current = false;
     }
   };
 
@@ -991,8 +1074,8 @@ function AppContent({
 
   /** Continues a failed close with the last complete file on disk. */
   const handleDiscardClose = async () => {
-    setWorkspace((current) => discardActiveChanges(current));
-    await finishClose();
+    flushSync(() => setWorkspace((current) => discardActiveChanges(current)));
+    await handleCloseRequest();
   };
 
   /** Keeps the editor open after a failed close so the save can be retried. */
@@ -1274,6 +1357,44 @@ function AppContent({
 
   return (
     <PropertyDraftContext.Provider value={draftRegistry}>
+      {workspace.projects.map(
+        ({ id, state }) =>
+          state.session && (
+            <ProjectAutosave
+              key={id}
+              projectId={id}
+              session={state.session}
+              saves={saves}
+              document={documentOf(state)}
+              filePath={state.filePath}
+              dirty={state.dirty}
+              paused={
+                previewDocumentOf(state) !== null ||
+                (id === workspace.activeTabId && invalidDraftOpen)
+              }
+              editVersion={state.editVersion}
+              saveDesignFile={saveDesignFile}
+              delayMs={saveDelayMs}
+              onSaving={() =>
+                setWorkspace((current) =>
+                  updateProjectState(current, id, markSaving),
+                )
+              }
+              onSaved={(result, version) =>
+                setWorkspace((current) =>
+                  applySaveToProject(current, id, result, version),
+                )
+              }
+              onFailed={(errors) =>
+                setWorkspace((current) =>
+                  updateProjectState(current, id, (editor) =>
+                    applySaveFailure(editor, errors),
+                  ),
+                )
+              }
+            />
+          ),
+      )}
       <div className="flex h-full flex-col overflow-hidden bg-[#F6F6F6] text-[#1A1A1A]">
         {exportNotice === null ? null : (
           <div
@@ -1381,6 +1502,7 @@ function AppContent({
             ) : null}
 
             <Editor
+              writeLocked={editorState.session?.canWrite() === false}
               suggestions={suggestions}
               document={document}
               layout={layout}

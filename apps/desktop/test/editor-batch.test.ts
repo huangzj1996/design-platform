@@ -47,7 +47,10 @@ function openEditor(document = createBlankDocument()) {
     session,
     state,
     canUndo: canUndoOf(state),
-    start(taskId: string) {
+    start(
+      taskId: string,
+      beforePublish?: (signal: AbortSignal) => Promise<void>,
+    ) {
       const task = startEditorTask(
         {
           windowId: 'main',
@@ -61,6 +64,7 @@ function openEditor(document = createBlankDocument()) {
           if (next !== editor.state) editor.canUndo = canUndoOf(next);
           editor.state = next;
         },
+        beforePublish,
       );
       if (!task.ok) throw new Error(task.error.message);
       return task;
@@ -69,12 +73,91 @@ function openEditor(document = createBlankDocument()) {
   return editor;
 }
 
+it.each([0, 1])(
+  'stops with %i published batches and rejects late writes after restart',
+  async (published) => {
+    const editor = openEditor();
+    const paused = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    let count = 0;
+    let releasedBeforeCleanup = false;
+    const task = editor.start('round', async (signal) => {
+      if (count++ < published) return;
+      signal.addEventListener('abort', () => {
+        releasedBeforeCleanup = editor.session.canWrite();
+      });
+      paused.resolve();
+      await release.promise;
+    });
+    if (published) await task.submit({ operations: [card, title] });
+    const pending = task.submit({ operations: [card] });
+    const queued = task.submit({ operations: [card] });
+    await paused.promise;
+    expect(() => editor.start('other')).toThrow('设计稿已有正在进行的任务');
+    task.stop();
+    expect(releasedBeforeCleanup).toBe(true);
+    expect(editor.state.editVersion).toBe(published);
+    expect(documentOf(editor.state)?.children).toHaveLength(published);
+    if (published) {
+      editor.state = undoInState(editor.state);
+      expect(documentOf(editor.state)?.children).toEqual([]);
+      editor.state = redoInState(editor.state);
+      expect(documentOf(editor.state)?.children).toMatchObject([
+        { children: [{ textStyle: title.element.textStyle }] },
+      ]);
+    }
+    const next = editor.start('round');
+    task.fail();
+    expect((await next.submit({ operations: [card] })).success).toBe(true);
+    const latest = editor.state;
+    release.resolve();
+    for (const result of await Promise.all([pending, queued])) {
+      expect(result).toMatchObject({
+        success: false,
+        error: { code: 'TASK_INACTIVE' },
+      });
+    }
+    expect(editor.state).toBe(latest);
+    expect(editor.session.canWrite()).toBe(false);
+    next.fail();
+    editor.start('restart').complete();
+  },
+);
+
 async function insertLoginCard(editor: ReturnType<typeof openEditor>) {
   const task = editor.start('login');
   const first = await task.submit({ operations: [card, title] });
   if (!first.success) throw new Error(first.error.message);
   return { task, references: first.references };
 }
+
+it('treats a cancelled executor as inactive and releases the lock on an execution failure', async () => {
+  const editor = openEditor();
+  const paused = Promise.withResolvers<void>();
+  const task = editor.start(
+    'cancel',
+    (signal) =>
+      new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason));
+        paused.resolve();
+      }),
+  );
+  const pending = task.submit({ operations: [card] });
+  await paused.promise;
+  task.stop();
+  await expect(pending).resolves.toMatchObject({
+    error: { code: 'TASK_INACTIVE' },
+  });
+  const failed = editor.start('failed', async () => {
+    throw new Error('执行失败');
+  });
+  await expect(failed.submit({ operations: [card] })).rejects.toThrow(
+    '执行失败',
+  );
+  expect(editor.session.canWrite()).toBe(true);
+  expect(editor.state.editVersion).toBe(0);
+  editor.start('next').complete();
+});
 
 function changeTitle(id: string) {
   return {

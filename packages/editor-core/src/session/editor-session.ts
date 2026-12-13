@@ -62,7 +62,7 @@ export interface ElementPreview {
 export type EditorCommand =
   | { type: 'select'; elementIds: readonly string[] }
   | { type: 'set-inspector-expanded'; expanded: boolean }
-  | { type: 'replace-document'; document: DesignDocument }
+  | { type: 'replace-document'; document: DesignDocument; writer?: symbol }
   | { type: 'transform-selection'; operation: ElementTransform }
   | {
       type: 'move-element';
@@ -162,8 +162,17 @@ export interface EditorSession {
   elementIdentity(id: string): symbol | undefined;
   /** Listens for published snapshots and returns an unsubscribe function. */
   subscribe(listener: (snapshot: EditorSnapshot) => void): () => void;
-  /** Publish edits normally. Finish returns true if it added an undo step. */
-  beginHistoryGroup(): { startRevision: number; finish(): boolean } | undefined;
+  /** Only this task's writer may publish until finish or session shutdown. */
+  beginWriteTask(onFinish?: () => void):
+    | {
+        readonly writer: symbol;
+        readonly startRevision: number;
+        finish(): void;
+      }
+    | undefined;
+  /** Without a writer, checks whether ordinary editing is available. */
+  canWrite(writer?: symbol): boolean;
+  stopWriteTask(): void;
   /** Whether an earlier design document snapshot can be restored. */
   canUndo(): boolean;
   /** Whether an undone design document snapshot can be restored again. */
@@ -316,7 +325,14 @@ export function createEditorSession(document: DesignDocument): EditorSession {
   let undoStack: DesignDocument[] = [];
   /** Documents superseded by undo, most recently undone last. */
   let redoStack: DesignDocument[] = [];
-  let historyGroup: { document: DesignDocument; revision: number } | undefined;
+  let historyGroup:
+    | {
+        document: DesignDocument;
+        revision: number;
+        writer: symbol;
+        onFinish?: () => void;
+      }
+    | undefined;
   /** Merged per-element patches behind the current preview; never history. */
   let previewPatches = new Map<string, ElementPatch>();
 
@@ -647,8 +663,37 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     return publishDocument(document);
   }
 
+  function stopWriteTask() {
+    const start = historyGroup;
+    if (!start) return;
+    historyGroup = undefined;
+    if (
+      snapshot.revision !== start.revision &&
+      !sameDocumentContent(start.document, snapshot.document)
+    ) {
+      recordEdit(start.document);
+    }
+    start.onFinish?.();
+  }
+
   return {
     dispatch(command) {
+      if (command.type === 'replace-document' && command.writer !== undefined) {
+        if (command.writer !== historyGroup?.writer) {
+          return invalid([
+            createDiagnostic('TASK_INACTIVE', '$', '任务已失效'),
+          ]);
+        }
+      } else if (
+        historyGroup &&
+        command.type !== 'select' &&
+        command.type !== 'set-inspector-expanded' &&
+        command.type !== 'set-document-path'
+      ) {
+        return invalid([
+          createDiagnostic('DOCUMENT_BUSY', '$', '设计稿已有正在进行的任务'),
+        ]);
+      }
       switch (command.type) {
         case 'select':
           return select(command.elementIds);
@@ -715,36 +760,33 @@ export function createEditorSession(document: DesignDocument): EditorSession {
       };
     },
 
-    beginHistoryGroup() {
-      if (historyGroup) return undefined;
+    beginWriteTask(onFinish) {
+      if (historyGroup || snapshot.previewDocument) return undefined;
       const start = {
         document: snapshot.document,
         revision: snapshot.revision,
+        writer: Symbol(),
+        onFinish,
       };
       historyGroup = start;
       return {
+        writer: start.writer,
         startRevision: start.revision,
         finish() {
-          if (historyGroup !== start) return false;
-          historyGroup = undefined;
-          if (
-            snapshot.revision !== start.revision &&
-            !sameDocumentContent(start.document, snapshot.document)
-          ) {
-            recordEdit(start.document);
-            return true;
-          }
-          return false;
+          if (historyGroup === start) stopWriteTask();
         },
       };
     },
 
+    stopWriteTask,
+    canWrite: (writer) => historyGroup?.writer === writer,
+
     canUndo() {
-      return undoStack.length > 0;
+      return !historyGroup && undoStack.length > 0;
     },
 
     canRedo() {
-      return redoStack.length > 0;
+      return !historyGroup && redoStack.length > 0;
     },
 
     selectors,

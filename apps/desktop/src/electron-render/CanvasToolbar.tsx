@@ -16,6 +16,7 @@ import type { CanvasCreationTool } from './canvas-engine';
 export type CanvasTool = 'pointer' | 'hand' | CanvasCreationTool;
 
 export interface CanvasToolbarProps {
+  writeLocked?: boolean;
   tool: CanvasTool;
   onToolChange: (tool: CanvasTool) => void;
   onClick?: MouseEventHandler<HTMLDivElement>;
@@ -28,6 +29,7 @@ const ACTIVE_BUTTON =
   'border border-[#E5E7EB] bg-[#F7F8FA] shadow-[0_1px_4px_#1118270D]';
 
 interface ToolButtonProps {
+  disabled?: boolean;
   active: boolean;
   label: string;
   testId: string;
@@ -36,6 +38,7 @@ interface ToolButtonProps {
 }
 
 function ToolButton({
+  disabled,
   active,
   label,
   testId,
@@ -48,6 +51,7 @@ function ToolButton({
         type="button"
         aria-label={label}
         aria-pressed={active}
+        disabled={disabled}
         data-testid={testId}
         onClick={onClick}
         className={`${RAIL_BUTTON} ${active ? ACTIVE_BUTTON : ''}`}
@@ -93,6 +97,7 @@ const SHAPE_MENU_ITEMS: readonly ShapeMenuItem[] = [
 ];
 
 export function CanvasToolbar({
+  writeLocked,
   tool,
   onToolChange,
   onClick,
@@ -139,6 +144,7 @@ export function CanvasToolbar({
             active={tool === shape.type}
             label={`${shape.label}工具`}
             testId={`tool-${shape.type}`}
+            disabled={writeLocked}
             onClick={() => selectShape(shape.type)}
           >
             <ShapeIcon size={16} strokeWidth={2} />
@@ -150,6 +156,7 @@ export function CanvasToolbar({
               aria-expanded={menuOpen}
               aria-haspopup="menu"
               data-testid="tool-expand"
+              disabled={writeLocked}
               onClick={() => setMenuOpen((open) => !open)}
               className="flex h-4 w-full cursor-pointer items-center justify-center rounded-md text-[#242424] transition-colors hover:bg-[#F7F8FA]"
             >
@@ -164,6 +171,7 @@ export function CanvasToolbar({
             active={tool === 'text'}
             label="文字工具"
             testId="tool-text"
+            disabled={writeLocked}
             onClick={() => changeTool('text')}
           >
             <Type size={16} strokeWidth={2} />
@@ -172,6 +180,7 @@ export function CanvasToolbar({
             active={tool === 'frame'}
             label="画框"
             testId="tool-frame"
+            disabled={writeLocked}
             onClick={() => changeTool('frame')}
           >
             <Frame size={16} strokeWidth={2} />
@@ -186,7 +195,7 @@ export function CanvasToolbar({
           </ToolButton>
         </div>
 
-        {menuOpen ? (
+        {menuOpen && !writeLocked ? (
           <div
             role="menu"
             aria-label="形状"

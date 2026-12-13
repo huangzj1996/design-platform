@@ -105,6 +105,7 @@ interface SidebarResizeStart {
 }
 
 export interface EditorProps {
+  writeLocked?: boolean;
   suggestions?: ElementSuggestionControls;
   document: DesignDocument | null;
   layout: DesignLayout | null;
@@ -179,6 +180,7 @@ export interface EditorProps {
  * floating canvas toolbar, zoom and pan, and the right inspector.
  */
 export function Editor({
+  writeLocked,
   suggestions,
   document,
   layout,
@@ -228,7 +230,8 @@ export function Editor({
 }: EditorProps) {
   const [tool, setTool] = useState<CanvasTool>('pointer');
   const [spaceHeld, setSpaceHeld] = useState(false);
-  const activeTool = spaceHeld ? 'hand' : tool;
+  const activeTool =
+    spaceHeld || tool === 'hand' ? 'hand' : writeLocked ? 'pointer' : tool;
   const creationTool =
     activeTool === 'pointer' || activeTool === 'hand' ? undefined : activeTool;
   const [viewport, setViewport] = useState<CanvasViewport>(
@@ -293,7 +296,9 @@ export function Editor({
     }
   });
   const emitSave = useEffectEvent(onSave);
-  const emitDelete = useEffectEvent(onDelete);
+  const emitDelete = useEffectEvent(() => {
+    if (!writeLocked) onDelete();
+  });
   const cancelCreation = useEffectEvent(() => {
     if (creationTool === undefined) {
       return false;
@@ -547,10 +552,10 @@ export function Editor({
           onTextCreationEnd={() => {
             setTool((current) => (current === 'text' ? 'pointer' : current));
           }}
-          onEditText={onEditText}
+          onEditText={writeLocked ? undefined : onEditText}
           onSelect={onSelect}
           onSelectMany={onSelectMany}
-          onDropElement={onDropElement}
+          onDropElement={writeLocked ? undefined : onDropElement}
           onPointerDown={startPan}
           onPointerMove={movePan}
           onPointerUp={endPan}
@@ -721,6 +726,7 @@ export function Editor({
                     className="min-h-0 flex-1 overflow-auto"
                   >
                     <LayerTree
+                      writeLocked={writeLocked}
                       document={document}
                       selectionIds={selectionIds}
                       collapsedLayerIds={collapsedLayerIds}
@@ -796,6 +802,7 @@ export function Editor({
             )}
           >
             <CanvasToolbar
+              writeLocked={writeLocked}
               tool={activeTool}
               onToolChange={setTool}
               onClick={focusCanvasAfterPointerClick}
@@ -860,6 +867,7 @@ export function Editor({
             layout !== null &&
             selectedElements.length > 0 ? (
               <PropertiesPanel
+                writeLocked={writeLocked}
                 document={document}
                 layout={layout}
                 previewDocument={previewDocument}

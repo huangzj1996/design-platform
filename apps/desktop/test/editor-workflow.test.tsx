@@ -11,7 +11,7 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { act } from 'react';
+import { act, createRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
   afterAll,
@@ -23,7 +23,11 @@ import {
   it,
   vi,
 } from 'vitest';
-import { App, type AppProps } from '../src/electron-render/App';
+import {
+  App,
+  type AppProps,
+  type StartLocalTask,
+} from '../src/electron-render/App';
 import { createDesignFile as createBlankDesignFile } from '../src/electron-main/create-design-file';
 import { readDesignFile } from '../src/electron-main/read-design-file';
 import { DesignFileSaver } from '../src/electron-main/save-design-file';
@@ -169,7 +173,11 @@ async function setOpenFile(filePath: string): Promise<void> {
 async function renderApp(
   props: Pick<
     AppProps,
-    'saveDelayMs' | 'renderLayerExport' | 'saveLayerExport' | 'loadImageAssets'
+    | 'saveDelayMs'
+    | 'renderLayerExport'
+    | 'saveLayerExport'
+    | 'loadImageAssets'
+    | 'taskRef'
   > = {},
 ): Promise<void> {
   root = createRoot(container);
@@ -553,6 +561,167 @@ describe('layer export from the property inspector', () => {
 });
 
 describe('desktop editing workflow', () => {
+  it('revokes both tasks before window close and retries the unsaved background design', async () => {
+    const first = await writeJson('first.json', frameWithText);
+    const second = await writeJson('second.json', frameWithText);
+    const taskRef = createRef<StartLocalTask>();
+    await setOpenFile(first);
+    await renderApp({ taskRef, saveDelayMs: 60_000 });
+    await clickButton('打开设计稿');
+    const background = await act(async () =>
+      taskRef.current!({ taskId: 'a', targets: 'document' }),
+    );
+    if (!background.ok) throw new Error(background.error.message);
+    await setOpenFile(second);
+    await clickButton('打开设计稿');
+    const foreground = await act(async () =>
+      taskRef.current!({ taskId: 'b', targets: 'document' }),
+    );
+    if (!foreground.ok) throw new Error(foreground.error.message);
+    const request = {
+      operations: [
+        { type: 'update', id: 'title', properties: { name: '保留标题' } },
+      ],
+    };
+    await act(async () => {
+      await background.submit(request);
+    });
+    failWrites = true;
+    await requestClose();
+    expect(confirmCloseCalls).toBe(0);
+    for (const task of [foreground, background]) {
+      expect(await task.submit(request)).toMatchObject({
+        error: { code: 'TASK_INACTIVE' },
+      });
+    }
+    failWrites = false;
+    await clickButton('重试保存');
+    expect(confirmCloseCalls).toBe(1);
+    expect(await readFile(first, 'utf8')).toContain('保留标题');
+    expect(await readFile(second, 'utf8')).not.toContain('保留标题');
+  });
+
+  it('stops the background design before saving, retries its close and ignores its late batch', async () => {
+    const first = await writeJson('background.json', frameWithText);
+    const second = await writeJson('foreground.json', frameWithText);
+    await setOpenFile(first);
+    const taskRef = createRef<StartLocalTask>();
+    await renderApp({ taskRef, saveDelayMs: 60_000 });
+    await clickButton('打开设计稿');
+    const paused = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    let stopping = false;
+    let count = 0;
+    const task = await act(async () =>
+      taskRef.current!(
+        { taskId: 'round', targets: 'document' },
+        async (signal) => {
+          if (++count === 1) return;
+          signal.addEventListener('abort', () => {
+            stopping = true;
+          });
+          paused.resolve();
+          await release.promise;
+        },
+      ),
+    );
+    if (!task.ok) throw new Error(task.error.message);
+    await setOpenFile(second);
+    await clickButton('打开设计稿');
+    await click(layerRow('title'));
+    await editCanvasText(canvas, container, 'title', '手动编辑');
+    const other = await act(async () =>
+      taskRef.current!({ taskId: 'round', targets: 'document' }),
+    );
+    if (!other.ok) throw new Error(other.error.message);
+    const title = (content: string) => ({
+      operations: [
+        { type: 'update', id: 'title', properties: { textStyle: { content } } },
+      ],
+    });
+    await act(async () => {
+      expect((await task.submit(title('后台提交'))).success).toBe(true);
+      expect((await other.submit(title('前台提交'))).success).toBe(true);
+    });
+    expect(sceneNode('title').text).toBe('前台提交');
+    const pending = task.submit(title('迟到提交'));
+    await paused.promise;
+    failWrites = true;
+    await click(
+      container.querySelector('[aria-label="关闭 background.json"]')!,
+    );
+    await settle();
+    expect(stopping).toBe(true);
+    expect(container.textContent).toContain('保存失败');
+    expect(sceneNode('title').text).toBe('后台提交');
+    failWrites = false;
+    await clickButton('重试保存');
+    expect(
+      container.querySelector('[aria-label="关闭 background.json"]'),
+    ).toBeNull();
+    expect(await readFile(first, 'utf8')).toContain('后台提交');
+    release.resolve();
+    expect(await pending).toMatchObject({
+      success: false,
+      error: { code: 'TASK_INACTIVE' },
+    });
+    expect(sceneNode('title').text).toBe('前台提交');
+    await act(async () => other.complete());
+    await clickButton('撤销');
+    expect(sceneNode('title').text).toBe('手动编辑');
+  });
+
+  it('keeps invalid input and commits corrected input before locking the design', async () => {
+    const filePath = await writeJson('draft.json', frameWithText);
+    await setOpenFile(filePath);
+    const taskRef = createRef<StartLocalTask>();
+    await renderApp({ taskRef });
+    await clickButton('打开设计稿');
+    await click(layerRow('title'));
+    await setInput('不透明度', '120');
+    await act(async () => {
+      expect(taskRef.current!({ taskId: 'invalid' })).toMatchObject({
+        ok: false,
+      });
+    });
+    expect(propertyInput('不透明度').value).toBe('120');
+    expect(container.textContent).toContain('输入无效');
+    await setInput('不透明度', '60');
+    const task = await act(async () => taskRef.current!({ taskId: 'style' }));
+    if (!task.ok) throw new Error(task.error.message);
+    expect(task.startRevision).toBe(1);
+    expect(propertyInput('不透明度').matches(':disabled')).toBe(true);
+    await act(async () => canvas.engine?.doubleClickText('title'));
+    expect(
+      container.querySelector('[data-testid="canvas-text-input"]'),
+    ).toBeNull();
+    expect(
+      layerRow('title')
+        .parentElement?.querySelector('button[aria-label^="隐藏"]')
+        ?.matches(':disabled'),
+    ).toBe(true);
+    await click(control('tool-frame'));
+    expect(control('tool-frame').getAttribute('aria-pressed')).not.toBe('true');
+    await click(control('tool-hand'));
+    expect(control('tool-hand').getAttribute('aria-pressed')).toBe('true');
+    await click(control('tool-pointer'));
+    await click(layerRow('caption'));
+    expect(propertyInput('不透明度').matches(':disabled')).toBe(true);
+    await act(async () => {
+      const response = await task.submit({
+        operations: [
+          { type: 'update', id: 'title', properties: { name: '已绑定标题' } },
+        ],
+      });
+      expect(response.success).toBe(true);
+      task.stop();
+    });
+    await click(layerRow('title'));
+    expect(propertyInput('不透明度').matches(':disabled')).toBe(false);
+    expect(propertyInput('不透明度').value).toBe('60');
+    expect(layerRow('title').textContent).toContain('已绑定标题');
+  });
+
   it('creates a blank file immediately and assigns distinct default names', async () => {
     await renderApp();
 

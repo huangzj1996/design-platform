@@ -425,6 +425,52 @@ describe('session.selectors', () => {
 });
 
 describe('session history', () => {
+  it('reserves writes for one task while allowing inspection and save paths', () => {
+    const session = createEditorSession(boundDocument);
+    move(session, 'chip', { x: 40 });
+    move(session, 'chip', { x: 60 });
+    session.dispatch({ type: 'undo' });
+    const task = session.beginWriteTask()!;
+    expect(task.startRevision).toBe(3);
+    expect(session.beginWriteTask()).toBeUndefined();
+    expect(session.canUndo()).toBe(false);
+    expect(session.canRedo()).toBe(false);
+    session.dispatch({ type: 'select', elementIds: ['chip'] });
+    session.dispatch({ type: 'set-inspector-expanded', expanded: false });
+    session.dispatch({ type: 'set-document-path', filePath: '/saved.json' });
+    const before = session.getSnapshot();
+    expect(before).toMatchObject({
+      selectedElementIds: ['chip'],
+      inspectorExpanded: false,
+      document: { filePath: '/saved.json' },
+    });
+    for (const command of [
+      { type: 'replace-document', document: boundDocument },
+      { type: 'delete-selection' },
+      { type: 'move-element', elementId: 'chip', position: { x: 80 } },
+      { type: 'preview-element', elementId: 'chip', patch: { x: 80 } },
+      { type: 'undo' },
+      { type: 'redo' },
+    ] as const) {
+      expect(session.dispatch(command)).toMatchObject({
+        ok: false,
+        diagnostics: [{ code: 'DOCUMENT_BUSY' }],
+      });
+      expect(session.getSnapshot()).toBe(before);
+    }
+    task.finish();
+    expect(session.canUndo()).toBe(true);
+    expect(session.canRedo()).toBe(true);
+    expect(
+      session.dispatch({
+        type: 'replace-document',
+        document: boundDocument,
+        writer: task.writer,
+      }),
+    ).toMatchObject({ ok: false, diagnostics: [{ code: 'TASK_INACTIVE' }] });
+    expect(session.getSnapshot()).toBe(before);
+  });
+
   function childrenOf(
     session: EditorSession,
     snapshot: EditorSnapshot,

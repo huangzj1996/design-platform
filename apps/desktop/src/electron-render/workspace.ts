@@ -379,17 +379,18 @@ export function applyCreateToWorkspace(
 }
 
 /**
- * Applies a successful save to the active project. Saving an imported draft
+ * Applies a successful save to its original project. Saving an imported draft
  * moves its tab label and home record from the Pencil source to the assigned
  * design file.
  */
-export function applySaveToActiveProject(
+export function applySaveToProject(
   workspace: WorkspaceState,
+  projectId: string,
   result: Extract<SaveDesignFileResult, { status: 'saved' | 'skipped' }>,
   savedVersion: number,
 ): WorkspaceState {
-  const project = activeProjectOf(workspace);
-  if (project === null) {
+  const project = workspace.projects.find((tab) => tab.id === projectId);
+  if (!project) {
     return workspace;
   }
   const previousPath = projectPath(project);

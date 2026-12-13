@@ -3,10 +3,13 @@ import {
   createEditorSession,
 } from '@design-ai/editor-core';
 import { expect, it } from 'vitest';
-import { createDesignBatchSubmitter } from '../src';
+import { applyDesignOperationBatch, createDesignBatchSubmitter } from '../src';
 import { card, title } from './login-card';
 
-function bind(session: ReturnType<typeof createEditorSession>) {
+function bind(
+  session: ReturnType<typeof createEditorSession>,
+  beforePublish?: () => Promise<void>,
+) {
   const task = {
     windowId: 'main',
     sessionId: 'draft',
@@ -14,8 +17,28 @@ function bind(session: ReturnType<typeof createEditorSession>) {
     scope: 'document' as const,
     session,
   };
-  return createDesignBatchSubmitter(task, () => task);
+  return createDesignBatchSubmitter(task, () => task, undefined, {
+    beforePublish,
+  });
 }
+
+it('rejects unowned local writes while the session belongs to a task', async () => {
+  const session = createEditorSession(createBlankDocument());
+  const before = session.getSnapshot();
+  const other = bind(session);
+  const task = session.beginWriteTask()!;
+  const busy = {
+    success: false,
+    revision: 0,
+    error: { code: 'DOCUMENT_BUSY' },
+  };
+  expect(
+    applyDesignOperationBatch(session, { operations: [card] }),
+  ).toMatchObject(busy);
+  expect(await other({ operations: [card] })).toMatchObject(busy);
+  expect(session.getSnapshot()).toBe(before);
+  task.finish();
+});
 
 it('publishes the complete login card once with the IDs returned for both references', async () => {
   const original = createBlankDocument();
@@ -52,14 +75,25 @@ it('publishes the complete login card once with the IDs returned for both refere
 
 it('rejects a stale candidate and starts the next queued batch from the newer revision', async () => {
   const session = createEditorSession(createBlankDocument());
-  const submit = bind(session);
+  let pause!: () => void;
+  let resume!: () => void;
+  const paused = new Promise<void>((resolve) => {
+    pause = resolve;
+  });
+  const released = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const submit = bind(session, () => {
+    pause();
+    return released;
+  });
   const stale = submit({ operations: [card, title] });
   const retry = submit({
     operations: [
       { type: 'update', id: 'existing', properties: { name: '保留' } },
     ],
   });
-  await Promise.resolve();
+  await paused;
   session.dispatch({
     type: 'replace-document',
     document: {
@@ -67,6 +101,7 @@ it('rejects a stale candidate and starts the next queued batch from the newer re
       children: [{ id: 'existing', type: 'frame', width: 100, height: 100 }],
     },
   });
+  resume();
   expect(await stale).toStrictEqual({
     success: false,
     revision: 0,

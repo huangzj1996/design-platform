@@ -14,6 +14,13 @@ export function createDesignBatchSubmitter(
   binding: DesignTaskBinding,
   activeTask: ActiveTaskLookup,
   onCommit?: (snapshot: EditorSnapshot) => void,
+  {
+    writer,
+    beforePublish,
+  }: {
+    writer?: symbol;
+    beforePublish?: () => Promise<void>;
+  } = {},
 ) {
   const { windowId, sessionId, taskId, scope, session, bodyReferences } =
     binding;
@@ -63,10 +70,18 @@ export function createDesignBatchSubmitter(
               );
         return prepareBatch(session.getSnapshot(), parsed, roots);
       })
-      .then((batch) => {
-        if ('success' in batch) return batch;
+      .then(async (batch) => {
+        if (!('success' in batch) && beforePublish && isActive()) {
+          try {
+            await beforePublish();
+          } catch (error) {
+            if (!isActive()) return inactive(batch.revision);
+            throw error;
+          }
+        }
         if (!isActive()) return inactive(batch.revision);
-        const response = publishBatch(session, batch);
+        if ('success' in batch) return batch;
+        const response = publishBatch(session, batch, writer);
         if (response.success && response.revision !== batch.revision) {
           onCommit?.(session.getSnapshot());
         }

@@ -7,8 +7,6 @@ import {
   bindDesignTask,
   createDesignBatchSubmitter,
   invalidDocumentError,
-  type ActiveTaskLookup,
-  type DesignTaskBinding,
   type DesignTaskInput,
 } from '@design-ai/design-tools';
 import {
@@ -260,8 +258,14 @@ type UpdateEditor = (update: (state: EditorState) => EditorState) => void;
 export function startEditorTask(
   input: DesignTaskInput,
   updateEditor: UpdateEditor,
+  beforePublish?: (signal: AbortSignal) => Promise<void>,
 ) {
   const { session } = input;
+  const busy = {
+    ok: false,
+    error: { code: 'DOCUMENT_BUSY', message: '设计稿已有正在进行的任务' },
+  } as const;
+  if (!session.canWrite()) return busy;
   const preview = session.dispatch({ type: 'commit-preview' });
   if (!preview.ok || preview.changed) {
     updateEditor((state) =>
@@ -279,51 +283,39 @@ export function startEditorTask(
   const bound = bindDesignTask(input);
   if (!bound.ok) return bound;
   const { binding } = bound;
-  const history = session.beginHistoryGroup();
-  if (!history) {
-    return {
-      ok: false,
-      error: { code: 'DOCUMENT_BUSY', message: '设计稿已有正在进行的任务' },
-    } as const;
-  }
-  let active = true;
-  const submit = createEditorBatchSubmitter(
+  const controller = new AbortController();
+  const refreshControls = () =>
+    updateEditor((state) => (state.session === session ? { ...state } : state));
+  const task = session.beginWriteTask(() => {
+    controller.abort();
+    refreshControls();
+  });
+  if (!task) return busy;
+  refreshControls();
+  const submit = createDesignBatchSubmitter(
     binding,
-    () => (active ? binding : undefined),
-    updateEditor,
-  );
-  const finish = () => {
-    if (!active) return;
-    active = false;
-    if (history.finish()) {
-      // Refresh undo/redo controls without scheduling another save.
+    () => (session.canWrite(task.writer) ? binding : undefined),
+    (snapshot) =>
       updateEditor((state) =>
-        state.session === session ? { ...state } : state,
-      );
-    }
-  };
+        state.session === session ? markEdited(state, snapshot) : state,
+      ),
+    {
+      writer: task.writer,
+      beforePublish: beforePublish && (() => beforePublish(controller.signal)),
+    },
+  );
   return {
     ok: true,
-    startRevision: history.startRevision,
-    submit,
-    complete: finish,
-    stop: finish,
-    fail: finish,
+    startRevision: task.startRevision,
+    submit: (request: unknown) =>
+      submit(request).catch((error: unknown) => {
+        task.finish();
+        throw error;
+      }),
+    complete: task.finish,
+    stop: task.finish,
+    fail: task.finish,
   } as const;
-}
-
-/** Feed committed batches into the bound tab's existing autosave state. */
-export function createEditorBatchSubmitter(
-  binding: DesignTaskBinding,
-  activeTask: ActiveTaskLookup,
-  updateEditor: UpdateEditor,
-) {
-  const { session } = binding;
-  return createDesignBatchSubmitter(binding, activeTask, (snapshot) => {
-    updateEditor((state) =>
-      state.session === session ? markEdited(state, snapshot) : state,
-    );
-  });
 }
 
 /**
@@ -576,6 +568,7 @@ export function previewPropertiesInState(
 
 /** Commits the accumulated property preview as exactly one undo step. */
 export function commitPreviewInState(state: EditorState): EditorState {
+  if (!state.snapshot?.previewDocument) return state;
   return applyDocumentCommand(
     state,
     { type: 'commit-preview' },
