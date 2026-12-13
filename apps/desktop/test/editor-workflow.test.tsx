@@ -560,6 +560,365 @@ describe('layer export from the property inspector', () => {
   });
 });
 
+describe('local JSON tasks in the desktop editor', () => {
+  const card = {
+    type: 'insert',
+    ref: 'card',
+    parentId: null,
+    element: {
+      type: 'frame',
+      name: '登录卡片',
+      width: 360,
+      height: 180,
+      layout: 'vertical',
+      padding: 24,
+    },
+  };
+  const title = {
+    type: 'insert',
+    ref: 'title',
+    parentId: '@card',
+    element: {
+      type: 'text',
+      name: '标题',
+      textStyle: { content: '欢迎回来', fontSize: 24 },
+    },
+  };
+
+  it('keeps identities and selection across edits, then limits the next task to the selected copy', async () => {
+    await setOpenFile(await writeJson('login.json', frameWithText));
+    const taskRef = createRef<StartLocalTask>();
+    await renderApp({ taskRef, saveDelayMs: 60_000 });
+    await clickButton('打开设计稿');
+    await click(layerRow('title'));
+    const task = await act(async () =>
+      taskRef.current!({ taskId: 'duplicate', targets: 'document' }),
+    );
+    if (!task.ok) throw new Error(task.error.message);
+    const first = await act(async () =>
+      task.submit({
+        operations: [
+          {
+            type: 'update',
+            id: 'title',
+            properties: {
+              name: '新标题',
+              textStyle: { content: '登录', fontSize: 30 },
+            },
+          },
+          {
+            type: 'copy',
+            id: 'main',
+            parentId: null,
+            ref: 'copy',
+            overrides: { name: '副本' },
+          },
+        ],
+      }),
+    );
+    if (!first.success) throw new Error(first.error.message);
+    const { copy } = first.references;
+    const roots = () => canvas.engine?.scene?.roots.map((node) => node.id);
+    expect(roots()).toEqual(['main', copy]);
+    const copyTitle = sceneNode(copy).children[0].id;
+    expect(copyTitle).not.toBe('title');
+    expect(sceneNode(copyTitle).text).toBe('登录');
+    expect(layerRow('title').textContent).toContain('新标题');
+    expect(canvas.engine?.selection?.id).toBe('title');
+    expect(propertyInput('字号').value).toBe('30');
+    await click(layerRow(copyTitle));
+    const next = await act(async () =>
+      task.submit({
+        operations: [
+          { type: 'move', id: copy, parentId: null, index: 0 },
+          { type: 'replace', id: copyTitle, element: title.element },
+          { type: 'delete', id: 'caption' },
+        ],
+      }),
+    );
+    expect(next.success).toBe(true);
+    expect(roots()).toEqual([copy, 'main']);
+    expect(sceneNode(copy).children[0].id).toBe(copyTitle);
+    expect(sceneNode(copyTitle).text).toBe('欢迎回来');
+    expect(layerRow(copyTitle).getAttribute('aria-pressed')).toBe('true');
+    expect(canvas.engine?.selection?.id).toBe(copyTitle);
+    expect(propertyInput('字号').value).toBe('24');
+    expect(container.querySelector('[data-layer-id="caption"]')).toBeNull();
+    expect(sceneNode('main').children.map((child) => child.id)).toEqual([
+      'title',
+    ]);
+    await act(async () => task.complete());
+    await clickButton('撤销');
+    expect(roots()).toEqual(['main']);
+    expect(sceneNode('title').text).toBe('旧标题');
+    expect(sceneNode('caption').text).toBe('说明文字');
+    await clickButton('重做');
+    expect(roots()).toEqual([copy, 'main']);
+    expect(sceneNode(copyTitle).text).toBe('欢迎回来');
+
+    await click(layerRow(copyTitle));
+    await editCanvasText(canvas, container, copyTitle, '手动输入');
+    await click(layerRow(copy));
+    const local = await act(async () =>
+      taskRef.current!({ taskId: 'local', referenceIds: ['main'] }),
+    );
+    if (!local.ok) throw new Error(local.error.message);
+    await click(layerRow('title'));
+    const update = {
+      type: 'update',
+      id: copyTitle,
+      properties: { textStyle: { content: '下一轮' } },
+    };
+    expect(buttonByText('撤销').disabled).toBe(true);
+    expect(buttonByText('重做').disabled).toBe(true);
+    for (const [id, width, code] of [
+      ['main', 420, 'OUT_OF_EDIT_SCOPE'],
+      [copy, '$missing', 'INVALID_DOCUMENT'],
+    ] as const) {
+      const rejected = await act(async () =>
+        local.submit({
+          operations: [update, { type: 'update', id, properties: { width } }],
+        }),
+      );
+      expect(rejected).toMatchObject({
+        success: false,
+        revision: local.startRevision,
+        error: { code },
+      });
+      expect(sceneNode(copyTitle).text).toBe('手动输入');
+      expect(sceneNode('main').box.width).toBe(400);
+      expect(layerRow('title').getAttribute('aria-pressed')).toBe('true');
+      expect(propertyInput('字号').value).toBe('30');
+    }
+    const corrected = await act(async () =>
+      local.submit({
+        operations: [
+          update,
+          { type: 'copy', id: 'title', parentId: copy, ref: 'reference' },
+        ],
+      }),
+    );
+    if (!corrected.success) throw new Error(corrected.error.message);
+    expect(sceneNode(corrected.references.reference).text).toBe('登录');
+    expect(sceneNode(copyTitle).text).toBe('下一轮');
+    expect(sceneNode('title').text).toBe('登录');
+    await act(async () => local.fail());
+    await clickButton('撤销');
+    expect(sceneNode(copyTitle).text).toBe('手动输入');
+  });
+
+  it('retries a failed autosave and reopens the committed tree with hidden layers and bindings', async () => {
+    const variables = { greeting: { type: 'string', value: '欢迎回来' } };
+    const filePath = await writeJson('retry.json', {
+      ...frameWithText,
+      variables,
+    });
+    await setOpenFile(filePath);
+    const taskRef = createRef<StartLocalTask>();
+    await renderApp({ taskRef, saveDelayMs: 0 });
+    await clickButton('打开设计稿');
+    const task = await act(async () =>
+      taskRef.current!({ taskId: 'save', targets: 'document' }),
+    );
+    if (!task.ok) throw new Error(task.error.message);
+    failWrites = true;
+    const result = await act(async () =>
+      task.submit({
+        operations: [
+          { type: 'update', id: 'title', properties: { enabled: false } },
+          {
+            type: 'update',
+            id: 'caption',
+            properties: { textStyle: { content: '$greeting', fontSize: 18 } },
+          },
+        ],
+      }),
+    );
+    expect(result).toMatchObject({ success: true, revision: 1 });
+    await settle();
+    expect(control('save-error').textContent).toContain('磁盘已满');
+    expect(await readFile(filePath, 'utf8')).toContain('说明文字');
+    const checkLayout = () => {
+      expect(sceneNode('main').children.map((child) => child.id)).toEqual([
+        'caption',
+      ]);
+      expect(sceneNode('caption')).toMatchObject({
+        text: '欢迎回来',
+        box: { x: 16, y: 16 },
+      });
+      expect(layerRow('title').textContent).toContain('旧标题');
+    };
+    checkLayout();
+    await requestClose();
+    expect(confirmCloseCalls).toBe(0);
+    expect(await task.submit({ operations: [card] })).toMatchObject({
+      error: { code: 'TASK_INACTIVE' },
+    });
+    failWrites = false;
+    await clickButton('重试保存');
+    expect(confirmCloseCalls).toBe(1);
+    expect(writeLog.map(savedFileAsText)).toMatchObject([
+      {
+        variables,
+        children: [
+          {
+            id: 'main',
+            layout: 'vertical',
+            gap: 8,
+            children: [
+              { id: 'title', enabled: false, textStyle: { content: '旧标题' } },
+              {
+                id: 'caption',
+                textStyle: { content: '$greeting', fontSize: 18 },
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+    await act(async () => root.unmount());
+    await setOpenFile(filePath);
+    await renderApp({ taskRef });
+    await clickButton('打开设计稿');
+    checkLayout();
+    await click(layerRow('caption'));
+    expect(propertyInput('字号').value).toBe('18');
+    await setInput('字号', '20');
+    await pressKey('字号', 'Enter');
+    expect(sceneNode('caption').node).toMatchObject({ fontSize: 20 });
+    await pressSaveShortcut();
+    expect(savedFileAsText(await readFile(filePath, 'utf8'))).toMatchObject({
+      variables,
+      children: [
+        {
+          children: [
+            { enabled: false },
+            { textStyle: { content: '$greeting', fontSize: 20 } },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('leaves a blank design clean for missing references, no changes and a stop before publish', async () => {
+    const saves: SaveDesignFileInput[] = [];
+    saveDesignFile = (input) => {
+      saves.push(input);
+      return saver.save(input);
+    };
+    const taskRef = createRef<StartLocalTask>();
+    const paused = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    await renderApp({ taskRef, saveDelayMs: 0 });
+    await clickButton('新建设计稿');
+    const task = await act(async () =>
+      taskRef.current!({ taskId: 'new', targets: 'document' }, async () => {
+        paused.resolve();
+        await release.promise;
+      }),
+    );
+    if (!task.ok) throw new Error(task.error.message);
+    expect(
+      taskRef.current!({ taskId: 'other', targets: 'document' }),
+    ).toMatchObject({
+      error: { code: 'DOCUMENT_BUSY' },
+    });
+    expect(
+      await task.submit({
+        operations: [card, { ...title, parentId: '@missing' }],
+      }),
+    ).toMatchObject({
+      success: false,
+      revision: 0,
+      error: { code: 'INVALID_REFERENCE' },
+    });
+    const pending = task.submit({ operations: [card, title] });
+    await paused.promise;
+    expect(control('canvas').textContent).toContain('空白设计稿');
+    expect(control('layer-tree').textContent).toContain('还没有元素');
+    await act(async () => task.stop());
+    release.resolve();
+    expect(await pending).toMatchObject({ error: { code: 'TASK_INACTIVE' } });
+    const next = await act(async () =>
+      taskRef.current!({ taskId: 'unchanged', targets: 'document' }),
+    );
+    if (!next.ok) throw new Error(next.error.message);
+    const result = await act(async () =>
+      next.submit({ operations: [card, { type: 'delete', id: '@card' }] }),
+    );
+    expect(result).toMatchObject({ success: true, revision: 0 });
+    await act(async () => next.complete());
+    await settle();
+    expect(buttonByText('撤销').disabled).toBe(true);
+    expect(control('canvas').textContent).toContain('空白设计稿');
+    expect(saves).toEqual([]);
+  });
+
+  it('shows and saves only the first batch after a rejected move and stop', async () => {
+    const taskRef = createRef<StartLocalTask>();
+    await renderApp({ taskRef, saveDelayMs: 60_000 });
+    await clickButton('新建设计稿');
+    const task = await act(async () =>
+      taskRef.current!({ taskId: 'login', targets: 'document' }),
+    );
+    if (!task.ok) throw new Error(task.error.message);
+    const first = await act(async () =>
+      task.submit({ operations: [card, title] }),
+    );
+    if (!first.success) throw new Error(first.error.message);
+    const { card: frame, title: id } = first.references;
+    expect(layerRow(frame).textContent).toContain('登录卡片');
+    await click(layerRow(id));
+    const assertTitle = () => {
+      expect(sceneNode(frame).children.map((child) => child.id)).toEqual([id]);
+      expect(sceneNode(id).text).toBe('欢迎回来');
+      expect(canvas.engine?.selection?.id).toBe(id);
+      expect(layerRow(id).textContent).toContain('标题');
+      expect(layerRow(id).getAttribute('aria-pressed')).toBe('true');
+      expect(propertyInput('字号').value).toBe('24');
+    };
+    assertTitle();
+    expect(
+      await act(async () =>
+        task.submit({
+          operations: [
+            {
+              type: 'update',
+              id,
+              properties: { textStyle: { content: '登录' } },
+            },
+            { type: 'move', id: frame, parentId: frame },
+          ],
+        }),
+      ),
+    ).toMatchObject({
+      success: false,
+      revision: first.revision,
+      error: {
+        code: 'INVALID_PARENT',
+        operationIndex: 1,
+        path: '$.operations[1].parentId',
+      },
+    });
+    await act(async () => task.stop());
+    assertTitle();
+    await pressSaveShortcut();
+    expect(writeLog.map(savedFileAsText)).toMatchObject([
+      {
+        children: [
+          { id: frame, children: [{ id, textStyle: title.element.textStyle }] },
+        ],
+      },
+    ]);
+    await clickButton('撤销');
+    expect(control('canvas').textContent).toContain('空白设计稿');
+    expect(control('layer-tree').textContent).toContain('还没有元素');
+    await clickButton('重做');
+    await click(layerRow(id));
+    assertTitle();
+  });
+});
+
 describe('desktop editing workflow', () => {
   it('revokes both tasks before window close and retries the unsaved background design', async () => {
     const first = await writeJson('first.json', frameWithText);
