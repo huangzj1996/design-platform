@@ -3,10 +3,16 @@ import { expect, it } from 'vitest';
 import {
   applyOpenResult,
   applySaveFailure,
-  createEditorBatchSubmitter,
+  applySaveResult,
+  canUndoOf,
   documentOf,
   initialEditorState,
+  previewPropertiesInState,
+  redoInState,
+  renameElementInState,
   selectElement,
+  startEditorTask,
+  undoInState,
 } from '../src/electron-render/editor-state';
 
 const card = {
@@ -29,28 +35,230 @@ const title = {
   },
 };
 
-it('schedules only committed snapshots for autosave and keeps disk failures separate from batch retries', async () => {
-  let state = applyOpenResult(initialEditorState, {
+function openEditor(document = createBlankDocument()) {
+  const state = applyOpenResult(initialEditorState, {
     status: 'opened',
     filePath: '/designs/login.json',
-    document: createBlankDocument(),
+    document,
   });
   const { session } = state;
   if (!session) throw new Error('Expected an open document');
-  const task = {
-    windowId: 'main',
-    sessionId: 'login',
-    taskId: 'round',
-    scope: 'document' as const,
+  const editor = {
     session,
-  };
-  const submit = createEditorBatchSubmitter(
-    task,
-    () => task,
-    (update) => {
-      state = update(state);
+    state,
+    canUndo: canUndoOf(state),
+    start(taskId: string) {
+      const task = startEditorTask(
+        {
+          windowId: 'main',
+          sessionId: 'login',
+          session,
+          taskId,
+          targets: 'document',
+        },
+        (update) => {
+          const next = update(editor.state);
+          if (next !== editor.state) editor.canUndo = canUndoOf(next);
+          editor.state = next;
+        },
+      );
+      if (!task.ok) throw new Error(task.error.message);
+      return task;
     },
+  };
+  return editor;
+}
+
+it.each(['complete', 'stop', 'fail'] as const)(
+  'undoes both published batches together and redoes only the final title after %s',
+  async (end) => {
+    const editor = openEditor();
+    const blank = documentOf(editor.state);
+    const task = editor.start('login');
+    const first = await task.submit({ operations: [card, title] });
+    if (!first.success) throw new Error(first.error.message);
+    expect(editor.state).toMatchObject({ dirty: true, editVersion: 1 });
+    expect(documentOf(editor.state)?.children).toMatchObject([
+      { children: [{ textStyle: title.element.textStyle }] },
+    ]);
+    const update = {
+      type: 'update',
+      id: first.references.title,
+      properties: { textStyle: { content: '登录' } },
+    };
+    expect(await task.submit({ operations: [update] })).toMatchObject({
+      success: true,
+      revision: 2,
+    });
+    const final = documentOf(editor.state);
+    expect(final?.children).toMatchObject([
+      { children: [{ textStyle: { content: '登录', fontSize: 24 } }] },
+    ]);
+    task[end]();
+    expect(editor.canUndo).toBe(true);
+    expect(editor.state.editVersion).toBe(2);
+    editor.state = undoInState(editor.state);
+    expect(documentOf(editor.state)).toEqual(blank);
+    expect(editor.session.canUndo()).toBe(false);
+    editor.state = redoInState(editor.state);
+    expect(documentOf(editor.state)).toEqual(final);
+    expect(editor.session.canRedo()).toBe(false);
+  },
+);
+
+it('stops after an invalid second batch and restores only the saved first batch', async () => {
+  const editor = openEditor();
+  const task = editor.start('login');
+  const first = await task.submit({ operations: [card, title] });
+  if (!first.success) throw new Error(first.error.message);
+  const filePath = '/designs/saved.json';
+  editor.state = applySaveResult(
+    editor.state,
+    { status: 'saved', filePath, fingerprint: 'card' },
+    1,
   );
+  const saved = editor.state;
+  const { card: frame, title: id } = first.references;
+  expect(
+    await task.submit({
+      operations: [
+        { type: 'update', id, properties: { textStyle: { content: '登录' } } },
+        { type: 'move', id: frame, parentId: frame },
+      ],
+    }),
+  ).toMatchObject({
+    success: false,
+    revision: 1,
+    error: { code: 'INVALID_PARENT' },
+  });
+  task.stop();
+  expect(editor.state).toMatchObject({ dirty: false, editVersion: 1 });
+  expect(documentOf(editor.state)).toBe(documentOf(saved));
+  editor.state = undoInState(editor.state);
+  expect(documentOf(editor.state)).toEqual({
+    ...createBlankDocument(),
+    filePath,
+  });
+  expect(editor.session.canUndo()).toBe(false);
+  editor.state = redoInState(editor.state);
+  expect(documentOf(editor.state)).toEqual(documentOf(saved));
+  expect(editor.session.canRedo()).toBe(false);
+});
+
+const button = {
+  id: 'button',
+  type: 'rectangle' as const,
+  cornerRadius: 4,
+  width: 120,
+  height: 40,
+};
+
+it('commits the hand-edited title before styling the button in two independent tasks', async () => {
+  const original = {
+    id: 'title',
+    type: 'text' as const,
+    textStyle: title.element.textStyle,
+  };
+  const editor = openEditor({
+    ...createBlankDocument(),
+    children: [original, button],
+  });
+  const textStyle = { ...original.textStyle, content: '手动修改的标题' };
+  editor.state = previewPropertiesInState(editor.state, [
+    { elementId: original.id, patch: { textStyle } },
+  ]);
+  const style = editor.start('style');
+  expect(style.startRevision).toBe(1);
+  expect(editor.state).toMatchObject({
+    dirty: true,
+    editVersion: 1,
+    snapshot: { previewDocument: null },
+  });
+  const manual = { ...original, textStyle };
+  expect(documentOf(editor.state)?.children).toEqual([manual, button]);
+  const fill = [{ type: 'color', color: '#102030' }];
+  expect(
+    await style.submit({
+      operations: [{ type: 'update', id: button.id, properties: { fill } }],
+    }),
+  ).toMatchObject({ success: true, revision: 2 });
+  style.complete();
+  const round = editor.start('radius');
+  expect(round.startRevision).toBe(2);
+  expect(
+    await round.submit({
+      operations: [
+        { type: 'update', id: button.id, properties: { cornerRadius: 12 } },
+      ],
+    }),
+  ).toMatchObject({ success: true, revision: 3 });
+  round.complete();
+  expect(documentOf(editor.state)?.children).toEqual([
+    manual,
+    { ...button, fill, cornerRadius: 12 },
+  ]);
+  editor.state = undoInState(editor.state);
+  expect(documentOf(editor.state)?.children).toEqual([
+    manual,
+    { ...button, fill },
+  ]);
+  editor.state = undoInState(editor.state);
+  expect(documentOf(editor.state)?.children).toEqual([manual, button]);
+  editor.state = undoInState(editor.state);
+  expect(documentOf(editor.state)?.children).toEqual([original, button]);
+  expect(editor.session.canUndo()).toBe(false);
+});
+
+const radius = {
+  type: 'update',
+  id: button.id,
+  properties: { cornerRadius: 4 },
+};
+
+it.each([
+  { scenario: 'empty', operations: [], revision: 2 },
+  {
+    scenario: 'failed',
+    operations: [{ ...radius, id: 'missing' }],
+    revision: 2,
+  },
+  { scenario: 'unchanged', operations: [radius], revision: 2 },
+  {
+    scenario: 'cancelled across batches',
+    operations: [
+      { type: 'update', id: button.id, unset: ['cornerRadius'] },
+      radius,
+    ],
+    revision: 4,
+  },
+])(
+  'keeps redo when the task is $scenario',
+  async ({ scenario, operations, revision }) => {
+    const editor = openEditor({ ...createBlankDocument(), children: [button] });
+    editor.state = renameElementInState(editor.state, button.id, '确认');
+    editor.state = undoInState(editor.state);
+    expect(editor.session.canRedo()).toBe(true);
+    const task = editor.start('radius');
+    for (const operation of operations) {
+      const result = await task.submit({ operations: [operation] });
+      expect(result.success).toBe(scenario !== 'failed');
+    }
+    task.complete();
+    expect(editor.state.snapshot?.revision).toBe(revision);
+    expect(documentOf(editor.state)?.children).toEqual([button]);
+    expect(editor.session.canUndo()).toBe(false);
+    expect(editor.session.canRedo()).toBe(true);
+    editor.state = redoInState(editor.state);
+    expect(documentOf(editor.state)?.children).toEqual([
+      { ...button, name: '确认' },
+    ]);
+  },
+);
+
+it('schedules only committed snapshots for autosave and keeps disk failures separate from batch retries', async () => {
+  const editor = openEditor();
+  const { session } = editor;
+  const { submit, complete } = editor.start('round');
   const missing = await submit({
     operations: [card, { ...title, parentId: '@missing' }],
   });
@@ -63,8 +271,8 @@ it('schedules only committed snapshots for autosave and keeps disk failures sepa
       path: '$.operations[1].parentId',
     },
   });
-  expect(state).toMatchObject({ dirty: false, editVersion: 0 });
-  expect(documentOf(state)?.children).toEqual([]);
+  expect(editor.state).toMatchObject({ dirty: false, editVersion: 0 });
+  expect(documentOf(editor.state)?.children).toEqual([]);
   expect(session.canUndo()).toBe(false);
 
   const first = await submit({ operations: [card, title] });
@@ -74,9 +282,9 @@ it('schedules only committed snapshots for autosave and keeps disk failures sepa
     summary: { created: 2, updated: 0, deleted: 0 },
   });
   const { card: frame, title: id } = first.references;
-  expect(state).toMatchObject({ dirty: true, editVersion: 1 });
-  state = selectElement(state, id);
-  const pending = state;
+  expect(editor.state).toMatchObject({ dirty: true, editVersion: 1 });
+  editor.state = selectElement(editor.state, id);
+  const pending = editor.state;
   const update = {
     type: 'update',
     id,
@@ -96,13 +304,13 @@ it('schedules only committed snapshots for autosave and keeps disk failures sepa
       message: expect.any(String),
     },
   });
-  expect(state).toBe(pending);
+  expect(editor.state).toBe(pending);
   expect(session.getSnapshot()).toBe(pending.snapshot);
-  expect(documentOf(state)?.children).toMatchObject([
+  expect(documentOf(editor.state)?.children).toMatchObject([
     { id: frame, children: [{ id, textStyle: title.element.textStyle }] },
   ]);
 
-  state = applySaveFailure(state, [
+  editor.state = applySaveFailure(editor.state, [
     { code: 'save_failed', path: '$', message: '磁盘写入失败' },
   ]);
   expect(await submit({ operations: [update] })).toMatchObject({
@@ -110,21 +318,24 @@ it('schedules only committed snapshots for autosave and keeps disk failures sepa
     revision: 2,
     summary: { created: 0, updated: 1, deleted: 0 },
   });
-  expect(state).toMatchObject({
+  expect(editor.state).toMatchObject({
     dirty: true,
     editVersion: 2,
     saveStatus: 'error',
     snapshot: { selectedElementIds: [id] },
   });
-  expect(documentOf(state)?.children).toMatchObject([
+  expect(documentOf(editor.state)?.children).toMatchObject([
     { children: [{ textStyle: { content: '登录', fontSize: 24 } }] },
   ]);
 
-  const pendingRetry = state;
+  const pendingRetry = editor.state;
   expect(await submit({ operations: [update] })).toMatchObject({
     success: true,
     revision: 2,
     summary: { created: 0, updated: 0, deleted: 0 },
   });
-  expect(state).toBe(pendingRetry);
+  expect(editor.state).toBe(pendingRetry);
+  complete();
+  editor.state = undoInState(editor.state);
+  expect(documentOf(editor.state)?.children).toEqual([]);
 });

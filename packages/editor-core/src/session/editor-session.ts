@@ -1,6 +1,7 @@
 import {
   createDiagnostic,
   DiagnosticCodes,
+  isPlainObject,
   layoutIssueToDiagnostic,
   rememberVisibilityLayout,
   resolveVisibilityLayout,
@@ -161,6 +162,8 @@ export interface EditorSession {
   elementIdentity(id: string): symbol | undefined;
   /** Listens for published snapshots and returns an unsubscribe function. */
   subscribe(listener: (snapshot: EditorSnapshot) => void): () => void;
+  /** Publish edits normally. Finish returns true if it added an undo step. */
+  beginHistoryGroup(): { startRevision: number; finish(): boolean } | undefined;
   /** Whether an earlier design document snapshot can be restored. */
   canUndo(): boolean;
   /** Whether an undone design document snapshot can be restored again. */
@@ -209,12 +212,30 @@ function sameIds(left: readonly string[], right: readonly string[]): boolean {
   );
 }
 
-/** Structural comparison for plain JSON design documents. */
+/** Clearing and restoring a field may reorder keys. Only array order matters. */
 function sameDocumentContent(
   left: DesignDocument,
   right: DesignDocument,
 ): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
+  // Walk deep frame trees without recursion and skip unchanged subtrees.
+  const pending: [unknown, unknown][] = [[left, right]];
+  for (let pair = pending.pop(); pair; pair = pending.pop()) {
+    const [a, b] = pair;
+    if (a === b) continue;
+    if (Array.isArray(a) && Array.isArray(b)) {
+      if (a.length !== b.length) return false;
+      for (let i = 0; i < a.length; i++) pending.push([a[i], b[i]]);
+      continue;
+    }
+    if (!isPlainObject(a) || !isPlainObject(b)) return false;
+    const keys = Object.keys(a);
+    if (keys.length !== Object.keys(b).length) return false;
+    for (const key of keys) {
+      if (!Object.hasOwn(b, key)) return false;
+      pending.push([a[key], b[key]]);
+    }
+  }
+  return true;
 }
 
 function createSelectors(): EditorSelectors {
@@ -295,6 +316,7 @@ export function createEditorSession(document: DesignDocument): EditorSession {
   let undoStack: DesignDocument[] = [];
   /** Documents superseded by undo, most recently undone last. */
   let redoStack: DesignDocument[] = [];
+  let historyGroup: { document: DesignDocument; revision: number } | undefined;
   /** Merged per-element patches behind the current preview; never history. */
   let previewPatches = new Map<string, ElementPatch>();
 
@@ -340,8 +362,8 @@ export function createEditorSession(document: DesignDocument): EditorSession {
   }
 
   /** Records the document before a committed edit and invalidates redo. */
-  function recordEdit(): void {
-    pushUndo(snapshot.document);
+  function recordEdit(before: DesignDocument): void {
+    pushUndo(before);
     redoStack.length = 0;
   }
 
@@ -391,7 +413,7 @@ export function createEditorSession(document: DesignDocument): EditorSession {
       clearPreviewPatch();
       return publish({ ...snapshot, previewDocument: null });
     }
-    recordEdit();
+    if (!historyGroup) recordEdit(snapshot.document);
     return publishDocument(next);
   }
 
@@ -596,6 +618,7 @@ export function createEditorSession(document: DesignDocument): EditorSession {
       document.filePath === filePath ? document : { ...document, filePath };
     undoStack = undoStack.map(withPath);
     redoStack = redoStack.map(withPath);
+    if (historyGroup) historyGroup.document = withPath(historyGroup.document);
     return publish({
       ...snapshot,
       document: withPath(snapshot.document),
@@ -689,6 +712,30 @@ export function createEditorSession(document: DesignDocument): EditorSession {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
+      };
+    },
+
+    beginHistoryGroup() {
+      if (historyGroup) return undefined;
+      const start = {
+        document: snapshot.document,
+        revision: snapshot.revision,
+      };
+      historyGroup = start;
+      return {
+        startRevision: start.revision,
+        finish() {
+          if (historyGroup !== start) return false;
+          historyGroup = undefined;
+          if (
+            snapshot.revision !== start.revision &&
+            !sameDocumentContent(start.document, snapshot.document)
+          ) {
+            recordEdit(start.document);
+            return true;
+          }
+          return false;
+        },
       };
     },
 

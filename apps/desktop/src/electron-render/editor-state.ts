@@ -4,9 +4,12 @@ import {
   type Diagnostic,
 } from '@design-ai/design-schema';
 import {
+  bindDesignTask,
   createDesignBatchSubmitter,
+  invalidDocumentError,
   type ActiveTaskLookup,
   type DesignTaskBinding,
+  type DesignTaskInput,
 } from '@design-ai/design-tools';
 import {
   createEditorSession,
@@ -14,6 +17,7 @@ import {
   updateElement,
   type CanvasPlacement,
   type EditorCommand,
+  type EditorCommandResult,
   type EditorSession,
   type EditorSnapshot,
   type ElementPosition,
@@ -250,11 +254,69 @@ function markEdited(state: EditorState, snapshot: EditorSnapshot): EditorState {
   };
 }
 
+type UpdateEditor = (update: (state: EditorState) => EditorState) => void;
+
+/** Keep each successful batch saveable, but close history only once per task. */
+export function startEditorTask(
+  input: DesignTaskInput,
+  updateEditor: UpdateEditor,
+) {
+  const { session } = input;
+  const preview = session.dispatch({ type: 'commit-preview' });
+  if (!preview.ok || preview.changed) {
+    updateEditor((state) =>
+      state.session === session
+        ? applyDocumentResult(state, preview, PROPERTY_FAILURE_TITLE)
+        : state,
+    );
+  }
+  if (!preview.ok) {
+    return {
+      ok: false,
+      error: invalidDocumentError(preview.diagnostics),
+    } as const;
+  }
+  const bound = bindDesignTask(input);
+  if (!bound.ok) return bound;
+  const { binding } = bound;
+  const history = session.beginHistoryGroup();
+  if (!history) {
+    return {
+      ok: false,
+      error: { code: 'DOCUMENT_BUSY', message: '设计稿已有正在进行的任务' },
+    } as const;
+  }
+  let active = true;
+  const submit = createEditorBatchSubmitter(
+    binding,
+    () => (active ? binding : undefined),
+    updateEditor,
+  );
+  const finish = () => {
+    if (!active) return;
+    active = false;
+    if (history.finish()) {
+      // Refresh undo/redo controls without scheduling another save.
+      updateEditor((state) =>
+        state.session === session ? { ...state } : state,
+      );
+    }
+  };
+  return {
+    ok: true,
+    startRevision: history.startRevision,
+    submit,
+    complete: finish,
+    stop: finish,
+    fail: finish,
+  } as const;
+}
+
 /** Feed committed batches into the bound tab's existing autosave state. */
 export function createEditorBatchSubmitter(
   binding: DesignTaskBinding,
   activeTask: ActiveTaskLookup,
-  updateEditor: (update: (state: EditorState) => EditorState) => void,
+  updateEditor: UpdateEditor,
 ) {
   const { session } = binding;
   return createDesignBatchSubmitter(binding, activeTask, (snapshot) => {
@@ -318,7 +380,18 @@ function applyDocumentCommand(
   if (state.session === null) {
     return state;
   }
-  const result = state.session.dispatch(command);
+  return applyDocumentResult(
+    state,
+    state.session.dispatch(command),
+    failureTitle,
+  );
+}
+
+function applyDocumentResult(
+  state: EditorState,
+  result: EditorCommandResult,
+  failureTitle: string,
+): EditorState {
   if (!result.ok) {
     return {
       ...state,
