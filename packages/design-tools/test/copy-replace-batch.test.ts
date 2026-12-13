@@ -27,7 +27,7 @@ function ids(element: DesignElement): string[] {
 const copy = { type: 'copy', id: 'card', parentId: null };
 
 it('copies every descendant with a fresh ID and edits only the copy through its reference', () => {
-  const hidden = { ...title, enabled: false };
+  const hidden = { ...title, name: '标题', enabled: false };
   const inner = { ...frame, cornerRadius: 3 };
   const card = {
     ...frame,
@@ -60,6 +60,14 @@ it('copies every descendant with a fresh ID and edits only the copy through its 
     children: [{ ...inner, children: [hidden] }],
   });
   expect(new Set(children.flatMap(ids)).size).toBe(6);
+  const [original, duplicate] = session.selectors.elementsByName(
+    session.getSnapshot(),
+    '标题',
+  );
+  if (original.type !== 'text' || duplicate.type !== 'text') {
+    throw new Error('原件与副本均应保留文字元素');
+  }
+  expect(duplicate.textStyle).not.toBe(original.textStyle);
 });
 
 const replace = { type: 'replace', id: 'card' };
@@ -222,21 +230,17 @@ it('merges nested overrides and replaces arrays at the requested index in a copi
   });
 });
 
-const addChild = {
-  type: 'insert',
-  parentId: '@clone',
-  ref: 'old',
-  element: title,
-};
-const replaceClone = { ...replace, id: '@clone', element: title };
+const replaceCopyWithText = [
+  { ...copy, ref: 'clone' },
+  { type: 'insert', parentId: '@clone', ref: 'old', element: title },
+  { ...replace, id: '@clone', element: title },
+];
 
 it('keeps a replaced root reference across a type change and drops descendant references', () => {
   const session = sessionWith({ ...frame, id: 'card' });
   const result = applyDesignOperationBatch(session, {
     operations: [
-      { ...copy, ref: 'clone' },
-      addChild,
-      replaceClone,
+      ...replaceCopyWithText,
       {
         type: 'update',
         id: '@clone',
@@ -262,12 +266,7 @@ it('rejects access to a replaced descendant by its batch reference', () => {
   const session = sessionWith({ ...frame, id: 'card' });
   const before = session.getSnapshot();
   const result = applyDesignOperationBatch(session, {
-    operations: [
-      { ...copy, ref: 'clone' },
-      addChild,
-      replaceClone,
-      { ...copy, id: '@old' },
-    ],
+    operations: [...replaceCopyWithText, { ...copy, id: '@old' }],
   });
   expect(result).toMatchObject({
     success: false,
@@ -361,4 +360,42 @@ it('rolls back replacement when a copy override references a missing variable', 
   });
   expect(session.getSnapshot()).toBe(before);
   expect(before.document.children).toStrictEqual([{ ...frame, id: 'card' }]);
+});
+
+it('clears the previous saved height even if only the empty frame layout changes', () => {
+  const element = { ...frame, height: 'fit_content' } as const;
+  const session = createEditorSession({
+    version: 2,
+    variables: {},
+    children: [{ ...element, id: 'card' }],
+    layoutFallbacks: { card: { height: 42 } },
+  });
+  const result = applyDesignOperationBatch(session, {
+    operations: [{ ...replace, element }],
+  });
+  expect(result).toMatchObject({
+    success: true,
+    revision: 1,
+    summary: { created: 0, updated: 1, deleted: 0 },
+  });
+  expect(session.getSnapshot().document.layoutFallbacks).toBeUndefined();
+});
+
+it('honors omitted children on a complete replacement and skips an identical repeat', () => {
+  const session = sessionWith({ ...frame, id: 'card', children: [] });
+  const batch = { operations: [{ ...replace, element: frame }] };
+  expect(applyDesignOperationBatch(session, batch)).toMatchObject({
+    success: true,
+    revision: 1,
+    summary: { updated: 1 },
+  });
+  expect(session.getSnapshot().document.children[0]).toStrictEqual({
+    ...frame,
+    id: 'card',
+  });
+  expect(applyDesignOperationBatch(session, batch)).toMatchObject({
+    success: true,
+    revision: 1,
+    summary: { updated: 0 },
+  });
 });

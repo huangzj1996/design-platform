@@ -112,6 +112,7 @@ export function applyDesignOperationBatch(
   const newId = createElementIdAllocator(document);
   const touched = new Set<string>();
   const moved = new Set<string>();
+  const replaced = new Set<string>();
 
   function preserveId(element: DesignElement | ElementInput) {
     return 'id' in element ? element.id : newId(element.type);
@@ -125,7 +126,9 @@ export function applyDesignOperationBatch(
     candidate.layoutFallbacks = { ...document.layoutFallbacks };
   }
 
-  function allocateId(element: DesignElement | ElementInput) {
+  function allocateIdAndCopyLayoutFallback(
+    element: DesignElement | ElementInput,
+  ) {
     const id = newId(element.type);
     const saved = candidate.layoutFallbacks;
     if (saved && 'id' in element && Object.hasOwn(saved, element.id)) {
@@ -265,6 +268,7 @@ export function applyDesignOperationBatch(
         // A replacement must establish its own layout, even with the same ID.
         delete candidate.layoutFallbacks?.[element.id];
         touched.add(element.id);
+        replaced.add(element.id);
         continue;
       }
       const edit =
@@ -310,9 +314,28 @@ export function applyDesignOperationBatch(
     }
     const target = destination(parentId, operation.index);
     if (target.failure) return target.failure;
-    const [inserted] = copyTree([source], allocateId);
+    const [inserted] = copyTree([source], allocateIdAndCopyLayoutFallback);
     target.siblings.splice(target.index, 0, inserted);
     if (ref !== undefined) references.set(ref, inserted.id);
+  }
+
+  // A complete replacement can clear a saved size or omit an empty child
+  // list without changing any descendant IDs or other direct properties.
+  function changedFrameState(before: DesignElement, after: DesignElement) {
+    const { id } = before;
+    if (
+      !replaced.has(id) ||
+      before.type !== 'frame' ||
+      after.type !== 'frame'
+    ) {
+      return false;
+    }
+    return (
+      (Object.hasOwn(document.layoutFallbacks ?? {}, id) &&
+        !Object.hasOwn(candidate.layoutFallbacks ?? {}, id)) ||
+      (before.children === undefined && after.children?.length === 0) ||
+      (after.children === undefined && before.children?.length === 0)
+    );
   }
 
   let updated = 0;
@@ -328,6 +351,7 @@ export function applyDesignOperationBatch(
       after &&
       (before.parentId !== after.parentId ||
         (moved.has(id) && beforeRanks.get(id) !== afterRanks.get(id)) ||
+        changedFrameState(before.element, after.element) ||
         directProperties(before.element) !== directProperties(after.element))
     )
       updated++;
