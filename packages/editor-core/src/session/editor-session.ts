@@ -8,6 +8,7 @@ import {
   type DesignDocument,
   type DesignElement,
   type Diagnostic,
+  type ValidationResult,
 } from '@design-ai/design-schema';
 import { findElementParent } from '../document/alignment';
 import {
@@ -256,6 +257,22 @@ function createSelectors(): EditorSelectors {
   };
 }
 
+/** Check a complete candidate and its visible layout without publishing it. */
+export function validateDocumentEdit(
+  document: DesignDocument,
+  previous: DesignDocument,
+): ValidationResult {
+  const validation = validateDesignDocument(document);
+  if (!validation.ok) return validation;
+  const { document: next, issues } = resolveVisibilityLayout(
+    validation.document,
+    previous,
+  );
+  return issues.length
+    ? { ok: false, errors: issues.map(layoutIssueToDiagnostic) }
+    : { ok: true, document: next };
+}
+
 /**
  * Creates an independent editor session around one design document. The
  * session owns the immutable snapshot; views commit changes only through
@@ -355,17 +372,11 @@ export function createEditorSession(document: DesignDocument): EditorSession {
    * content leave the snapshot and history unchanged.
    */
   function commitDocument(document: DesignDocument): EditorCommandResult {
-    const validation = validateDesignDocument(document);
+    const validation = validateDocumentEdit(document, snapshot.document);
     if (!validation.ok) {
       return invalid(validation.errors);
     }
-    const { document: next, issues } = resolveVisibilityLayout(
-      validation.document,
-      snapshot.document,
-    );
-    if (issues.length > 0) {
-      return invalid(issues.map(layoutIssueToDiagnostic));
-    }
+    const next = validation.document;
     if (sameDocumentContent(next, snapshot.document)) {
       if (snapshot.previewDocument === null) {
         return noChange();

@@ -12,6 +12,7 @@ import {
   findElementLocation,
   findElementParent,
   placeElement,
+  validateDocumentEdit,
   type EditorSession,
   type EditorSnapshot,
 } from '@design-ai/editor-core';
@@ -289,7 +290,7 @@ export function prepareBatch(
       if (operation.type === 'replace') {
         const replacement = { ...operation.element, id: element.id };
         [siblings[index]] = copyTree([replacement], preserveId);
-        sources.element(siblings[index], operationIndex);
+        sources.recordSubtree(siblings[index], operationIndex);
         // A replacement must establish its own layout, even with the same ID.
         delete candidate.layoutFallbacks?.[element.id];
         touched.add(element.id);
@@ -346,7 +347,8 @@ export function prepareBatch(
     const target = destination(parentId, operation.index);
     if (target.failure) return target.failure;
     const [inserted] = copyTree([source], allocateIdAndCopyLayoutFallback);
-    if (operation.type === 'insert') sources.element(inserted, operationIndex);
+    if (operation.type === 'insert')
+      sources.recordSubtree(inserted, operationIndex);
     else if (operation.overrides)
       sources.record(inserted.id, {
         operationIndex,
@@ -419,12 +421,18 @@ export function publishBatch(
       message: '设计稿版本已变化，请基于最新版本重试',
     });
   }
-  if (!summary.created && !summary.updated && !summary.deleted)
-    return designOperationSuccess(revision, references, summary);
-
   // Saving under a new path doesn't advance the document revision.
   if (latest.document.filePath !== undefined)
     document.filePath = latest.document.filePath;
+  if (!summary.created && !summary.updated && !summary.deleted) {
+    const validation = validateDocumentEdit(document, latest.document);
+    return validation.ok
+      ? designOperationSuccess(revision, references, summary)
+      : designOperationFailure(
+          revision,
+          batch.sources.error(document, validation.errors),
+        );
+  }
   const result = session.dispatch({
     type: 'replace-document',
     document,

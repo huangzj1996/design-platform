@@ -4,30 +4,7 @@ import {
 } from '@design-ai/editor-core';
 import { expect, it } from 'vitest';
 import { createDesignBatchSubmitter } from '../src';
-
-const card = {
-  type: 'insert',
-  ref: 'card',
-  parentId: null,
-  element: {
-    type: 'frame',
-    name: '登录卡片',
-    width: 360,
-    height: 180,
-    layout: 'vertical',
-    padding: 24,
-  },
-};
-const title = {
-  type: 'insert',
-  ref: 'title',
-  parentId: '@card',
-  element: {
-    type: 'text',
-    name: '标题',
-    textStyle: { content: '欢迎回来', fontSize: 24 },
-  },
-};
+import { card, title } from './login-card';
 
 function bind(session: ReturnType<typeof createEditorSession>) {
   const task = {
@@ -39,6 +16,7 @@ function bind(session: ReturnType<typeof createEditorSession>) {
   };
   return createDesignBatchSubmitter(task, () => task);
 }
+
 it('publishes the complete login card once with the IDs returned for both references', async () => {
   const original = createBlankDocument();
   const session = createEditorSession(original);
@@ -103,6 +81,7 @@ it('rejects a stale candidate and starts the next queued batch from the newer re
     { id: 'existing', name: '保留' },
   ]);
 });
+
 it('preserves the last committed card and its save content when final v2 validation fails', async () => {
   const session = createEditorSession(createBlankDocument());
   const submit = bind(session);
@@ -306,4 +285,63 @@ it('retains a new save path set while a candidate is being prepared', async () =
   });
   expect(await committing).toMatchObject({ success: true, revision: 1 });
   expect(session.getSnapshot().document.filePath).toBe('/designs/login.json');
+});
+
+it('checks the complete v2 document even when the operations cancel and no field can be blamed', async () => {
+  const session = createEditorSession({
+    ...createBlankDocument(),
+    children: [
+      { type: 'frame', id: 'existing', width: '$missing', height: 40 },
+    ],
+  });
+  const before = session.getSnapshot();
+  const submit = bind(session);
+  expect(
+    await submit({ operations: [card, { type: 'delete', id: '@card' }] }),
+  ).toStrictEqual({
+    success: false,
+    revision: 0,
+    error: {
+      code: 'INVALID_DOCUMENT',
+      message: expect.any(String),
+      diagnostics: [
+        {
+          code: 'missing_variable',
+          path: '$.children[0].width',
+          message: expect.any(String),
+        },
+      ],
+    },
+  });
+  expect(session.getSnapshot()).toBe(before);
+  expect(session.canUndo()).toBe(false);
+});
+
+it('links a missing text dimension to the change of sizing mode', async () => {
+  const session = createEditorSession(createBlankDocument());
+  const submit = bind(session);
+  const first = await submit({ operations: [card, title] });
+  if (!first.success) throw new Error(first.error.message);
+  const before = session.getSnapshot();
+  expect(
+    await submit({
+      operations: [
+        {
+          type: 'update',
+          id: first.references.title,
+          properties: { textStyle: { textGrowth: 'fixed-width' } },
+        },
+      ],
+    }),
+  ).toMatchObject({
+    success: false,
+    revision: 1,
+    error: {
+      code: 'INVALID_DOCUMENT',
+      operationIndex: 0,
+      path: '$.operations[0].properties.textStyle.textGrowth',
+      diagnostics: [{ path: '$.children[0].children[0].textStyle.width' }],
+    },
+  });
+  expect(session.getSnapshot()).toBe(before);
 });

@@ -1,7 +1,8 @@
-import type {
-  DesignDocument,
-  DesignElement,
-  Diagnostic,
+import {
+  DiagnosticCodes,
+  type DesignDocument,
+  type DesignElement,
+  type Diagnostic,
 } from '@design-ai/design-schema';
 import { getPropertyValue } from '@design-ai/editor-core';
 import { invalidDocumentError } from './response';
@@ -24,7 +25,7 @@ export class BatchSources {
     this.writes.set(id, prior);
   }
 
-  element(root: DesignElement, operationIndex: number) {
+  recordSubtree(root: DesignElement, operationIndex: number) {
     const pending = [{ element: root, field: 'element' }];
     for (let item = pending.pop(); item; item = pending.pop()) {
       const { element, field } = item;
@@ -42,10 +43,8 @@ export class BatchSources {
 
   error(document: DesignDocument, diagnostics: Diagnostic[]) {
     const error = invalidDocumentError(diagnostics);
-    for (const { path } of diagnostics) {
-      const match = /^\$((?:\.children\[\d+\])+?)\.(?!children\[)(.+)$/.exec(
-        path,
-      );
+    for (const { path, code } of diagnostics) {
+      const match = /^\$((?:\.children\[\d+\])+)\.(.+)$/.exec(path);
       if (!match) continue;
       const [, location, property] = match;
       const id = getPropertyValue(
@@ -55,12 +54,17 @@ export class BatchSources {
       if (typeof id !== 'string') continue;
       const writes = this.writes.get(id);
       if (!writes) continue;
-      const key = property.replace(/\[(\d+)\]/g, '.$1');
+      // Switching to a fixed text size can require a previously absent axis.
+      const missingTextSize =
+        code === DiagnosticCodes.missingField &&
+        (property === 'textStyle.width' || property === 'textStyle.height');
+      const supplied = missingTextSize ? 'textStyle.textGrowth' : property;
+      const key = supplied.replace(/\[(\d+)\]/g, '.$1');
       for (let i = writes.length - 1; i >= 0; i--) {
         const { operationIndex, field, values, unset } = writes[i];
         const index = unset?.indexOf(property) ?? -1;
         if (index < 0 && getPropertyValue(values, key) === undefined) continue;
-        const suffix = index >= 0 ? `unset[${index}]` : `${field}.${property}`;
+        const suffix = index >= 0 ? `unset[${index}]` : `${field}.${supplied}`;
         return {
           ...error,
           operationIndex,

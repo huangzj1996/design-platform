@@ -8,17 +8,15 @@ import {
   initialEditorState,
   selectElement,
 } from '../src/electron-render/editor-state';
+
 const card = {
   type: 'insert',
   ref: 'card',
   parentId: null,
   element: {
     type: 'frame',
-    name: '登录卡片',
     width: 360,
     height: 180,
-    layout: 'vertical',
-    padding: 24,
   },
 };
 const title = {
@@ -27,7 +25,6 @@ const title = {
   parentId: '@card',
   element: {
     type: 'text',
-    name: '标题',
     textStyle: { content: '欢迎回来', fontSize: 24 },
   },
 };
@@ -123,11 +120,11 @@ it('schedules only committed snapshots for autosave and keeps disk failures sepa
     { children: [{ textStyle: { content: '登录', fontSize: 24 } }] },
   ]);
 
-  const savedContent = state;
+  const pendingRetry = state;
   expect(await submit({ operations: [update] })).toMatchObject({
     success: true,
     revision: 2,
     summary: { created: 0, updated: 0, deleted: 0 },
   });
-  expect(state).toBe(savedContent);
+  expect(state).toBe(pendingRetry);
 });

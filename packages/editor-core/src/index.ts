@@ -157,6 +157,7 @@ export {
 export { stripJsonComments } from './pencil/json-comments';
 export {
   createEditorSession,
+  validateDocumentEdit,
   EDIT_HISTORY_LIMIT,
   type EditorCommand,
   type EditorCommandResult,

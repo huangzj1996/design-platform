@@ -11,13 +11,15 @@ export interface DesignTaskBinding {
   readonly session: EditorSession;
 }
 
+export type ActiveTaskLookup = (
+  windowId: string,
+  sessionId: string,
+) => DesignTaskBinding | undefined;
+
 /** Create once per task. Only the host can supply or resolve the binding. */
 export function createDesignBatchSubmitter(
   binding: DesignTaskBinding,
-  activeTask: (
-    windowId: string,
-    sessionId: string,
-  ) => DesignTaskBinding | undefined,
+  activeTask: ActiveTaskLookup,
   onCommit?: (snapshot: EditorSnapshot) => void,
 ) {
   const { windowId, sessionId, taskId, scope, session } = binding;

@@ -5,6 +5,7 @@ import {
 } from '@design-ai/design-schema';
 import {
   createDesignBatchSubmitter,
+  type ActiveTaskLookup,
   type DesignTaskBinding,
 } from '@design-ai/design-tools';
 import {
@@ -252,10 +253,7 @@ function markEdited(state: EditorState, snapshot: EditorSnapshot): EditorState {
 /** Feed committed batches into the bound tab's existing autosave state. */
 export function createEditorBatchSubmitter(
   binding: DesignTaskBinding,
-  activeTask: (
-    windowId: string,
-    sessionId: string,
-  ) => DesignTaskBinding | undefined,
+  activeTask: ActiveTaskLookup,
   updateEditor: (update: (state: EditorState) => EditorState) => void,
 ) {
   const { session } = binding;
