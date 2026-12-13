@@ -549,7 +549,11 @@ export async function createLeaferEngine(
       return;
     }
     const sceneNode = sceneNodesById.get(leaf.data.elementId);
-    if (options.onDropElement === undefined || sceneNode === undefined) {
+    if (
+      options.onDropElement === undefined ||
+      options.canDragElement?.() === false ||
+      sceneNode === undefined
+    ) {
       DragEvent.setList([]);
       return;
     }

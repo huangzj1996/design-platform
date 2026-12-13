@@ -37,6 +37,13 @@ type FrameElement = Extract<DesignElement, { type: 'frame' }>;
 /** How many design document snapshots one session keeps for undo. */
 export const EDIT_HISTORY_LIMIT = 100;
 
+/** A competing edit is busy. A rejected task writer is no longer active. */
+export function writeDeniedError(writer?: symbol) {
+  return writer === undefined
+    ? ({ code: 'DOCUMENT_BUSY', message: '设计稿已有正在进行的任务' } as const)
+    : ({ code: 'TASK_INACTIVE', message: '任务已失效' } as const);
+}
+
 /** Immutable state read by the canvas, layer tree and inspector. */
 export interface EditorSnapshot {
   /** Advances on committed document edits, including undo and redo. */
@@ -676,23 +683,22 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     start.onFinish?.();
   }
 
+  function canWrite(writer?: symbol) {
+    return historyGroup?.writer === writer;
+  }
+
   return {
     dispatch(command) {
-      if (command.type === 'replace-document' && command.writer !== undefined) {
-        if (command.writer !== historyGroup?.writer) {
-          return invalid([
-            createDiagnostic('TASK_INACTIVE', '$', '任务已失效'),
-          ]);
-        }
-      } else if (
-        historyGroup &&
+      const writer =
+        command.type === 'replace-document' ? command.writer : undefined;
+      if (
         command.type !== 'select' &&
         command.type !== 'set-inspector-expanded' &&
-        command.type !== 'set-document-path'
+        command.type !== 'set-document-path' &&
+        !canWrite(writer)
       ) {
-        return invalid([
-          createDiagnostic('DOCUMENT_BUSY', '$', '设计稿已有正在进行的任务'),
-        ]);
+        const { code, message } = writeDeniedError(writer);
+        return invalid([createDiagnostic(code, '$', message)]);
       }
       switch (command.type) {
         case 'select':
@@ -779,7 +785,7 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     },
 
     stopWriteTask,
-    canWrite: (writer) => historyGroup?.writer === writer,
+    canWrite,
 
     canUndo() {
       return !historyGroup && undoStack.length > 0;

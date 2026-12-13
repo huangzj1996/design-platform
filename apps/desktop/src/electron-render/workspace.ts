@@ -329,8 +329,8 @@ function applyOpenToTab(
 }
 
 /**
- * Applies an open result. A file already open in a tab reloads that tab and
- * selects it, updating a created design's 新建聊天 label to its file name.
+ * Only reload a live session when explicitly reopening the clean, idle
+ * active file. Background sessions may have published since the disk read.
  */
 export function applyOpenToWorkspace(
   workspace: WorkspaceState,
@@ -352,6 +352,15 @@ export function applyOpenToWorkspace(
   );
 
   if (existing !== undefined) {
+    const { session, dirty } = existing.state;
+    if (
+      session !== null &&
+      (existing.id !== workspace.activeTabId || dirty || !session.canWrite())
+    ) {
+      return activateProjectTab(workspace, existing.id, {
+        preferFileName: true,
+      });
+    }
     return applyOpenToTab(workspace, existing.id, result, filePath);
   }
 

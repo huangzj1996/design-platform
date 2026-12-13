@@ -599,7 +599,8 @@ function AppContent({
   // A legal preview and an invalid draft both keep the edit open: neither may
   // let a delayed save run before the user finishes or cancels.
   const invalidDraftOpen = invalidDraftsRef.current.size > 0;
-  const flush = (id = workspaceRef.current.activeTabId) => saves.get(id)?.();
+  const flush = (id = workspaceRef.current.activeTabId) =>
+    saves.get(id)?.flush();
 
   const runCreate = async () => {
     setCreating(true);
@@ -985,6 +986,7 @@ function AppContent({
   const manageFile = async <
     Result extends RenameDesignFileResult | DeleteDesignFileResult,
   >(
+    filePath: string,
     title: string,
     operation: () => Promise<Result>,
     applyResult: (workspace: WorkspaceState, result: Result) => WorkspaceState,
@@ -998,8 +1000,17 @@ function AppContent({
     managingRef.current = true;
     setManaging(true);
     try {
-      const result = await operation();
-      setWorkspace((latest) => applyResult(latest, result));
+      const project = workspaceRef.current.projects.find(
+        (tab) => projectPath(tab) === filePath,
+      );
+      const queue = project && saves.get(project.id);
+      const apply = async () => {
+        const result = await operation();
+        // A queued save must observe the renamed path or the tab's removal.
+        flushSync(() => setWorkspace((latest) => applyResult(latest, result)));
+        return result;
+      };
+      const result = await (queue ? queue.enqueue(apply) : apply());
       return result.status === 'renamed' || result.status === 'deleted';
     } catch (error) {
       setWorkspace((latest) =>
@@ -1018,6 +1029,7 @@ function AppContent({
 
   const handleRenameRecord = (filePath: string, newName: string) =>
     manageFile(
+      filePath,
       '无法重命名设计稿',
       () => renameDesignFile({ filePath, newName }),
       applyRenameDesignFileResult,
@@ -1025,6 +1037,7 @@ function AppContent({
 
   const handleDeleteRecord = (filePath: string) =>
     manageFile(
+      filePath,
       '无法删除设计稿',
       () => deleteDesignFile(filePath),
       applyDeleteDesignFileResult,
@@ -1033,6 +1046,7 @@ function AppContent({
   const handleCloseRequest = async () => {
     if (closingWindowRef.current) return;
     closingWindowRef.current = true;
+    let confirmed = false;
     try {
       const { projects, activeTabId } = workspaceRef.current;
       for (const { state } of projects) state.session?.stopWriteTask();
@@ -1045,8 +1059,10 @@ function AppContent({
           return;
       }
       await finishClose();
+      confirmed = true;
     } finally {
-      closingWindowRef.current = false;
+      // Main may still be releasing resources after the confirmation IPC.
+      if (!confirmed) closingWindowRef.current = false;
     }
   };
 
@@ -1373,7 +1389,13 @@ function AppContent({
                 (id === workspace.activeTabId && invalidDraftOpen)
               }
               editVersion={state.editVersion}
-              saveDesignFile={saveDesignFile}
+              saveDesignFile={(input) =>
+                saveDesignFile(
+                  input.filePath === null
+                    ? { ...input, draftId: `${windowId}:${id}` }
+                    : input,
+                )
+              }
               delayMs={saveDelayMs}
               onSaving={() =>
                 setWorkspace((current) =>

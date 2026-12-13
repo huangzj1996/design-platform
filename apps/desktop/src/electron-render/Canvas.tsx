@@ -168,6 +168,9 @@ export function Canvas({
       onSelect?.(id, additive);
     },
   );
+  const canDragElement = useEffectEvent(
+    () => selectable && onDropElement !== undefined,
+  );
   const emitDropElement = useEffectEvent((drop: CanvasDrop) => {
     if (!selectable) {
       return false;
@@ -281,6 +284,7 @@ export function Canvas({
           onSelect: emitSelect,
           onSelectMany: emitSelectMany,
           onTextEdit: emitTextEdit,
+          canDragElement,
           onDropElement: emitDropElement,
         });
         if (disposed) {

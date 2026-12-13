@@ -300,6 +300,7 @@ async function waitUntilReady(leafer: RealLeafer): Promise<void> {
 async function createHarness(
   initialSelection: readonly string[] = [],
   source = designDocument,
+  canDragElement?: () => boolean,
 ): Promise<Harness> {
   const { createLeaferEngine } =
     await import('../src/electron-render/leafer-canvas');
@@ -324,6 +325,7 @@ async function createHarness(
   document.body.appendChild(host);
 
   const engine = await createLeaferEngine(host, {
+    canDragElement,
     onSelect: (id) => select(id === null ? [] : [id]),
     onTextEdit: (id) => textEdits.push(id),
     onSelectMany: (ids, additive) =>
@@ -1183,6 +1185,28 @@ describe('real LeaferJS canvas selection', () => {
 });
 
 describe('real LeaferJS canvas drag', () => {
+  it('ignores a drag started while locked even if the task ends before release', async () => {
+    let locked = true;
+    const harness = await createHarness(['one'], designDocument, () => !locked);
+    const start = clientPoint(harness.leafer, 30, 20);
+    const end = clientPoint(harness.leafer, 95, 20);
+    harness.canvas.dispatchEvent(pointerEvent('pointerdown', start, 1));
+    await flush();
+    document.dispatchEvent(pointerEvent('pointermove', end, 1));
+    await flush();
+    expect(findLeaf(harness.leafer.children, 'one')).toMatchObject({
+      x: 10,
+      y: 10,
+    });
+    expect(insertionLine(harness.leafer)).toBeNull();
+    locked = false;
+    document.dispatchEvent(pointerEvent('pointerup', end, 0));
+    await flush();
+    expect(harness.drops).toEqual([]);
+    await dragPointer(harness, { x: 30, y: 20 }, { x: 95, y: 20 });
+    expect(childrenOf(harness.state(), 'row')).toEqual(['two', 'one', 'three']);
+  });
+
   it('reorders a horizontal auto-layout child under zoom and pan', async () => {
     const harness = await createHarness(['one']);
     // Pan far enough that the zoomed row stays inside the viewport.

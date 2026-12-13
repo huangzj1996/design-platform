@@ -13,6 +13,7 @@ import {
   createEditorSession,
   findElement,
   updateElement,
+  writeDeniedError,
   type CanvasPlacement,
   type EditorCommand,
   type EditorCommandResult,
@@ -261,10 +262,7 @@ export function startEditorTask(
   beforePublish?: (signal: AbortSignal) => Promise<void>,
 ) {
   const { session } = input;
-  const busy = {
-    ok: false,
-    error: { code: 'DOCUMENT_BUSY', message: '设计稿已有正在进行的任务' },
-  } as const;
+  const busy = { ok: false, error: writeDeniedError() } as const;
   if (!session.canWrite()) return busy;
   const preview = session.dispatch({ type: 'commit-preview' });
   if (!preview.ok || preview.changed) {

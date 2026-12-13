@@ -91,6 +91,8 @@ export type CreateDesignFileResult =
 export interface SaveDesignFileInput {
   /** `null` for an imported draft that has not been written yet. */
   filePath: string | null;
+  /** Stable across first-save retries, distinct for each open draft. */
+  draftId?: string;
   document: DesignDocument;
 }
 

@@ -40,9 +40,11 @@ export interface AutosaveOptions {
 interface Autosave {
   /** Saves the latest snapshot now, waiting for any write in flight. */
   flush: () => Promise<FlushResult>;
+  /** Serialize file management with writes for this project only. */
+  enqueue: <T>(operation: () => Promise<T>) => Promise<T>;
 }
 
-export type ProjectSaves = Map<string, Autosave['flush']>;
+export type ProjectSaves = Map<string, Autosave>;
 
 /** Each open tab retains its own debounce timer and in-flight save chain. */
 export function ProjectAutosave({
@@ -55,14 +57,14 @@ export function ProjectAutosave({
   session: EditorSession;
   saves: ProjectSaves;
 }) {
-  const { flush } = useAutosave(options);
+  const { flush, enqueue } = useAutosave(options);
   useLayoutEffect(() => {
-    saves.set(projectId, flush);
+    saves.set(projectId, { flush, enqueue });
     return () => {
       saves.delete(projectId);
       session.stopWriteTask();
     };
-  }, [projectId, session, saves, flush]);
+  }, [projectId, session, saves, flush, enqueue]);
   return null;
 }
 
@@ -76,7 +78,20 @@ export function useAutosave(options: AutosaveOptions): Autosave {
   const optionsRef = useRef(options);
   optionsRef.current = options;
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const chainRef = useRef<Promise<FlushResult>>(Promise.resolve('idle'));
+  const chainRef = useRef<Promise<unknown>>(Promise.resolve());
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const enqueue = useCallback(<T>(operation: () => Promise<T>) => {
+    const next = chainRef.current.then(operation);
+    chainRef.current = next.catch(() => undefined);
+    return next;
+  }, []);
 
   const clearTimer = useCallback(() => {
     if (timerRef.current !== null) {
@@ -91,7 +106,7 @@ export function useAutosave(options: AutosaveOptions): Autosave {
 
     for (;;) {
       const current = optionsRef.current;
-      if (current.document === null || !current.dirty) {
+      if (!mounted.current || current.document === null || !current.dirty) {
         return lastResult;
       }
 
@@ -141,10 +156,8 @@ export function useAutosave(options: AutosaveOptions): Autosave {
 
   const flush = useCallback((): Promise<FlushResult> => {
     clearTimer();
-    const next = chainRef.current.then(saveLatest);
-    chainRef.current = next.catch((): FlushResult => 'failed');
-    return next;
-  }, [clearTimer, saveLatest]);
+    return enqueue(saveLatest);
+  }, [clearTimer, enqueue, saveLatest]);
 
   useEffect(() => {
     if (!options.dirty || options.document === null || options.paused) {
@@ -171,5 +184,5 @@ export function useAutosave(options: AutosaveOptions): Autosave {
     options.paused,
   ]);
 
-  return { flush };
+  return { flush, enqueue };
 }

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { rename, unlink, writeFile } from 'node:fs/promises';
 import {
   createDiagnostic,
@@ -43,8 +44,6 @@ interface PathQueue {
   /** Assigned target reused by further saves of the same draft. */
   draftPath: string | null;
 }
-
-const DRAFT_KEY = '\u0000draft';
 
 function failedResult(
   filePath: string | null,
@@ -115,7 +114,8 @@ export class DesignFileSaver {
    * so concurrent requests never write in parallel.
    */
   save(input: SaveDesignFileInput): Promise<SaveDesignFileResult> {
-    const key = input.filePath ?? DRAFT_KEY;
+    const key =
+      input.filePath ?? `\u0000draft:${input.draftId ?? randomUUID()}`;
     const queue = this.queueFor(key);
     const pending = queue.pending ?? {
       filePath: input.filePath,

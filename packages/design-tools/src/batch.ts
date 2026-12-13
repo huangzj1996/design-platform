@@ -13,6 +13,7 @@ import {
   findElementParent,
   placeElement,
   validateDocumentEdit,
+  writeDeniedError,
   type EditorSession,
   type EditorSnapshot,
 } from '@design-ai/editor-core';
@@ -434,12 +435,7 @@ export function publishBatch(
   if ('success' in batch) return batch;
   const { revision, references, summary, document } = batch;
   if (!session.canWrite(writer)) {
-    return designOperationFailure(
-      revision,
-      writer === undefined
-        ? { code: 'DOCUMENT_BUSY', message: '设计稿已有正在进行的任务' }
-        : { code: 'TASK_INACTIVE', message: '任务已失效' },
-    );
+    return designOperationFailure(revision, writeDeniedError(writer));
   }
   const latest = session.getSnapshot();
   if (latest.revision !== revision) {

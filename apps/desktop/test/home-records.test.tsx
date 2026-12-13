@@ -3,7 +3,7 @@
 import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { act } from 'react';
+import { act, createRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
   afterAll,
@@ -15,7 +15,12 @@ import {
   it,
   vi,
 } from 'vitest';
-import { App } from '../src/electron-render/App';
+import {
+  App,
+  type AppProps,
+  type StartLocalTask,
+} from '../src/electron-render/App';
+import { startLocalTask } from './start-local-task';
 import { readDesignFile } from '../src/electron-main/read-design-file';
 import { DesignFileSaver } from '../src/electron-main/save-design-file';
 import { SessionStore } from '../src/electron-main/session-store';
@@ -132,11 +137,15 @@ async function writeJson(name: string, value: unknown): Promise<string> {
   return filePath;
 }
 
-async function renderApp(): Promise<void> {
+async function renderApp({
+  taskRef,
+  saveDelayMs = 60_000,
+}: Pick<AppProps, 'taskRef' | 'saveDelayMs'> = {}): Promise<void> {
   root = createRoot(container);
   await act(async () => {
     root.render(
       <App
+        taskRef={taskRef}
         openDesignFile={() => openDesignFile()}
         openDesignFileAt={async (filePath): Promise<OpenDesignFileResult> => {
           openAtCalls.push(filePath);
@@ -154,7 +163,7 @@ async function renderApp(): Promise<void> {
         deleteDesignFile={(filePath) => deleteDesignFile(filePath)}
         subscribeCloseRequest={() => () => {}}
         confirmClose={() => {}}
-        saveDelayMs={60_000}
+        saveDelayMs={saveDelayMs}
         createCanvasEngine={canvas.factory}
       />,
     );
@@ -323,6 +332,53 @@ async function seedOpenRecord(filePath: string): Promise<void> {
 }
 
 describe('home file records', () => {
+  it('serializes a background task save and rename, then writes to the new path', async () => {
+    const oldPath = await writeJson('原稿.json', frameWithText);
+    const newPath = path.join(directory, '新版.json');
+    const started = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    saver = new DesignFileSaver({
+      projectDirectory: directory,
+      dependencies: {
+        writeFile: async (target, contents, options) => {
+          started.resolve();
+          await resume.promise;
+          await writeFile(target, contents, options);
+        },
+      },
+    });
+    const taskRef = createRef<StartLocalTask>();
+    await seedOpenRecord(oldPath);
+    await renderApp({ taskRef, saveDelayMs: 0 });
+    await clickCard(oldPath);
+    const task = await startLocalTask(taskRef, {
+      taskId: 'rename',
+      targets: 'document',
+    });
+    await clickButton('主页');
+    const update = (name: string) =>
+      act(async () =>
+        task.submit({
+          operations: [{ type: 'update', id: 'title', properties: { name } }],
+        }),
+      );
+    await update('首批');
+    await act(async () => started.promise);
+    await openFileMenu('原稿.json');
+    await clickLabel('重命名 原稿.json');
+    await changeFileName('新版');
+    await click(dialogButton('保存'));
+    resume.resolve();
+    await settle();
+    await expect(readFile(newPath, 'utf8')).resolves.toContain('首批');
+    await update('后续批次');
+    await settle();
+    await expect(readFile(newPath, 'utf8')).resolves.toContain('后续批次');
+    await expect(readFile(oldPath, 'utf8')).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+  });
+
   it.each(['grid', 'list'])(
     'renames a file from the %s view, updates its tab and reopens the new path after restart',
     async (view) => {

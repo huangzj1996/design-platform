@@ -31,6 +31,7 @@ import {
 import { createDesignFile as createBlankDesignFile } from '../src/electron-main/create-design-file';
 import { readDesignFile } from '../src/electron-main/read-design-file';
 import { DesignFileSaver } from '../src/electron-main/save-design-file';
+import { startLocalTask } from './start-local-task';
 import type {
   CreateDesignFileResult,
   OpenDesignFileResult,
@@ -591,10 +592,10 @@ describe('local JSON tasks in the desktop editor', () => {
     await renderApp({ taskRef, saveDelayMs: 60_000 });
     await clickButton('打开设计稿');
     await click(layerRow('title'));
-    const task = await act(async () =>
-      taskRef.current!({ taskId: 'duplicate', targets: 'document' }),
-    );
-    if (!task.ok) throw new Error(task.error.message);
+    const task = await startLocalTask(taskRef, {
+      taskId: 'duplicate',
+      targets: 'document',
+    });
     const first = await act(async () =>
       task.submit({
         operations: [
@@ -659,10 +660,10 @@ describe('local JSON tasks in the desktop editor', () => {
     await click(layerRow(copyTitle));
     await editCanvasText(canvas, container, copyTitle, '手动输入');
     await click(layerRow(copy));
-    const local = await act(async () =>
-      taskRef.current!({ taskId: 'local', referenceIds: ['main'] }),
-    );
-    if (!local.ok) throw new Error(local.error.message);
+    const local = await startLocalTask(taskRef, {
+      taskId: 'local',
+      referenceIds: ['main'],
+    });
     await click(layerRow('title'));
     const update = {
       type: 'update',
@@ -717,10 +718,10 @@ describe('local JSON tasks in the desktop editor', () => {
     const taskRef = createRef<StartLocalTask>();
     await renderApp({ taskRef, saveDelayMs: 0 });
     await clickButton('打开设计稿');
-    const task = await act(async () =>
-      taskRef.current!({ taskId: 'save', targets: 'document' }),
-    );
-    if (!task.ok) throw new Error(task.error.message);
+    const task = await startLocalTask(taskRef, {
+      taskId: 'save',
+      targets: 'document',
+    });
     failWrites = true;
     const result = await act(async () =>
       task.submit({
@@ -811,13 +812,14 @@ describe('local JSON tasks in the desktop editor', () => {
     const release = Promise.withResolvers<void>();
     await renderApp({ taskRef, saveDelayMs: 0 });
     await clickButton('新建设计稿');
-    const task = await act(async () =>
-      taskRef.current!({ taskId: 'new', targets: 'document' }, async () => {
+    const task = await startLocalTask(
+      taskRef,
+      { taskId: 'new', targets: 'document' },
+      async () => {
         paused.resolve();
         await release.promise;
-      }),
+      },
     );
-    if (!task.ok) throw new Error(task.error.message);
     expect(
       taskRef.current!({ taskId: 'other', targets: 'document' }),
     ).toMatchObject({
@@ -839,10 +841,10 @@ describe('local JSON tasks in the desktop editor', () => {
     await act(async () => task.stop());
     release.resolve();
     expect(await pending).toMatchObject({ error: { code: 'TASK_INACTIVE' } });
-    const next = await act(async () =>
-      taskRef.current!({ taskId: 'unchanged', targets: 'document' }),
-    );
-    if (!next.ok) throw new Error(next.error.message);
+    const next = await startLocalTask(taskRef, {
+      taskId: 'unchanged',
+      targets: 'document',
+    });
     const result = await act(async () =>
       next.submit({ operations: [card, { type: 'delete', id: '@card' }] }),
     );
@@ -858,10 +860,10 @@ describe('local JSON tasks in the desktop editor', () => {
     const taskRef = createRef<StartLocalTask>();
     await renderApp({ taskRef, saveDelayMs: 60_000 });
     await clickButton('新建设计稿');
-    const task = await act(async () =>
-      taskRef.current!({ taskId: 'login', targets: 'document' }),
-    );
-    if (!task.ok) throw new Error(task.error.message);
+    const task = await startLocalTask(taskRef, {
+      taskId: 'login',
+      targets: 'document',
+    });
     const first = await act(async () =>
       task.submit({ operations: [card, title] }),
     );
@@ -920,6 +922,40 @@ describe('local JSON tasks in the desktop editor', () => {
 });
 
 describe('desktop editing workflow', () => {
+  it('keeps the background task, retry and history when its file is opened again', async () => {
+    const first = await writeJson('first.json', frameWithText);
+    const taskRef = createRef<StartLocalTask>();
+    await setOpenFile(first);
+    await renderApp({ taskRef, saveDelayMs: 0 });
+    await clickButton('打开设计稿');
+    const task = await startLocalTask(taskRef, {
+      taskId: 'a',
+      targets: 'document',
+    });
+    await setOpenFile(await writeJson('second.json', frameWithText));
+    await clickButton('打开设计稿');
+    failWrites = true;
+    await act(async () =>
+      task.submit({ operations: [{ type: 'delete', id: 'caption' }] }),
+    );
+    await settle();
+    await setOpenFile(first);
+    await clickButton('打开设计稿');
+    expect(container.querySelector('[data-layer-id="caption"]')).toBeNull();
+    expect(control('save-error').textContent).toContain('磁盘已满');
+    expect(
+      taskRef.current!({ taskId: 'other', targets: 'document' }),
+    ).toMatchObject({
+      error: { code: 'DOCUMENT_BUSY' },
+    });
+    failWrites = false;
+    await clickButton('重试保存');
+    expect(await readFile(first, 'utf8')).not.toContain('说明文字');
+    await act(async () => task.stop());
+    await clickButton('撤销');
+    expect(sceneNode('caption').text).toBe('说明文字');
+  });
+
   it('revokes both tasks before window close and retries the unsaved background design', async () => {
     const first = await writeJson('first.json', frameWithText);
     const second = await writeJson('second.json', frameWithText);
@@ -927,16 +963,16 @@ describe('desktop editing workflow', () => {
     await setOpenFile(first);
     await renderApp({ taskRef, saveDelayMs: 60_000 });
     await clickButton('打开设计稿');
-    const background = await act(async () =>
-      taskRef.current!({ taskId: 'a', targets: 'document' }),
-    );
-    if (!background.ok) throw new Error(background.error.message);
+    const background = await startLocalTask(taskRef, {
+      taskId: 'a',
+      targets: 'document',
+    });
     await setOpenFile(second);
     await clickButton('打开设计稿');
-    const foreground = await act(async () =>
-      taskRef.current!({ taskId: 'b', targets: 'document' }),
-    );
-    if (!foreground.ok) throw new Error(foreground.error.message);
+    const foreground = await startLocalTask(taskRef, {
+      taskId: 'b',
+      targets: 'document',
+    });
     const request = {
       operations: [
         { type: 'update', id: 'title', properties: { name: '保留标题' } },
@@ -956,6 +992,11 @@ describe('desktop editing workflow', () => {
     failWrites = false;
     await clickButton('重试保存');
     expect(confirmCloseCalls).toBe(1);
+    expect(
+      await act(async () =>
+        taskRef.current!({ taskId: 'during-teardown', targets: 'document' }),
+      ),
+    ).toMatchObject({ ok: false, error: { code: 'TASK_INACTIVE' } });
     expect(await readFile(first, 'utf8')).toContain('保留标题');
     expect(await readFile(second, 'utf8')).not.toContain('保留标题');
   });
@@ -971,28 +1012,26 @@ describe('desktop editing workflow', () => {
     const release = Promise.withResolvers<void>();
     let stopping = false;
     let count = 0;
-    const task = await act(async () =>
-      taskRef.current!(
-        { taskId: 'round', targets: 'document' },
-        async (signal) => {
-          if (++count === 1) return;
-          signal.addEventListener('abort', () => {
-            stopping = true;
-          });
-          paused.resolve();
-          await release.promise;
-        },
-      ),
+    const task = await startLocalTask(
+      taskRef,
+      { taskId: 'round', targets: 'document' },
+      async (signal) => {
+        if (++count === 1) return;
+        signal.addEventListener('abort', () => {
+          stopping = true;
+        });
+        paused.resolve();
+        await release.promise;
+      },
     );
-    if (!task.ok) throw new Error(task.error.message);
     await setOpenFile(second);
     await clickButton('打开设计稿');
     await click(layerRow('title'));
     await editCanvasText(canvas, container, 'title', '手动编辑');
-    const other = await act(async () =>
-      taskRef.current!({ taskId: 'round', targets: 'document' }),
-    );
-    if (!other.ok) throw new Error(other.error.message);
+    const other = await startLocalTask(taskRef, {
+      taskId: 'round',
+      targets: 'document',
+    });
     const title = (content: string) => ({
       operations: [
         { type: 'update', id: 'title', properties: { textStyle: { content } } },
@@ -1046,8 +1085,7 @@ describe('desktop editing workflow', () => {
     expect(propertyInput('不透明度').value).toBe('120');
     expect(container.textContent).toContain('输入无效');
     await setInput('不透明度', '60');
-    const task = await act(async () => taskRef.current!({ taskId: 'style' }));
-    if (!task.ok) throw new Error(task.error.message);
+    const task = await startLocalTask(taskRef, { taskId: 'style' });
     expect(task.startRevision).toBe(1);
     expect(propertyInput('不透明度').matches(':disabled')).toBe(true);
     await act(async () => canvas.engine?.doubleClickText('title'));
@@ -1648,8 +1686,9 @@ describe('desktop editing workflow', () => {
 
   it('offers cancel close after a failed close save and keeps the edits', async () => {
     const filePath = await writeJson('close-cancel.json', frameWithText);
+    const taskRef = createRef<StartLocalTask>();
     await setOpenFile(filePath);
-    await renderApp();
+    await renderApp({ taskRef });
     await clickButton('打开设计稿');
     await click(layerRow('title'));
     await editCanvasText(canvas, container, 'title', '取消关闭前的编辑');
@@ -1662,6 +1701,11 @@ describe('desktop editing workflow', () => {
     expect(buttonByText('放弃修改并关闭')).toBeDefined();
     await clickButton('取消关闭');
 
+    const resumed = await startLocalTask(taskRef, {
+      taskId: 'resumed',
+      targets: 'document',
+    });
+    await act(async () => resumed.stop());
     expect(confirmCloseCalls).toBe(0);
     expect(sceneNode('title').text).toBe('取消关闭前的编辑');
     expect(
@@ -1925,6 +1969,8 @@ describe('desktop editing workflow', () => {
     });
 
     // Reopening the saved file keeps elements and variable references usable.
+    await act(async () => root.unmount());
+    await renderApp();
     const reopened = await readDesignFile(movedPath);
     expect(reopened.status).toBe('opened');
     if (reopened.status !== 'opened') {
@@ -2014,6 +2060,41 @@ describe('desktop editing workflow', () => {
     await requestClose();
     expect(confirmCloseCalls).toBe(1);
     expect(snapshots).toHaveLength(2);
+  });
+
+  it('saves independent imported drafts without overwriting the first design', async () => {
+    const taskRef = createRef<StartLocalTask>();
+    await renderApp({ taskRef, saveDelayMs: 60_000 });
+    for (const name of ['甲', '乙']) {
+      await setOpenFile(
+        await writeJson(`${name}.pen`, {
+          version: '2.25',
+          children: [{ id: 'title', type: 'text', content: '导入文案' }],
+        }),
+      );
+      await clickButton('打开设计稿');
+      const task = await startLocalTask(taskRef, {
+        taskId: name,
+        targets: 'document',
+      });
+      await act(async () => {
+        await task.submit({
+          operations: [{ type: 'update', id: 'title', properties: { name } }],
+        });
+        task.complete();
+      });
+      failWrites = true;
+      await pressSaveShortcut();
+      expect(control('save-error').textContent).toContain('磁盘已满');
+      failWrites = false;
+      await clickButton('重试保存');
+    }
+    expect(
+      await readFile(path.join(directory, '未命名.json'), 'utf8'),
+    ).toContain('甲');
+    expect(
+      await readFile(path.join(directory, '未命名-2.json'), 'utf8'),
+    ).toContain('乙');
   });
 
   it('assigns a default path when an imported draft is first saved', async () => {

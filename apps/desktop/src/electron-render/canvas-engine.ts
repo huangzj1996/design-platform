@@ -54,6 +54,8 @@ export interface CanvasEngineOptions {
   onSelectMany?: (ids: readonly string[], additive: boolean) => void;
   /** Opens the canvas input for a double-clicked text element. */
   onTextEdit?: (id: string) => void;
+  /** Checked at drag start, before Leafer moves the element for preview. */
+  canDragElement?: () => boolean;
   /**
    * Called when a drag ends over the editor with its landing container and
    * position. The editor resolves the placement and commits atomically.
