@@ -69,23 +69,32 @@ function openEditor(document = createBlankDocument()) {
   return editor;
 }
 
+async function insertLoginCard(editor: ReturnType<typeof openEditor>) {
+  const task = editor.start('login');
+  const first = await task.submit({ operations: [card, title] });
+  if (!first.success) throw new Error(first.error.message);
+  return { task, references: first.references };
+}
+
+function changeTitle(id: string) {
+  return {
+    type: 'update',
+    id,
+    properties: { textStyle: { content: '登录' } },
+  };
+}
+
 it.each(['complete', 'stop', 'fail'] as const)(
   'undoes both published batches together and redoes only the final title after %s',
   async (end) => {
     const editor = openEditor();
     const blank = documentOf(editor.state);
-    const task = editor.start('login');
-    const first = await task.submit({ operations: [card, title] });
-    if (!first.success) throw new Error(first.error.message);
+    const { task, references } = await insertLoginCard(editor);
     expect(editor.state).toMatchObject({ dirty: true, editVersion: 1 });
     expect(documentOf(editor.state)?.children).toMatchObject([
       { children: [{ textStyle: title.element.textStyle }] },
     ]);
-    const update = {
-      type: 'update',
-      id: first.references.title,
-      properties: { textStyle: { content: '登录' } },
-    };
+    const update = changeTitle(references.title);
     expect(await task.submit({ operations: [update] })).toMatchObject({
       success: true,
       revision: 2,
@@ -108,9 +117,7 @@ it.each(['complete', 'stop', 'fail'] as const)(
 
 it('stops after an invalid second batch and restores only the saved first batch', async () => {
   const editor = openEditor();
-  const task = editor.start('login');
-  const first = await task.submit({ operations: [card, title] });
-  if (!first.success) throw new Error(first.error.message);
+  const { task, references } = await insertLoginCard(editor);
   const filePath = '/designs/saved.json';
   editor.state = applySaveResult(
     editor.state,
@@ -118,11 +125,11 @@ it('stops after an invalid second batch and restores only the saved first batch'
     1,
   );
   const saved = editor.state;
-  const { card: frame, title: id } = first.references;
+  const { card: frame, title: id } = references;
   expect(
     await task.submit({
       operations: [
-        { type: 'update', id, properties: { textStyle: { content: '登录' } } },
+        changeTitle(id),
         { type: 'move', id: frame, parentId: frame },
       ],
     }),
@@ -285,11 +292,7 @@ it('schedules only committed snapshots for autosave and keeps disk failures sepa
   expect(editor.state).toMatchObject({ dirty: true, editVersion: 1 });
   editor.state = selectElement(editor.state, id);
   const pending = editor.state;
-  const update = {
-    type: 'update',
-    id,
-    properties: { textStyle: { content: '登录' } },
-  };
+  const update = changeTitle(id);
   expect(
     await submit({
       operations: [update, { type: 'move', id: frame, parentId: frame }],
