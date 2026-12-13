@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "children": [
+    {
+      "id": "card",
+      "type": "rectangle",
+      "width": 240,
+      "height": 160,
+      "cornerRadius": 28,
+      "fill": [{ "type": "color", "color": "#2757C7" }]
+    },
+    {
+      "id": "disc",
+      "type": "ellipse",
+      "x": 160,
+      "y": 40,
+      "width": 160,
+      "height": 160,
+      "fill": [{ "type": "color", "color": "#F66A43", "opacity": 0.8 }]
+    }
+  ]
+}

@@ -13,6 +13,7 @@
   "main": ".vite/build/main.cjs",
   "scripts": {
     "start": "electron-forge start",
+    "test:desktop": "node scripts/build-playwright.mjs && playwright test",
     "package": "electron-forge package",
     "make": "electron-forge make",
     "release": "electron-forge release",
