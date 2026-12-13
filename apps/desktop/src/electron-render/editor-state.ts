@@ -4,6 +4,10 @@ import {
   type Diagnostic,
 } from '@design-ai/design-schema';
 import {
+  createDesignBatchSubmitter,
+  type DesignTaskBinding,
+} from '@design-ai/design-tools';
+import {
   createEditorSession,
   findElement,
   updateElement,
@@ -243,6 +247,23 @@ function markEdited(state: EditorState, snapshot: EditorSnapshot): EditorState {
     dirty: true,
     editVersion: state.editVersion + 1,
   };
+}
+
+/** Feed committed batches into the bound tab's existing autosave state. */
+export function createEditorBatchSubmitter(
+  binding: DesignTaskBinding,
+  activeTask: (
+    windowId: string,
+    sessionId: string,
+  ) => DesignTaskBinding | undefined,
+  updateEditor: (update: (state: EditorState) => EditorState) => void,
+) {
+  const { session } = binding;
+  return createDesignBatchSubmitter(binding, activeTask, (snapshot) => {
+    updateEditor((state) =>
+      state.session === session ? markEdited(state, snapshot) : state,
+    );
+  });
 }
 
 /**

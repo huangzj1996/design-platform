@@ -223,6 +223,9 @@ importers:
       '@design-ai/design-schema':
         specifier: workspace:*
         version: link:../../packages/design-schema
+      '@design-ai/design-tools':
+        specifier: workspace:*
+        version: link:../../packages/design-tools
       '@design-ai/editor-core':
         specifier: workspace:*
         version: link:../../packages/editor-core

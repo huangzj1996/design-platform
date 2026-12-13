@@ -1,6 +1,7 @@
 import {
   isPlainObject,
   rememberDeletionLayout,
+  type DesignDocument,
   type DesignElement,
   type ElementInput,
 } from '@design-ai/design-schema';
@@ -12,15 +13,20 @@ import {
   findElementParent,
   placeElement,
   type EditorSession,
+  type EditorSnapshot,
 } from '@design-ai/editor-core';
+import { BatchSources } from './batch-diagnostics';
 import { editElementProperties } from './element';
-import { validateDesignOperationRequest } from './request';
+import {
+  validateDesignOperationRequest,
+  type DesignOperationParseResult,
+} from './request';
 import {
   designOperationFailure,
   designOperationSuccess,
-  invalidDocumentError,
   type DesignOperationErrorCode,
   type DesignOperationResponse,
+  type DesignOperationSummary,
 } from './response';
 
 // Copy every writable child list iteratively. v2 supports deeply nested frames.
@@ -99,16 +105,34 @@ function retainedRanks(
   return ranks;
 }
 
-/** Applies a whole-document batch to the bound local session. */
+interface Candidate {
+  sources: BatchSources;
+  document: DesignDocument;
+  revision: number;
+  references: Record<string, string>;
+  summary: DesignOperationSummary;
+}
+
+/** Synchronous whole-document edits for local session callers. */
 export function applyDesignOperationBatch(
   session: EditorSession,
   input: unknown,
 ): DesignOperationResponse {
-  const { document, revision } = session.getSnapshot();
-  const parsed = validateDesignOperationRequest(input);
+  const batch = prepareBatch(
+    session.getSnapshot(),
+    validateDesignOperationRequest(input),
+  );
+  return publishBatch(session, batch);
+}
+
+export function prepareBatch(
+  { document, revision }: EditorSnapshot,
+  parsed: DesignOperationParseResult,
+): Candidate | DesignOperationResponse {
   if (!parsed.ok) return designOperationFailure(revision, parsed.error);
 
   const references = new Map<string, string>();
+  const sources = new BatchSources();
   const newId = createElementIdAllocator(document);
   const touched = new Set<string>();
   const moved = new Set<string>();
@@ -265,6 +289,7 @@ export function applyDesignOperationBatch(
       if (operation.type === 'replace') {
         const replacement = { ...operation.element, id: element.id };
         [siblings[index]] = copyTree([replacement], preserveId);
+        sources.element(siblings[index], operationIndex);
         // A replacement must establish its own layout, even with the same ID.
         delete candidate.layoutFallbacks?.[element.id];
         touched.add(element.id);
@@ -296,6 +321,12 @@ export function applyDesignOperationBatch(
       }
       if (operation.type === 'update') {
         siblings[index] = edit.element;
+        sources.record(element.id, {
+          operationIndex,
+          field: 'properties',
+          values: operation.properties ?? {},
+          unset: operation.unset,
+        });
         touched.add(element.id);
         continue;
       }
@@ -315,6 +346,13 @@ export function applyDesignOperationBatch(
     const target = destination(parentId, operation.index);
     if (target.failure) return target.failure;
     const [inserted] = copyTree([source], allocateIdAndCopyLayoutFallback);
+    if (operation.type === 'insert') sources.element(inserted, operationIndex);
+    else if (operation.overrides)
+      sources.record(inserted.id, {
+        operationIndex,
+        field: 'overrides',
+        values: operation.overrides,
+      });
     target.siblings.splice(target.index, 0, inserted);
     if (ref !== undefined) references.set(ref, inserted.id);
   }
@@ -365,18 +403,37 @@ export function applyDesignOperationBatch(
   const ids = Object.fromEntries(
     [...references].filter(([, id]) => final.has(id)),
   );
-  if (!created && !updated && !deleted)
-    return designOperationSuccess(revision, ids, summary);
+  return { document: candidate, revision, references: ids, summary, sources };
+}
 
+export function publishBatch(
+  session: EditorSession,
+  batch: Candidate | DesignOperationResponse,
+): DesignOperationResponse {
+  if ('success' in batch) return batch;
+  const { revision, references, summary, document } = batch;
+  const latest = session.getSnapshot();
+  if (latest.revision !== revision) {
+    return designOperationFailure(revision, {
+      code: 'STALE_REVISION',
+      message: '设计稿版本已变化，请基于最新版本重试',
+    });
+  }
+  if (!summary.created && !summary.updated && !summary.deleted)
+    return designOperationSuccess(revision, references, summary);
+
+  // Saving under a new path doesn't advance the document revision.
+  if (latest.document.filePath !== undefined)
+    document.filePath = latest.document.filePath;
   const result = session.dispatch({
     type: 'replace-document',
-    document: candidate,
+    document,
   });
   if (!result.ok) {
     return designOperationFailure(
       revision,
-      invalidDocumentError(result.diagnostics),
+      batch.sources.error(document, result.diagnostics),
     );
   }
-  return designOperationSuccess(result.snapshot.revision, ids, summary);
+  return designOperationSuccess(result.snapshot.revision, references, summary);
 }

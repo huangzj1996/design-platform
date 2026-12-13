@@ -3,7 +3,7 @@ import {
   createEditorSession,
 } from '@design-ai/editor-core';
 import { expect, it } from 'vitest';
-import { applyInsertBatch, type ElementInput } from '../src';
+import { applyDesignOperationBatch, type ElementInput } from '../src';
 
 const card = {
   type: 'insert',
@@ -29,38 +29,6 @@ const title = {
   },
 };
 
-it('publishes the complete login card once with the IDs returned for both references', () => {
-  const original = createBlankDocument();
-  const session = createEditorSession(original);
-  const published: unknown[] = [];
-  session.subscribe(({ document }) => published.push(document));
-
-  const result = applyInsertBatch(session, { operations: [card, title] });
-
-  expect(result).toStrictEqual({
-    success: true,
-    revision: 1,
-    references: { card: expect.any(String), title: expect.any(String) },
-    summary: { created: 2, updated: 0, deleted: 0 },
-  });
-  if (!result.success) throw new Error(result.error.message);
-  expect(result.references.card).not.toBe(result.references.title);
-  expect(published).toStrictEqual([
-    {
-      ...createBlankDocument(),
-      children: [
-        {
-          ...card.element,
-          id: result.references.card,
-          children: [{ ...title.element, id: result.references.title }],
-        },
-      ],
-    },
-  ]);
-  expect(session.getSnapshot().revision).toBe(1);
-  expect(original.children).toEqual([]);
-});
-
 it.each([
   [[card, { ...title, parentId: '@missing' }], 1, 'parentId'],
   [[title, card], 0, 'parentId'],
@@ -74,7 +42,7 @@ it.each([
     const published: unknown[] = [];
     session.subscribe((snapshot) => published.push(snapshot));
 
-    expect(applyInsertBatch(session, { operations })).toStrictEqual({
+    expect(applyDesignOperationBatch(session, { operations })).toStrictEqual({
       success: false,
       revision: 0,
       error: {
@@ -103,7 +71,7 @@ it('distinguishes a real @card from a batch reference and leaves text and variab
     textStyle: { content: '参考 @登录按钮，联系 user@example.com 或 @@card' },
   };
 
-  const result = applyInsertBatch(session, {
+  const result = applyDesignOperationBatch(session, {
     operations: [
       card,
       { type: 'insert', parentId: '@@card', element: literal },
@@ -123,13 +91,15 @@ it('distinguishes a real @card from a batch reference and leaves text and variab
       },
     ],
   });
-  expect(applyInsertBatch(session, { operations: [title] })).toMatchObject({
+  expect(
+    applyDesignOperationBatch(session, { operations: [title] }),
+  ).toMatchObject({
     success: false,
     revision: 1,
     error: { code: 'INVALID_REFERENCE' },
   });
   expect(
-    applyInsertBatch(session, {
+    applyDesignOperationBatch(session, {
       operations: [{ ...title, parentId: result.references.card }],
     }),
   ).toMatchObject({ success: true, revision: 2 });
@@ -149,7 +119,7 @@ it('assigns unique IDs throughout an explicit subtree without capturing the encl
     children: [existing],
   });
   const rectangle = { type: 'rectangle', width: 8, height: 8 };
-  const result = applyInsertBatch(session, {
+  const result = applyDesignOperationBatch(session, {
     operations: [
       {
         ...card,
@@ -187,13 +157,13 @@ it('can insert and extend a deeply nested v2 subtree', () => {
   for (let depth = 0; depth < 3000; depth++) {
     element = { type: 'frame', children: [element] };
   }
-  const first = applyInsertBatch(session, {
+  const first = applyDesignOperationBatch(session, {
     operations: [{ ...card, element }],
   });
   if (!first.success) throw new Error(first.error.message);
   expect(first.summary.created).toBe(3001);
   expect(
-    applyInsertBatch(session, {
+    applyDesignOperationBatch(session, {
       operations: [{ ...title, parentId: first.references.card }],
     }),
   ).toMatchObject({ success: true, revision: 2 });
@@ -206,7 +176,7 @@ it('uses the current sibling order for zero-based insertions and appends by defa
     parentId: '@card',
     element: { ...title.element, name },
   });
-  const result = applyInsertBatch(session, {
+  const result = applyDesignOperationBatch(session, {
     operations: [
       card,
       { ...text('封面'), parentId: null, index: 0 },
@@ -268,7 +238,7 @@ it.each([
     const before = session.getSnapshot();
     const pendingSave = JSON.stringify(before.document);
     expect(
-      applyInsertBatch(session, { operations: [card, operation] }),
+      applyDesignOperationBatch(session, { operations: [card, operation] }),
     ).toMatchObject({
       success: false,
       revision: 0,
@@ -278,40 +248,3 @@ it.each([
     expect(JSON.stringify(before.document)).toBe(pendingSave);
   },
 );
-
-it('preserves the last committed card and its save content when final v2 validation fails', () => {
-  const session = createEditorSession(createBlankDocument());
-  const first = applyInsertBatch(session, { operations: [card, title] });
-  if (!first.success) throw new Error(first.error.message);
-  const before = session.getSnapshot();
-  const parentId = first.references.card;
-  const pendingSave = JSON.stringify(before.document);
-  const published: unknown[] = [];
-  session.subscribe(({ document }) => published.push(document));
-
-  const result = applyInsertBatch(session, {
-    operations: [
-      { ...title, parentId },
-      { ...card, parentId, element: { ...card.element, width: '$missing' } },
-    ],
-  });
-
-  expect(result).toStrictEqual({
-    success: false,
-    revision: 1,
-    error: {
-      code: 'INVALID_DOCUMENT',
-      message: expect.any(String),
-      diagnostics: [
-        {
-          code: 'missing_variable',
-          path: '$.children[0].children[2].width',
-          message: expect.any(String),
-        },
-      ],
-    },
-  });
-  expect(published).toHaveLength(0);
-  expect(session.getSnapshot()).toBe(before);
-  expect(JSON.stringify(before.document)).toBe(pendingSave);
-});

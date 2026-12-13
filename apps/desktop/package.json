@@ -26,6 +26,7 @@
   },
   "dependencies": {
     "@design-ai/design-schema": "workspace:*",
+    "@design-ai/design-tools": "workspace:*",
     "@design-ai/editor-core": "workspace:*",
     "@leafer-in/export": "2.3.4",
     "@radix-ui/react-collapsible": "^1.2.1",
