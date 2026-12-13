@@ -345,10 +345,9 @@ export function applyOpenToWorkspace(
 
   const filePath =
     result.status === 'opened' ? result.filePath : result.sourcePath;
+  // Once an import has a native file, its source opens a new draft.
   const existing = workspace.projects.find(
-    (project) =>
-      project.state.filePath === filePath ||
-      project.state.sourcePath === filePath,
+    (project) => projectPath(project) === filePath,
   );
 
   if (existing !== undefined) {

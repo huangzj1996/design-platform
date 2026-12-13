@@ -2062,40 +2062,47 @@ describe('desktop editing workflow', () => {
     expect(snapshots).toHaveLength(2);
   });
 
-  it('saves independent imported drafts without overwriting the first design', async () => {
-    const taskRef = createRef<StartLocalTask>();
-    await renderApp({ taskRef, saveDelayMs: 60_000 });
-    for (const name of ['甲', '乙']) {
-      await setOpenFile(
-        await writeJson(`${name}.pen`, {
-          version: '2.25',
-          children: [{ id: 'title', type: 'text', content: '导入文案' }],
-        }),
-      );
-      await clickButton('打开设计稿');
-      const task = await startLocalTask(taskRef, {
-        taskId: name,
-        targets: 'document',
-      });
-      await act(async () => {
-        await task.submit({
-          operations: [{ type: 'update', id: 'title', properties: { name } }],
+  it.each(['same', 'different'])(
+    'saves independent imported drafts from the %s source without overwriting the first design',
+    async (source) => {
+      const taskRef = createRef<StartLocalTask>();
+      await renderApp({ taskRef, saveDelayMs: 60_000 });
+      const pen = {
+        version: '2.25',
+        children: [{ id: 'title', type: 'text', content: '导入文案' }],
+      };
+      const first = await writeJson('甲.pen', pen);
+      const second = source === 'same' ? first : await writeJson('乙.pen', pen);
+      for (const [name, filePath] of [
+        ['甲', first],
+        ['乙', second],
+      ] as const) {
+        await setOpenFile(filePath);
+        await clickButton('打开设计稿');
+        const task = await startLocalTask(taskRef, {
+          taskId: name,
+          targets: 'document',
         });
-        task.complete();
-      });
-      failWrites = true;
-      await pressSaveShortcut();
-      expect(control('save-error').textContent).toContain('磁盘已满');
-      failWrites = false;
-      await clickButton('重试保存');
-    }
-    expect(
-      await readFile(path.join(directory, '未命名.json'), 'utf8'),
-    ).toContain('甲');
-    expect(
-      await readFile(path.join(directory, '未命名-2.json'), 'utf8'),
-    ).toContain('乙');
-  });
+        await act(async () => {
+          await task.submit({
+            operations: [{ type: 'update', id: 'title', properties: { name } }],
+          });
+          task.complete();
+        });
+        failWrites = true;
+        await pressSaveShortcut();
+        expect(control('save-error').textContent).toContain('磁盘已满');
+        failWrites = false;
+        await clickButton('重试保存');
+      }
+      expect(
+        await readFile(path.join(directory, '未命名.json'), 'utf8'),
+      ).toContain('甲');
+      expect(
+        await readFile(path.join(directory, '未命名-2.json'), 'utf8'),
+      ).toContain('乙');
+    },
+  );
 
   it('assigns a default path when an imported draft is first saved', async () => {
     const penPath = path.join(directory, 'draft.pen');
