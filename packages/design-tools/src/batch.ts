@@ -179,11 +179,12 @@ export function prepareBatch(
       });
     }
 
-    function resolve(id: string, field: 'id' | 'parentId') {
-      const isReference = id.startsWith('@') && !id.startsWith('@@');
+    function resolve(id: string | null, field: 'id' | 'parentId') {
+      const isReference =
+        id !== null && id.startsWith('@') && !id.startsWith('@@');
       const target = isReference
         ? references.get(id.slice(1))
-        : id.replace(/^@@/, '@');
+        : id?.replace(/^@@/, '@');
       const location =
         target === undefined
           ? undefined
@@ -197,6 +198,21 @@ export function prepareBatch(
           ),
         };
       }
+      // A copy reads its source. Every other resolved slot is a write.
+      const writes = field === 'parentId' || operation.type !== 'copy';
+      if (
+        writes &&
+        (location || id === null) &&
+        !canWrite(candidate, roots, location?.element.id ?? null)
+      ) {
+        return {
+          failure: fail(
+            'OUT_OF_EDIT_SCOPE',
+            field,
+            '目标不在本次任务的编辑范围内',
+          ),
+        };
+      }
       return { location };
     }
 
@@ -205,11 +221,12 @@ export function prepareBatch(
       requestedIndex?: number,
       source?: DesignElement,
     ) {
-      let parent: Extract<DesignElement, { type: 'frame' }> | undefined;
+      const { location, failure } = resolve(parentId, 'parentId');
+      if (failure) return { failure };
+      let siblings = candidate.children;
       if (parentId !== null) {
-        const { location, failure } = resolve(parentId, 'parentId');
-        if (failure) return { failure };
-        if (location?.element.type !== 'frame') {
+        const parent = location?.element;
+        if (parent?.type !== 'frame') {
           return {
             failure: fail(
               'INVALID_PARENT',
@@ -218,28 +235,18 @@ export function prepareBatch(
             ),
           };
         }
-        parent = location.element;
+        if (source && containsElement(source, parent.id)) {
+          return {
+            failure: fail(
+              'INVALID_PARENT',
+              'parentId',
+              '不能将元素移入自身或其后代',
+            ),
+          };
+        }
         parentId = parent.id;
+        siblings = parent.children ??= [];
       }
-      if (!canWrite(candidate, roots, parentId)) {
-        return {
-          failure: fail(
-            'OUT_OF_EDIT_SCOPE',
-            'parentId',
-            '目标父级不在本次任务的编辑范围内',
-          ),
-        };
-      }
-      if (parent && source && containsElement(source, parent.id)) {
-        return {
-          failure: fail(
-            'INVALID_PARENT',
-            'parentId',
-            '不能将元素移入自身或其后代',
-          ),
-        };
-      }
-      const siblings = parent ? (parent.children ??= []) : candidate.children;
       const remaining = source
         ? siblings.filter((child) => child !== source)
         : siblings;
@@ -270,12 +277,6 @@ export function prepareBatch(
         );
       }
       const { element, siblings, index } = location;
-      if (
-        operation.type !== 'copy' &&
-        !canWrite(candidate, roots, element.id)
-      ) {
-        return fail('OUT_OF_EDIT_SCOPE', 'id', '元素不在本次任务的编辑范围内');
-      }
       if (operation.type === 'delete') {
         const parent = findElementParent(candidate, element.id);
         const next = deleteElement(candidate, element.id);

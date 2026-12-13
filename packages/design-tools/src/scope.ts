@@ -14,6 +14,14 @@ interface BoundElement {
   readonly identity: symbol;
 }
 
+function bindElement(
+  session: EditorSession,
+  id: string,
+): BoundElement | undefined {
+  const identity = session.elementIdentity(id);
+  return identity && Object.freeze({ id, identity });
+}
+
 export interface DesignTaskBinding extends TaskHost {
   readonly scope: 'document' | readonly BoundElement[];
   readonly bodyReferences?: readonly BoundElement[];
@@ -64,9 +72,9 @@ export function bindDesignTask({
   const { document, selectedElementIds } = snapshot;
   const references: BoundElement[] = [];
   for (const id of referenceIds) {
-    const identity = host.session.elementIdentity(id);
-    if (!identity) return { ok: false, error: invalidReference(id) };
-    references.push(Object.freeze({ id, identity }));
+    const reference = bindElement(host.session, id);
+    if (!reference) return { ok: false, error: invalidReference(id) };
+    references.push(reference);
   }
   const bodyReferences = Object.freeze(references);
   const scope =
@@ -84,8 +92,8 @@ export function bindDesignTask({
   }
   const roots = new Map<string, BoundElement>();
   for (const id of scope) {
-    const identity = host.session.elementIdentity(id);
-    if (!identity) {
+    const root = bindElement(host.session, id);
+    if (!root) {
       return {
         ok: false,
         error: {
@@ -94,7 +102,7 @@ export function bindDesignTask({
         },
       };
     }
-    roots.set(id, Object.freeze({ id, identity }));
+    roots.set(id, root);
   }
   const pending = [{ children: document.children, covered: false }];
   for (let group = pending.pop(); group; group = pending.pop()) {

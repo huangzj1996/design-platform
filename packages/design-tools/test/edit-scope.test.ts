@@ -105,6 +105,18 @@ function rename(id: string, name: string) {
   return { type: 'update', id, properties: { name } };
 }
 
+function reuseFrameId(session: EditorSession, id: string) {
+  const { document } = session.getSnapshot();
+  const result = session.dispatch({
+    type: 'replace-document',
+    document: {
+      ...document,
+      children: [...document.children, { ...frame, id }],
+    },
+  });
+  expect(result.changed).toBe(true);
+}
+
 it('keeps the original selection through renames and selection changes until the next task', async () => {
   const session = draft();
   session.dispatch({ type: 'select', elementIds: ['B'] });
@@ -193,15 +205,7 @@ it('does not recover a deleted root when the same ID reappears in the committed 
     success: true,
     revision: 1,
   });
-  const { document } = session.getSnapshot();
-  const restored = session.dispatch({
-    type: 'replace-document',
-    document: {
-      ...document,
-      children: [...document.children, { ...frame, id: 'B' }],
-    },
-  });
-  expect(restored.changed).toBe(true);
+  reuseFrameId(session, 'B');
   expect(
     await submit({ operations: [rename('B', '同名新元素')] }),
   ).toMatchObject({
@@ -276,14 +280,7 @@ it('rejects an expired body reference even when another layer has taken its ID',
     referenceIds: ['A'],
   });
   session.dispatch({ type: 'delete-element', elementId: 'A' });
-  const { document } = session.getSnapshot();
-  session.dispatch({
-    type: 'replace-document',
-    document: {
-      ...document,
-      children: [...document.children, { ...frame, id: 'A' }],
-    },
-  });
+  reuseFrameId(session, 'A');
   const before = session.getSnapshot();
   expect(await submit({ operations: [rename('B', '过期参考')] })).toMatchObject(
     {
@@ -417,3 +414,22 @@ it('keeps a task on its bound tab and treats a leading @ in a body ID literally'
   });
   expect(visible.getSnapshot().revision).toBe(0);
 });
+
+it.each([
+  [['A'], 'OUT_OF_EDIT_SCOPE'],
+  [['A', 'B'], 'INVALID_PARENT'],
+] as const)(
+  'checks scope before the destination type for targets %j',
+  async (targets, code) => {
+    const session = draft();
+    const submit = start({ ...task(session), targets });
+    expect(
+      await submit({
+        operations: [{ type: 'move', id: 'A', parentId: 'label' }],
+      }),
+    ).toMatchObject({
+      success: false,
+      error: { code, operationIndex: 0, path: '$.operations[0].parentId' },
+    });
+  },
+);
