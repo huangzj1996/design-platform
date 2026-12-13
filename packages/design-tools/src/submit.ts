@@ -1,15 +1,8 @@
-import type { EditorSession, EditorSnapshot } from '@design-ai/editor-core';
+import type { EditorSnapshot } from '@design-ai/editor-core';
 import { prepareBatch, publishBatch } from './batch';
 import { validateDesignOperationRequest } from './request';
 import { designOperationFailure } from './response';
-
-export interface DesignTaskBinding {
-  readonly windowId: string;
-  readonly sessionId: string;
-  readonly taskId: string;
-  readonly scope: 'document';
-  readonly session: EditorSession;
-}
+import { invalidReference, type DesignTaskBinding } from './scope';
 
 export type ActiveTaskLookup = (
   windowId: string,
@@ -22,7 +15,8 @@ export function createDesignBatchSubmitter(
   activeTask: ActiveTaskLookup,
   onCommit?: (snapshot: EditorSnapshot) => void,
 ) {
-  const { windowId, sessionId, taskId, scope, session } = binding;
+  const { windowId, sessionId, taskId, scope, session, bodyReferences } =
+    binding;
   function isActive() {
     const current = activeTask(windowId, sessionId);
     return (
@@ -31,7 +25,7 @@ export function createDesignBatchSubmitter(
       current.sessionId === sessionId &&
       current.taskId === taskId &&
       current.scope === scope &&
-      scope === 'document'
+      current.bodyReferences === bodyReferences
     );
   }
 
@@ -48,7 +42,26 @@ export function createDesignBatchSubmitter(
     const result = queue
       .then(() => {
         if (!isActive()) return inactive(session.getSnapshot().revision);
-        return prepareBatch(session.getSnapshot(), parsed);
+        for (const { id, identity } of bodyReferences ?? []) {
+          if (session.elementIdentity(id) !== identity) {
+            return designOperationFailure(
+              session.getSnapshot().revision,
+              invalidReference(id),
+            );
+          }
+        }
+        const roots =
+          scope === 'document'
+            ? scope
+            : new Set(
+                scope
+                  .filter(
+                    ({ id, identity }) =>
+                      session.elementIdentity(id) === identity,
+                  )
+                  .map(({ id }) => id),
+              );
+        return prepareBatch(session.getSnapshot(), parsed, roots);
       })
       .then((batch) => {
         if ('success' in batch) return batch;

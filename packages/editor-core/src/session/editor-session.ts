@@ -157,6 +157,8 @@ export interface EditorSession {
   dispatch(command: EditorCommand): EditorCommandResult;
   /** The current snapshot; unchanged state returns the same object. */
   getSnapshot(): EditorSnapshot;
+  /** Stable across edits while present, retired on removal even if the ID returns. */
+  elementIdentity(id: string): symbol | undefined;
   /** Listens for published snapshots and returns an unsubscribe function. */
   subscribe(listener: (snapshot: EditorSnapshot) => void): () => void;
   /** Whether an earlier design document snapshot can be restored. */
@@ -187,9 +189,8 @@ function existingIds(document: DesignDocument): Set<string> {
 /** Deduplicates ids in first-seen order, keeping only existing elements. */
 function normalizeSelection(
   ids: readonly string[],
-  document: DesignDocument,
+  available: ReadonlySet<string>,
 ): string[] {
-  const available = existingIds(document);
   const seen = new Set<string>();
   const selected: string[] = [];
   for (const id of ids) {
@@ -288,6 +289,8 @@ export function createEditorSession(document: DesignDocument): EditorSession {
   };
   const listeners = new Set<(snapshot: EditorSnapshot) => void>();
   const selectors = createSelectors();
+  let available = existingIds(document);
+  const identities = new Map<string, symbol>();
   /** Documents before each committed edit, oldest first, bounded. */
   let undoStack: DesignDocument[] = [];
   /** Documents superseded by undo, most recently undone last. */
@@ -314,7 +317,7 @@ export function createEditorSession(document: DesignDocument): EditorSession {
   }
 
   function select(elementIds: readonly string[]): EditorCommandResult {
-    const selected = normalizeSelection(elementIds, snapshot.document);
+    const selected = normalizeSelection(elementIds, available);
     if (sameIds(selected, snapshot.selectedElementIds)) {
       return noChange();
     }
@@ -353,9 +356,13 @@ export function createEditorSession(document: DesignDocument): EditorSession {
   /** Publishes an edited or restored document, keeping valid selections. */
   function publishDocument(document: DesignDocument): EditorCommandResult {
     clearPreviewPatch();
+    available = existingIds(document);
+    for (const id of identities.keys()) {
+      if (!available.has(id)) identities.delete(id);
+    }
     const selectedElementIds = normalizeSelection(
       snapshot.selectedElementIds,
-      document,
+      available,
     );
     return publish({
       ...snapshot,
@@ -669,6 +676,13 @@ export function createEditorSession(document: DesignDocument): EditorSession {
 
     getSnapshot() {
       return snapshot;
+    },
+
+    elementIdentity(id) {
+      if (!available.has(id)) return undefined;
+      const identity = identities.get(id) ?? Symbol(id);
+      identities.set(id, identity);
+      return identity;
     },
 
     subscribe(listener) {
