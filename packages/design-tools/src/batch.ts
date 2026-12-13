@@ -3,7 +3,6 @@ import {
   rememberDeletionLayout,
   type DesignElement,
   type ElementInput,
-  type ElementType,
 } from '@design-ai/design-schema';
 import {
   containsElement,
@@ -27,13 +26,13 @@ import {
 // Copy every writable child list iteratively. v2 supports deeply nested frames.
 function copyTree(
   sources: (DesignElement | ElementInput)[],
-  newId: (type: ElementType) => string,
+  idFor: (element: DesignElement | ElementInput) => string,
 ): DesignElement[] {
   const roots: DesignElement[] = [];
   const pending = [{ sources, target: roots }];
   for (let group = pending.pop(); group; group = pending.pop()) {
     for (const element of group.sources) {
-      const id = 'id' in element ? element.id : newId(element.type);
+      const id = idFor(element);
       if (element.type !== 'frame') {
         group.target.push({ ...element, id });
         continue;
@@ -114,10 +113,26 @@ export function applyDesignOperationBatch(
   const touched = new Set<string>();
   const moved = new Set<string>();
 
+  function preserveId(element: DesignElement | ElementInput) {
+    return 'id' in element ? element.id : newId(element.type);
+  }
+
   let candidate = {
     ...document,
-    children: copyTree(document.children, newId),
+    children: copyTree(document.children, preserveId),
   };
+  if (document.layoutFallbacks) {
+    candidate.layoutFallbacks = { ...document.layoutFallbacks };
+  }
+
+  function allocateId(element: DesignElement | ElementInput) {
+    const id = newId(element.type);
+    const saved = candidate.layoutFallbacks;
+    if (saved && 'id' in element && Object.hasOwn(saved, element.id)) {
+      saved[id] = { ...saved[element.id] };
+    }
+    return id;
+  }
 
   const { operations } = parsed.request;
   for (const [operationIndex, operation] of operations.entries()) {
@@ -202,11 +217,10 @@ export function applyDesignOperationBatch(
       return { parentId, siblings: remaining, index };
     }
 
-    if (
-      operation.type === 'update' ||
-      operation.type === 'move' ||
-      operation.type === 'delete'
-    ) {
+    let source: ElementInput;
+    if (operation.type === 'insert') {
+      source = operation.element;
+    } else {
       const { location, failure } = resolve(operation.id, 'id');
       if (failure) return failure;
       if (!location) {
@@ -245,15 +259,27 @@ export function applyDesignOperationBatch(
         candidate = next;
         continue;
       }
-      const edit = editElementProperties(
-        element,
-        operation.properties,
-        operation.unset,
-      );
+      if (operation.type === 'replace') {
+        const replacement = { ...operation.element, id: element.id };
+        [siblings[index]] = copyTree([replacement], preserveId);
+        // A replacement must establish its own layout, even with the same ID.
+        delete candidate.layoutFallbacks?.[element.id];
+        touched.add(element.id);
+        continue;
+      }
+      const edit =
+        operation.type === 'copy'
+          ? editElementProperties(element, operation.overrides)
+          : editElementProperties(
+              element,
+              operation.properties,
+              operation.unset,
+            );
       if ('property' in edit) {
+        const field = operation.type === 'copy' ? 'overrides' : 'properties';
         return fail(
           'INVALID_OPERATION',
-          `properties.${edit.property}`,
+          `${field}.${edit.property}`,
           `${element.type} 元素不支持字段 "${edit.property}"`,
         );
       }
@@ -264,14 +290,14 @@ export function applyDesignOperationBatch(
           `${element.type} 元素不支持清除此字段`,
         );
       }
-      siblings[index] = edit.element;
-      touched.add(element.id);
-      continue;
+      if (operation.type === 'update') {
+        siblings[index] = edit.element;
+        touched.add(element.id);
+        continue;
+      }
+      source = edit.element;
     }
-    if (operation.type !== 'insert') {
-      return fail('INVALID_OPERATION', 'type', '暂不支持此操作');
-    }
-    const { parentId, element, ref } = operation;
+    const { parentId, ref } = operation;
     if (ref?.startsWith('@')) {
       return fail(
         'INVALID_REFERENCE',
@@ -284,7 +310,7 @@ export function applyDesignOperationBatch(
     }
     const target = destination(parentId, operation.index);
     if (target.failure) return target.failure;
-    const [inserted] = copyTree([element], newId);
+    const [inserted] = copyTree([source], allocateId);
     target.siblings.splice(target.index, 0, inserted);
     if (ref !== undefined) references.set(ref, inserted.id);
   }
