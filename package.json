@@ -2,7 +2,7 @@
   "name": "design-ai-workspace",
   "private": true,
   "scripts": {
-    "build": "pnpm --filter './packages/*' -r build",
+    "build": "pnpm --filter \"./packages/*\" -r build",
     "start": "pnpm build && pnpm --filter @design-ai/desktop start",
     "test": "vitest run",
     "test:watch": "vitest",
