@@ -4,7 +4,6 @@ import {
 } from '@modelcontextprotocol/client';
 import { expect, test } from './desktop';
 import type { Page } from '@playwright/test';
-import fc from 'fast-check';
 import { TASK_CAN_PUBLISH } from '../../src/electron-preload/tasks';
 import {
   mkdir,
@@ -640,7 +639,7 @@ test('每批最多新增 500 个元素，包含复制的后代和同批已删除
   }
 });
 
-test('局部任务可复制范围外参考，随机越界批次不改变已提交设计稿', async ({
+test('局部任务可复制范围外参考，越界批次不改变已提交设计稿', async ({
   desktop: { page },
 }) => {
   const { owner, documentId, close } = await setup(page);
@@ -696,40 +695,27 @@ test('局部任务可复制范围外参考，随机越界批次不改变已提�
         { id: target, childCount: 1 },
       ],
     });
-    await fc.assert(
-      fc.asyncProperty(
-        fc.array(fc.integer({ min: 1, max: 300 }), {
-          minLength: 1,
-          maxLength: 6,
-        }),
-        fc.constantFrom(
-          insert,
-          { ...copy, parentId: null },
-          { type: 'move', id: reference, parentId: target },
-          { type: 'delete', id: reference },
-          { type: 'replace', id: reference, element: frame },
-          { type: 'update', id: reference, properties: { name: '越界' } },
-        ),
-        async (widths, invalid) => {
-          const prefix = widths.map((width) => ({
-            type: 'update',
-            id: target,
-            properties: { width },
-          }));
-          expect(await submit([...prefix, invalid])).toMatchObject({
-            isError: true,
-            structuredContent: {
-              error: {
-                code: 'OUT_OF_EDIT_SCOPE',
-                operationIndex: widths.length,
-              },
-            },
-          });
-          expect(await state()).toEqual(before);
+    for (const invalid of [
+      insert,
+      { ...copy, parentId: null },
+      { type: 'move', id: reference, parentId: target },
+      { type: 'delete', id: reference },
+      { type: 'replace', id: reference, element: frame },
+      { type: 'update', id: reference, properties: { name: '越界' } },
+    ]) {
+      expect(
+        await submit([
+          { type: 'update', id: target, properties: { width: 120 } },
+          invalid,
+        ]),
+      ).toMatchObject({
+        isError: true,
+        structuredContent: {
+          error: { code: 'OUT_OF_EDIT_SCOPE', operationIndex: 1 },
         },
-      ),
-      { numRuns: 20 },
-    );
+      });
+      expect(await state()).toEqual(before);
+    }
     await owner('end_task', { taskId });
   } finally {
     await close();

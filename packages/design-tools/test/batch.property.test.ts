@@ -4,9 +4,86 @@ import {
   createEditorSession,
 } from '@design-ai/editor-core';
 import { expect, it, vi } from 'vitest';
-import { applyDesignOperationBatch } from '../src';
+import {
+  applyDesignOperationBatch,
+  bindDesignTask,
+  createDesignBatchSubmitter,
+} from '../src';
 
 const width = fc.integer({ min: 1, max: 500 });
+
+it('局部任务中，越界操作会回滚同批对目标的全部修改，保留此前提交的副本', async () => {
+  const frame = {
+    type: 'frame' as const,
+    name: '卡片',
+    width: 320,
+    height: 180,
+  };
+  const copy = {
+    type: 'copy',
+    id: 'reference',
+    parentId: 'target',
+    ref: 'child',
+  };
+  await fc.assert(
+    fc.asyncProperty(
+      fc.array(fc.integer({ min: 1, max: 300 }), {
+        minLength: 1,
+        maxLength: 6,
+      }),
+      fc.constantFrom(
+        { type: 'insert', element: frame, parentId: null },
+        { ...copy, parentId: null },
+        { type: 'move', id: 'reference', parentId: 'target' },
+        { type: 'delete', id: 'reference' },
+        { type: 'replace', id: 'reference', element: frame },
+        { type: 'update', id: 'reference', properties: { name: '越界' } },
+      ),
+      async (widths, invalid) => {
+        const session = createEditorSession({
+          ...createBlankDocument(),
+          children: [
+            { ...frame, id: 'reference' },
+            { ...frame, id: 'target' },
+          ],
+        });
+        const task = bindDesignTask({
+          session,
+          windowId: 'window',
+          sessionId: 'session',
+          taskId: 'task',
+          targets: ['target'],
+        });
+        if (!task.ok) throw new Error(task.error.message);
+        const submit = createDesignBatchSubmitter(
+          task.binding,
+          () => task.binding,
+        );
+        expect(
+          await submit({
+            operations: [
+              copy,
+              { type: 'update', id: '@child', properties: { name: '副本' } },
+            ],
+          }),
+        ).toMatchObject({ success: true, revision: 1 });
+        const before = session.getSnapshot();
+        const updates = widths.map((width) => ({
+          type: 'update',
+          id: 'target',
+          properties: { width },
+        }));
+        expect(
+          await submit({ operations: [...updates, invalid] }),
+        ).toMatchObject({
+          success: false,
+          error: { code: 'OUT_OF_EDIT_SCOPE', operationIndex: widths.length },
+        });
+        expect(session.getSnapshot()).toBe(before);
+      },
+    ),
+  );
+});
 
 it('同一批次复制画框多次，原件和所有副本的元素 ID 互不重复', () => {
   fc.assert(
