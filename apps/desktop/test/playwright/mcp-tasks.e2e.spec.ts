@@ -150,6 +150,59 @@ test('撤销目录写入权保留已发布的批次，拒绝准备中、排队�
   }
 });
 
+test('删除后由 MCP 在同一路径重建设计稿，写入相同内容并关闭后仍可重开', async ({
+  desktop: { page, app, projectDir },
+}) => {
+  const { owner, documentId, directoryId, settings, close } = await setup(page);
+  try {
+    await settings.getByRole('button', { name: '关闭设置' }).click();
+    const file = path.join(projectDir, '登录.json');
+    const tab = page.getByRole('tab', { name: /登录.json/ });
+    const writeAndClose = async (documentId: string) => {
+      const { taskId } = (
+        await owner('begin_task', { documentId, scope: 'document' })
+      ).structuredContent as { taskId: string };
+      expect(
+        (await owner('batch_design', cardBatch(taskId, '登录卡片')))
+          .structuredContent,
+      ).toMatchObject({ success: true });
+      expect((await owner('end_task', { taskId })).isError).toBeFalsy();
+      await page.getByRole('button', { name: '关闭 登录.json' }).press('Enter');
+      await expect(tab).toHaveCount(0);
+      expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({
+        children: [{ name: '登录卡片' }],
+      });
+    };
+    await writeAndClose(documentId);
+
+    // Keep the trashed file inside the temporary project.
+    await app.evaluate(({ dialog, shell }) => {
+      dialog.showMessageBox = async () => ({
+        response: 1,
+        checkboxChecked: false,
+      });
+      shell.trashItem = (target) =>
+        process
+          .getBuiltinModule('node:fs/promises')
+          .rename(target, target + '.trashed');
+    });
+    await page.getByRole('button', { name: '更多操作 登录.json' }).click();
+    await page.getByRole('menuitem', { name: '删除 登录.json' }).click();
+    await expect(page.getByTestId('home-empty')).toBeVisible();
+    const recreated = (
+      await owner('create_document', { directoryId, name: '登录' })
+    ).structuredContent as { documentId: string };
+    expect(recreated.documentId).not.toBe(documentId);
+    await writeAndClose(recreated.documentId);
+    await page.getByTestId('home-project').click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await page.getByTestId('sidebar-tab-layers').click();
+    await expect(page.getByText('登录卡片', { exact: true })).toBeVisible();
+  } finally {
+    await close();
+  }
+});
+
 test('后台关闭保存失败时已释放编辑锁，重试并重开只保留已提交内容', async ({
   desktop: { page, projectDir },
 }) => {

@@ -349,7 +349,10 @@ const registerDesignFileHandlers = (projectDirectory: string) => {
           return confirmation.response === TRASH_CONFIRMATION_RESPONSE;
         },
       );
-      if (result.status === 'deleted') await documentDeleted(result.filePath);
+      if (result.status === 'deleted') {
+        saver.deleted(result.filePath);
+        await documentDeleted(result.filePath);
+      }
       return result;
     },
   );

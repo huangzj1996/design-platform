@@ -109,6 +109,11 @@ export class DesignFileSaver {
     );
   }
 
+  /** A new file at the same path must not inherit the old saved snapshot. */
+  deleted(filePath: string): void {
+    this.savedFingerprints.delete(filePath);
+  }
+
   /** Neither path can reuse a fingerprint recorded before the rename. */
   renamed(previousPath: string, filePath: string): void {
     this.savedFingerprints.delete(previousPath);
