@@ -23,14 +23,17 @@ const card = {
   element: { type: 'frame', name: '登录卡片', width: 360, height: 180 },
 };
 
-async function setup(beforePublish?: () => Promise<void>) {
+async function setup(
+  beforePublish?: () => Promise<void>,
+  afterLock?: () => void,
+) {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   onTestFinished(() => {
     vi.useRealTimers();
   });
   const directory = await mkdtemp(path.join(tmpdir(), 'idle-'));
   onTestFinished(() => rm(directory, { recursive: true, force: true }));
-  const access = new McpAccess();
+  const access = new McpAccess(undefined, directory);
   const owner = access.createClient('设计师');
   access.grant(owner.id, directory, 'read-write');
   access.setEnabled(true);
@@ -57,6 +60,7 @@ async function setup(beforePublish?: () => Promise<void>) {
       sessions.set(filePath, session);
       const task = session.beginWriteTask(onFinish);
       if (!task) throw new Error('DOCUMENT_BUSY');
+      afterLock?.();
       const binding = {
         windowId: 'main',
         sessionId: filePath,
@@ -91,21 +95,88 @@ async function setup(beforePublish?: () => Promise<void>) {
     return { call, client };
   }
   const { call, client } = await connect(service.address, owner.token);
-  async function start(name: string) {
-    const directoryId = access.settings().clients[0].directories[0].id;
+  async function start(name: string, invoke = call) {
+    const { directories } = (await invoke('list_directories', {}))
+      .structuredContent as { directories: { id: string }[] };
+    const directoryId = directories[0].id;
     const { documentId } = (
-      await call('create_document', { directoryId, name })
+      await invoke('create_document', { directoryId, name })
     ).structuredContent as { documentId: string };
     const { taskId } = (
-      await call('begin_task', { documentId, scope: 'document' })
+      await invoke('begin_task', { documentId, scope: 'document' })
     ).structuredContent as { taskId: string };
     const state = async () =>
-      (await call('get_editor_state', { documentId })).structuredContent;
+      (await invoke('get_editor_state', { documentId })).structuredContent;
     const session = sessions.get(path.join(directory, name + '.json'))!;
     return { taskId, state, session, documentId };
   }
   return { service, call, start, client, connect, owner, access, directory };
 }
+
+it('轮换令牌只释放原客户端的锁，关闭外部访问保留内部任务，恢复授权后旧任务仍失效', async () => {
+  const { access, service, start, connect, owner, directory } = await setup();
+  const peer = access.createClient('其他设计师');
+  access.grant(peer.id, directory, 'read-write');
+  const other = await connect(service.address, peer.token);
+  const internal = await connect(service.address, service.internalToken);
+  const first = await start('登录');
+  const second = await start('注册', other.call);
+  const third = await start('首页', internal.call);
+  access.rotate(owner.id);
+  expect(first.session.canWrite()).toBe(true);
+  expect(second.session.canWrite()).toBe(false);
+  expect(third.session.canWrite()).toBe(false);
+  access.setEnabled(false);
+  expect(second.session.canWrite()).toBe(true);
+  expect(
+    (await internal.call('heartbeat_task', { taskId: third.taskId })).isError,
+  ).toBeFalsy();
+  access.setEnabled(true);
+  expect(
+    (await other.call('heartbeat_task', { taskId: second.taskId })).content,
+  ).toMatchObject([{ text: 'TASK_INACTIVE' }]);
+  const next = await start('设置', other.call);
+  access.revoke(peer.id);
+  expect(next.session.canWrite()).toBe(true);
+  expect(third.session.canWrite()).toBe(false);
+});
+
+it('父目录降级不影响同一客户端仍有独立写入权的子目录任务', async () => {
+  const { access, owner, directory, start, call } = await setup();
+  const parent = await start('首页');
+  const child = await mkdtemp(path.join(directory, 'child-'));
+  access.grant(owner.id, child, 'read-write');
+  const [root, grant] = access.settings().clients[0].directories;
+  const { documentId } = (
+    await call('create_document', { directoryId: grant.id, name: '登录' })
+  ).structuredContent as { documentId: string };
+  const { taskId } = (
+    await call('begin_task', { documentId, scope: 'document' })
+  ).structuredContent as { taskId: string };
+  access.setPermission(owner.id, root.id, 'read');
+  expect(parent.session.canWrite()).toBe(true);
+  expect((await call('heartbeat_task', { taskId })).isError).toBeFalsy();
+  access.removeDirectory(owner.id, grant.id);
+  expect(
+    (await call('get_editor_state', { documentId })).structuredContent,
+  ).toMatchObject({ task: { status: 'idle' } });
+});
+
+it('开始写入时失去目录权限，即使收到编辑器响应前恢复授权也不能持锁', async () => {
+  const { access, owner, call } = await setup(undefined, () => {
+    access.setPermission(owner.id, directoryId, 'read');
+    access.setPermission(owner.id, directoryId, 'read-write');
+  });
+  const directoryId = access.settings().clients[0].directories[0].id;
+  const { documentId } = (
+    await call('create_document', { directoryId, name: '首页' })
+  ).structuredContent as { documentId: string };
+  const result = await call('begin_task', { documentId, scope: 'document' });
+  expect(result.content).toMatchObject([{ text: 'TASK_INACTIVE' }]);
+  expect(
+    (await call('get_editor_state', { documentId })).structuredContent,
+  ).toMatchObject({ task: { status: 'idle' } });
+});
 
 it('第 4 分钟续期后再空闲 5 分钟才恢复手动写入', async () => {
   const { service, call, start } = await setup();

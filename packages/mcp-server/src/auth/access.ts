@@ -60,6 +60,7 @@ function clientById(settings: Settings, id: string) {
 
 export class McpAccess {
   private state = settingsSchema.parse({});
+  private readonly listeners = new Set<(clientId?: string) => void>();
   constructor(
     private readonly file?: string,
     private readonly project?: string,
@@ -88,7 +89,12 @@ export class McpAccess {
     };
   }
 
-  private update(edit: (next: Settings) => void) {
+  onChange(listener: (clientId?: string) => void) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private update(edit: (next: Settings) => void, clientId?: string) {
     const next = structuredClone(this.state);
     edit(next);
     const valid = settingsSchema.parse(next);
@@ -98,6 +104,7 @@ export class McpAccess {
       renameSync(temp, this.file);
     }
     this.state = valid;
+    for (const listener of this.listeners) listener(clientId);
   }
 
   setEnabled(enabled: boolean) {
@@ -111,7 +118,7 @@ export class McpAccess {
     const token = randomBytes(32).toString('base64url');
     this.update((next) => {
       next.clients.push({ id, name, directories: [], ...credential(token) });
-    });
+    }, id);
     return { id, token };
   }
 
@@ -119,14 +126,14 @@ export class McpAccess {
     const token = randomBytes(32).toString('base64url');
     this.update((next) => {
       Object.assign(clientById(next, id), credential(token));
-    });
+    }, id);
     return { id, token };
   }
 
   revoke(id: string) {
     this.update((next) => {
       next.clients = next.clients.filter((client) => client.id !== id);
-    });
+    }, id);
   }
 
   grant(id: string, folder: string, permission: McpDirectory['permission']) {
@@ -139,7 +146,7 @@ export class McpAccess {
       );
       if (existing) existing.permission = permission;
       else directories.push({ id: randomUUID(), path: root, permission });
-    });
+    }, id);
   }
 
   authenticate(token: string): McpIdentity | undefined {
@@ -168,7 +175,7 @@ export class McpAccess {
       );
       if (!grant) throw new Error('目录未授权');
       grant.permission = permission;
-    });
+    }, id);
   }
 
   removeDirectory(id: string, directoryId: string) {
@@ -177,7 +184,7 @@ export class McpAccess {
       client.directories = client.directories.filter(
         (entry) => entry.id !== directoryId,
       );
-    });
+    }, id);
   }
 
   /** Check existing targets (the parent directory for a new file) on each access. */

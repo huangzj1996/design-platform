@@ -5,6 +5,9 @@ import {
 import { expect, test } from './desktop';
 import type { Page } from '@playwright/test';
 import fc from 'fast-check';
+import { TASK_CAN_PUBLISH } from '../../src/electron-preload/tasks';
+import { mkdir, readFile, rename, rmdir } from 'node:fs/promises';
+import path from 'node:path';
 
 async function setup(page: Page) {
   await page.getByRole('button', { name: 'MCP 设置' }).click();
@@ -44,12 +47,207 @@ async function setup(page: Page) {
         name: '登录',
       })
     ).structuredContent as { documentId: string };
-    return { owner, documentId, connect, settings, close };
+    return {
+      owner,
+      documentId,
+      directoryId: directories[0].id,
+      connect,
+      settings,
+      close,
+    };
   } catch (error) {
     await close();
     throw error;
   }
 }
+
+const cardBatch = (taskId: string, batchId: string) => ({
+  taskId,
+  batchId,
+  operations: [
+    {
+      type: 'insert',
+      parentId: null,
+      element: { type: 'frame', name: batchId, width: 320, height: 180 },
+    },
+  ],
+});
+
+test('撤销目录写入权保留已发布的批次，拒绝准备中、排队和迟到的写入', async ({
+  desktop: { page, app },
+}) => {
+  const { owner, documentId, connect, settings, close } = await setup(page);
+  try {
+    const other = await connect('校对工具', true);
+    const begin = { documentId, scope: 'document' };
+    const { taskId } = (await owner('begin_task', begin)).structuredContent as {
+      taskId: string;
+    };
+    const insert = (name: string) =>
+      owner('batch_design', cardBatch(taskId, name));
+    expect((await insert('已提交')).structuredContent).toMatchObject({
+      success: true,
+    });
+    // Delay an affirmative IPC reply until after the editor has lost its lock.
+    const win = await app.browserWindow(page);
+    const gate = await win.evaluateHandle(({ webContents }, channel) => {
+      let entered!: () => void;
+      let release!: () => void;
+      const waiting = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      const allowed = new Promise<boolean>((resolve) => {
+        release = () => resolve(true);
+      });
+      webContents.ipc.removeHandler(channel);
+      webContents.ipc.handle(channel, () => {
+        entered();
+        return allowed;
+      });
+      return { waiting, release };
+    }, TASK_CAN_PUBLISH);
+    const pending = insert('准备中');
+    await gate.evaluate((gate) => gate.waiting);
+    const queued = insert('排队');
+    const region = settings.getByRole('region', { name: '设计工具' });
+    await region.getByRole('combobox').selectOption('read');
+    await expect(region.getByRole('combobox')).toHaveValue('read');
+    const state = async () =>
+      (await other('get_editor_state', { documentId })).structuredContent;
+    await expect.poll(state).toMatchObject({ task: { status: 'idle' } });
+    await region.getByRole('combobox').selectOption('read-write');
+    await expect(region.getByRole('combobox')).toHaveValue('read-write');
+    const next = (await owner('begin_task', begin)).structuredContent as {
+      taskId: string;
+    };
+    await gate.evaluate((gate) => gate.release());
+    for (const result of await Promise.all([pending, queued, insert('迟到')])) {
+      expect(result.structuredContent).toMatchObject({
+        error: { code: 'TASK_INACTIVE' },
+      });
+    }
+    expect(await state()).toMatchObject({
+      revision: 1,
+      task: { status: 'running' },
+      topLevelElements: [{ name: '已提交' }],
+    });
+    await region.getByRole('button', { name: /^移除 / }).click();
+    await expect.poll(state).toMatchObject({ task: { status: 'idle' } });
+    expect(
+      (await owner('heartbeat_task', { taskId: next.taskId })).content,
+    ).toMatchObject([{ text: 'TASK_INACTIVE' }]);
+    await settings.getByRole('button', { name: '关闭设置' }).click();
+    await page.getByRole('tab', { name: /登录.json/ }).click();
+    await page.keyboard.press('Control+z');
+    await expect.poll(state).toMatchObject({ topLevelElements: [] });
+  } finally {
+    await close();
+  }
+});
+
+test('后台关闭保存失败时已释放编辑锁，重试并重开只保留已提交内容', async ({
+  desktop: { page, projectDir },
+}) => {
+  const { owner, documentId, settings, close } = await setup(page);
+  try {
+    await settings.getByRole('button', { name: '关闭设置' }).click();
+    await page.getByTestId('tab-create').click();
+    const begin = () => owner('begin_task', { documentId, scope: 'document' });
+    const { taskId } = (await begin()).structuredContent as { taskId: string };
+    const tab = page.getByRole('tab', { name: /登录.json/ });
+    await expect(
+      page.getByRole('tab', { name: '新建聊天', selected: true }),
+    ).toBeVisible();
+    expect(
+      (await owner('batch_design', cardBatch(taskId, '保留')))
+        .structuredContent,
+    ).toMatchObject({ success: true });
+    const target = path.join(projectDir, '登录.json');
+    await rename(target, target + '.bak');
+    await mkdir(target);
+    await tab.hover();
+    await page.getByRole('button', { name: '关闭 登录.json' }).click();
+    await expect(page.getByRole('heading', { name: '保存失败' })).toBeVisible();
+    await rmdir(target);
+    await rename(target + '.bak', target);
+    const state = async () =>
+      (await owner('get_editor_state', { documentId })).structuredContent;
+    expect(await state()).toMatchObject({
+      isActive: true,
+      task: { status: 'idle' },
+      topLevelElements: [{ name: '保留' }],
+    });
+    await page.getByRole('button', { name: '重试保存' }).click();
+    await expect(tab).toHaveCount(0);
+    expect((await begin()).isError).toBeFalsy();
+    expect(
+      (await owner('batch_design', cardBatch(taskId, '迟到')))
+        .structuredContent,
+    ).toMatchObject({ error: { code: 'TASK_INACTIVE' } });
+    expect(await state()).toMatchObject({
+      task: { status: 'running' },
+      topLevelElements: [{ name: '保留' }],
+    });
+  } finally {
+    await close();
+  }
+});
+
+test('退出时同时停止前后台任务，保存失败后可重试并写入两份设计稿', async ({
+  desktop: { page, app, projectDir },
+}) => {
+  const { owner, documentId, directoryId, settings, close } = await setup(page);
+  try {
+    const second = (
+      await owner('create_document', { directoryId, name: '首页' })
+    ).structuredContent as { documentId: string };
+    await settings.getByRole('button', { name: '关闭设置' }).click();
+    const begin = async (documentId: string) =>
+      (
+        (await owner('begin_task', { documentId, scope: 'document' }))
+          .structuredContent as { taskId: string }
+      ).taskId;
+    const firstTask = await begin(documentId);
+    await page.getByRole('tab', { name: /登录.json/ }).click();
+    const secondTask = await begin(second.documentId);
+    for (const [taskId, name] of [
+      [firstTask, '前台'],
+      [secondTask, '后台'],
+    ]) {
+      expect(
+        (await owner('batch_design', cardBatch(taskId, name)))
+          .structuredContent,
+      ).toMatchObject({ success: true });
+    }
+    const target = path.join(projectDir, '登录.json');
+    await rename(target, target + '.bak');
+    await mkdir(target);
+    const win = await app.browserWindow(page);
+    await win.evaluate((win) => win.close());
+    await expect(page.getByRole('button', { name: '取消关闭' })).toBeVisible();
+    await rmdir(target);
+    await rename(target + '.bak', target);
+    for (const taskId of [firstTask, secondTask]) {
+      expect((await owner('heartbeat_task', { taskId })).content).toMatchObject(
+        [{ text: 'TASK_INACTIVE' }],
+      );
+    }
+    await Promise.all([
+      page.waitForEvent('close'),
+      page.getByRole('button', { name: '重试保存' }).click(),
+    ]);
+    for (const [file, name] of [
+      ['登录.json', '前台'],
+      ['首页.json', '后台'],
+    ]) {
+      expect(
+        JSON.parse(await readFile(path.join(projectDir, file), 'utf8')),
+      ).toMatchObject({ children: [{ name }] });
+    }
+  } finally {
+    await close();
+  }
+});
 
 test('批次发布后其他客户端立即读到已提交的设计稿', async ({
   desktop: { page },
