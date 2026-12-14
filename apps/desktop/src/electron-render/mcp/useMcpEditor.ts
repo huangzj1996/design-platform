@@ -11,6 +11,13 @@ export function useMcpEditor(
   ready: boolean,
 ) {
   const lastSync = useRef('');
+  useLayoutEffect(() => {
+    if (ready)
+      return window.designAi?.onScreenshot?.(async (input) => {
+        const { renderScreenshot } = await import('../layer-export');
+        return renderScreenshot(input);
+      });
+  }, [ready]);
   const receive = useEffectEvent((request: EditorRequest): EditorResponse => {
     const { command, payload } = request;
     const project = workspace.projects.find(

@@ -1,5 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import {
+  SCREENSHOT_REQUEST,
+  type ScreenshotRequest,
+  type ScreenshotResponse,
+} from './screenshot';
+import {
   EDITOR_REQUEST,
   EDITOR_RESPONSE,
   EDITOR_SYNC,
@@ -32,6 +37,36 @@ import {
 } from './contract';
 
 const api: DesignAiApi = {
+  onScreenshot: (listener) => {
+    const receive = async (
+      event: Electron.IpcRendererEvent,
+      request: ScreenshotRequest,
+    ) => {
+      const [port] = event.ports;
+      const { requestId, command, payload } = request;
+      if (command !== 'screenshot' || !port) return;
+      try {
+        const result = await listener(payload);
+        port.postMessage({
+          requestId,
+          command,
+          result,
+        } satisfies ScreenshotResponse);
+      } catch {
+        port.postMessage({
+          requestId,
+          command,
+          error: 'RENDER_FAILED',
+        } satisfies ScreenshotResponse);
+      } finally {
+        port.close();
+      }
+    };
+    ipcRenderer.on(SCREENSHOT_REQUEST, receive);
+    return () => {
+      ipcRenderer.removeListener(SCREENSHOT_REQUEST, receive);
+    };
+  },
   syncEditor: (workspace) => ipcRenderer.send(EDITOR_SYNC, workspace),
   onEditorRequest: (listener) => {
     const receive = (

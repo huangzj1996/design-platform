@@ -242,6 +242,9 @@ export type McpStatus =
   | { status: 'failed' };
 
 export interface DesignAiApi {
+  onScreenshot(
+    listener: import('@design-ai/mcp-server').RenderScreenshot,
+  ): () => void;
   syncEditor(workspace: EditorWorkspace): void;
   onEditorRequest(
     listener: (request: EditorRequest) => EditorResponse,
