@@ -133,6 +133,38 @@ test('截图等待文字使用的字体，字体损坏时返回替代字体与�
   }
 });
 
+test('本机字体缺失时截图仍返回 PNG，仅对使用替代字体的子树报告警告', async ({
+  desktop: { page, projectDir },
+}) => {
+  const client = await connectReader(page);
+  try {
+    const text = (id: string, fontFamily: string) => ({
+      type: 'text',
+      id,
+      textStyle: { content: 'Hello', fontFamily, fontSize: 24 },
+      fill: blue,
+    });
+    const id = await fixture(client, projectDir, [
+      text('missing', 'MissingLocalPreviewFont102'),
+      text('generic', 'sans-serif'),
+      text('bundled', 'Inter'),
+      text('local', process.platform === 'linux' ? 'DejaVu Sans' : 'Arial'),
+    ]);
+    for (const elementId of ['generic', 'bundled', 'local']) {
+      const { meta } = await capture(client, id, { elementId });
+      expect(meta).toMatchObject({ incomplete: false, warnings: [] });
+    }
+    const { meta } = await capture(client, id, { elementId: 'missing' });
+    expect(meta).toMatchObject({
+      incomplete: true,
+      warnings: [expect.stringContaining('字体')],
+    });
+    expect(JSON.stringify(meta)).not.toContain('MissingLocalPreviewFont102');
+  } finally {
+    await client.close();
+  }
+});
+
 test('图片和着色器目录链接不能扩大读取范围', async ({
   desktop: { page, projectDir },
 }) => {

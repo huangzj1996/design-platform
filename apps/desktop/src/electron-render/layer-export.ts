@@ -234,6 +234,23 @@ export async function renderLayerExport(
   );
 }
 
+// cspell:ignore fangsong
+const genericFamily =
+  /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-(serif|sans-serif|monospace|rounded)|emoji|math|fangsong)$/i;
+
+async function loadLocalFont(family: string) {
+  const names = family.match(/"[^"]*"|'[^']*'|[^,]+/g) ?? [];
+  const sources: string[] = [];
+  for (const part of names) {
+    const name = part.trim();
+    if (genericFamily.test(name)) return;
+    const local = name.replace(/^(["'])(.*)\1$/, '$2');
+    sources.push('local("' + CSS.escape(local) + '")');
+  }
+  // Probe local faces without registering them or requesting font enumeration.
+  await new FontFace('ScreenshotPreview', sources.join(',')).load();
+}
+
 export const renderScreenshot: RenderScreenshot = async ({
   document: snapshot,
   elementId,
@@ -271,7 +288,10 @@ export const renderScreenshot: RenderScreenshot = async ({
         if (node instanceof Text && node.text) {
           const font = `${node.fontWeight || 400} ${node.fontSize}px ${node.fontFamily}`;
           try {
-            await document.fonts.load(font, String(node.text));
+            const faces = await document.fonts.load(font, String(node.text));
+            // Missing and installed local fonts both resolve with zero web faces.
+            if (!faces.length && node.fontFamily)
+              await loadLocalFont(node.fontFamily);
           } catch {
             node.fontFamily = 'sans-serif';
             warnings.push('字体加载失败，已使用替代字体');
