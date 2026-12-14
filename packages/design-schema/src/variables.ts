@@ -10,7 +10,7 @@ import type {
  * Document variable names contain lowercase letters or digits in segments
  * joined by single hyphens.
  */
-const VARIABLE_NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const VARIABLE_NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export function isVariableName(value: unknown): value is string {
   return typeof value === 'string' && VARIABLE_NAME_PATTERN.test(value);

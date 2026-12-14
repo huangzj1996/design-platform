@@ -43,7 +43,8 @@ export const propertiesSchema: z.ZodType<ElementProperties> = partialFields(
 );
 export const unsetPathSchema = z
   .string()
-  .refine((path) => optionalPaths.has(path), '只能清除 v2 元素的可选字段');
+  .refine((path) => optionalPaths.has(path), '只能清除 v2 元素的可选字段')
+  .meta({ enum: [...optionalPaths] });
 
 /** Apply parsed properties or copy overrides once the target type is known. */
 export function editElementProperties(

@@ -1,6 +1,8 @@
 import {
+  designJsonSchema,
   elementIdSchema as id,
   elementInputSchema,
+  elementInputStructure,
   formatJsonPath,
   isPlainObject,
 } from '@design-ai/design-schema';
@@ -16,6 +18,7 @@ const destination = {
 const ref = z
   .string()
   .refine((name) => name.trim().length > 0, 'ref 不能为空')
+  .meta({ pattern: '\\S' })
   .exactOptional();
 
 const update = z
@@ -80,6 +83,36 @@ const request = z.strictObject({
 });
 
 export type DesignOperation = z.infer<typeof operation>;
+
+/** Describe one operation before target, reference and scope resolution. */
+export function describeDesignOperation(type: DesignOperation['type']) {
+  const schema = operation.options.find(
+    (option) => option.shape.type.value === type,
+  )!;
+  if (schema === update) {
+    // Preserve the non-empty write requirement imposed by superRefine.
+    return designJsonSchema(
+      update.meta({
+        anyOf: [
+          {
+            required: ['properties'],
+            properties: { properties: { type: 'object', minProperties: 1 } },
+          },
+          {
+            required: ['unset'],
+            properties: { unset: { type: 'array', minItems: 1 } },
+          },
+        ],
+      }),
+    );
+  }
+  return designJsonSchema(
+    'element' in schema.shape
+      ? z.strictObject({ ...schema.shape, element: elementInputStructure })
+      : schema,
+  );
+}
+
 export type DesignOperationRequest = z.infer<typeof request>;
 export type DesignOperationParseResult =
   | { ok: true; request: DesignOperationRequest }
