@@ -3,6 +3,7 @@ import {
   CHOOSE_IMAGE_ASSET_CHANNEL,
   CLOSE_REQUEST_CHANNEL,
   GET_MCP_STATUS_CHANNEL,
+  GET_MCP_CALLS_CHANNEL,
   UPDATE_MCP_ACCESS_CHANNEL,
   CONFIRM_CLOSE_CHANNEL,
   CREATE_DESIGN_FILE_CHANNEL,
@@ -26,6 +27,7 @@ import {
 
 const api: DesignAiApi = {
   getMcpStatus: () => ipcRenderer.invoke(GET_MCP_STATUS_CHANNEL),
+  getMcpCalls: () => ipcRenderer.invoke(GET_MCP_CALLS_CHANNEL),
   updateMcpAccess: (action) =>
     ipcRenderer.invoke(UPDATE_MCP_ACCESS_CHANNEL, action),
   requestElementSuggestions: (input) =>

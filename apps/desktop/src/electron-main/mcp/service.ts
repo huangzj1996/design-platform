@@ -4,6 +4,7 @@ import { app, dialog, ipcMain } from 'electron';
 import { McpAccess, startMcpServer } from '@design-ai/mcp-server';
 import {
   GET_MCP_STATUS_CHANNEL,
+  GET_MCP_CALLS_CHANNEL,
   UPDATE_MCP_ACCESS_CHANNEL,
   type McpAccessAction,
   type McpAccessResult,
@@ -23,6 +24,10 @@ export function startDesktopMcp(
     openDocumentPaths,
     access,
   }).catch(() => null);
+  ipcMain.handle(
+    GET_MCP_CALLS_CHANNEL,
+    async () => (await service)?.recentCalls() ?? [],
+  );
   ipcMain.handle(GET_MCP_STATUS_CHANNEL, async (): Promise<McpStatus> => {
     const running = await service;
     if (!running) return { status: 'failed' };
