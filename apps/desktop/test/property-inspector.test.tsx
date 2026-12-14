@@ -379,7 +379,6 @@ async function clickButton(text: string): Promise<void> {
     button.closest('details')?.querySelector('summary')?.click();
     button.click();
   });
-  await settle();
 }
 
 async function click(element: HTMLElement | Element): Promise<void> {
