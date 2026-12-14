@@ -57,6 +57,8 @@ export const HISTORY_FAILURE_TITLE = '无法撤销或重做';
 export interface EditorState {
   /** Session owning this tab's document, selection and inspector state. */
   session: EditorSession | null;
+  /** Reloading the same document in the same tab creates a new session. */
+  sessionId: string | null;
   /** Latest published session snapshot, mirrored into React state. */
   snapshot: EditorSnapshot | null;
   /** Branches collapsed in this tab's layer tree. */
@@ -80,6 +82,7 @@ export interface EditorState {
 
 export const initialEditorState: EditorState = {
   session: null,
+  sessionId: null,
   snapshot: null,
   collapsedLayerIds: new Set(),
   filePath: null,
@@ -153,6 +156,7 @@ function withDocument(
   return {
     ...state,
     session,
+    sessionId: crypto.randomUUID(),
     snapshot: session.getSnapshot(),
     collapsedLayerIds: new Set(),
     sourcePath: null,

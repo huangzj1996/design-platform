@@ -11,6 +11,7 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { within } from '@testing-library/react';
 import { act, createRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
@@ -922,6 +923,137 @@ describe('local JSON tasks in the desktop editor', () => {
 });
 
 describe('desktop editing workflow', () => {
+  it('starts a targeted task in the background and saves and undoes the whole round there', async () => {
+    const background = await writeJson('background.json', frameWithText);
+    const foreground = await writeJson('foreground.json', frameWithText);
+    const taskRef = createRef<StartLocalTask>();
+    await renderApp({ taskRef, saveDelayMs: 0 });
+    await setOpenFile(background);
+    await clickButton('打开设计稿');
+    await click(layerRow('main'));
+    await setOpenFile(foreground);
+    await clickButton('打开设计稿');
+    await click(layerRow('title'));
+
+    const target = taskRef.current!.targetFor(background);
+    const task = await startLocalTask(taskRef, { taskId: 'round', target });
+    expect(taskRef.current!({ taskId: 'second', target })).toMatchObject({
+      error: { code: 'DOCUMENT_BUSY' },
+    });
+    await editCanvasText(canvas, container, 'title', '前台编辑');
+    await act(async () => {
+      for (const id of ['title', 'caption']) {
+        const result = await task.submit({
+          operations: [
+            {
+              type: 'update',
+              id,
+              properties: { textStyle: { content: '后台编辑' } },
+            },
+          ],
+        });
+        expect(result.success).toBe(true);
+      }
+      task.complete();
+    });
+    await settle();
+    expect(sceneNode('title').text).toBe('前台编辑');
+    expect(await readFile(background, 'utf8')).toContain('后台编辑');
+    expect(await readFile(foreground, 'utf8')).toContain('前台编辑');
+    await click(
+      within(container).getByRole('tab', { name: 'background.json' }),
+    );
+    await settle();
+    expect(sceneNode('title').text).toBe('后台编辑');
+    expect(sceneNode('caption').text).toBe('后台编辑');
+    await clickButton('撤销');
+    expect(sceneNode('title').text).toBe('旧标题');
+    expect(sceneNode('caption').text).toBe('说明文字');
+  });
+
+  it('rejects a targeted task for a missing design, another window or a replaced session', async () => {
+    const filePath = await writeJson('reloaded.json', frameWithText);
+    const taskRef = createRef<StartLocalTask>();
+    await setOpenFile(filePath);
+    await renderApp({ taskRef });
+    await clickButton('打开设计稿');
+    const previous = taskRef.current!.targetFor(filePath)!;
+    await clickButton('打开设计稿');
+    const current = taskRef.current!.targetFor(filePath)!;
+    expect(current.documentId).toBe(previous.documentId);
+    for (const target of [
+      previous,
+      taskRef.current!.targetFor('missing.json'),
+      { ...current, windowId: 'other' },
+      { ...current, documentId: 'other' },
+    ]) {
+      expect(
+        taskRef.current!({ taskId: 'late', target, targets: 'document' }),
+      ).toMatchObject({
+        ok: false,
+        error: { code: 'TASK_INACTIVE' },
+      });
+    }
+    const task = await startLocalTask(taskRef, {
+      taskId: 'current',
+      targets: 'document',
+    });
+    await act(async () => task.stop());
+  });
+
+  it('rejects a targeted task during and after close without blocking the foreground design', async () => {
+    const background = await writeJson('background.json', frameWithText);
+    const foreground = await writeJson('foreground.json', frameWithText);
+    const taskRef = createRef<StartLocalTask>();
+    await renderApp({ taskRef, saveDelayMs: 60_000 });
+    for (const filePath of [background, foreground]) {
+      await setOpenFile(filePath);
+      await clickButton('打开设计稿');
+    }
+    const target = taskRef.current!.targetFor(background);
+    const task = await startLocalTask(taskRef, {
+      taskId: 'background',
+      target,
+      targets: 'document',
+    });
+    await act(async () => {
+      const result = await task.submit({
+        operations: [{ type: 'delete', id: 'caption' }],
+      });
+      expect(result.success).toBe(true);
+    });
+    const saving = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    saveDesignFile = async (input) => {
+      saving.resolve();
+      await release.promise;
+      return saver.save(input);
+    };
+    await click(
+      within(container).getByRole('button', { name: '关闭 background.json' }),
+    );
+    await saving.promise;
+    const late = () =>
+      taskRef.current!({ taskId: 'late', target, targets: 'document' });
+    const inactive = { ok: false, error: { code: 'TASK_INACTIVE' } };
+    expect(late()).toMatchObject(inactive);
+    const other = await startLocalTask(taskRef, {
+      taskId: 'foreground',
+      targets: 'document',
+    });
+    await act(async () => other.complete());
+    release.resolve();
+    await settle();
+    expect(taskRef.current!.targetFor(background)).toBeUndefined();
+    expect(late()).toMatchObject(inactive);
+    expect(
+      await task.submit({ operations: [{ type: 'delete', id: 'title' }] }),
+    ).toMatchObject({
+      error: { code: 'TASK_INACTIVE' },
+    });
+    expect(sceneNode('caption').text).toBe('说明文字');
+  });
+
   it('keeps the background task, retry and history when its file is opened again', async () => {
     const first = await writeJson('first.json', frameWithText);
     const taskRef = createRef<StartLocalTask>();
@@ -1067,6 +1199,54 @@ describe('desktop editing workflow', () => {
     await act(async () => other.complete());
     await clickButton('撤销');
     expect(sceneNode('title').text).toBe('手动编辑');
+  });
+
+  it('a targeted task leaves invalid input and a valid preview in another design untouched', async () => {
+    const background = await writeJson('background.json', frameWithText);
+    const foreground = await writeJson('foreground.json', frameWithText);
+    const taskRef = createRef<StartLocalTask>();
+    await renderApp({ taskRef });
+    for (const filePath of [background, foreground]) {
+      await setOpenFile(filePath);
+      await clickButton('打开设计稿');
+    }
+    await click(layerRow('title'));
+    const input = propertyInput('不透明度');
+    await act(async () => input.focus());
+    await setInput('不透明度', '120');
+    const target = taskRef.current!.targetFor(background);
+    const task = await startLocalTask(taskRef, {
+      taskId: 'first',
+      target,
+      targets: 'document',
+    });
+    expect(input.value).toBe('120');
+    expect(document.activeElement).toBe(input);
+    await act(async () => task.complete());
+    const active = taskRef.current!.targetFor(foreground);
+    expect(
+      await act(async () =>
+        taskRef.current!({ taskId: 'invalid', target: active }),
+      ),
+    ).toMatchObject({
+      error: { code: 'INVALID_OPERATION' },
+    });
+    expect(container.textContent).toContain('输入无效');
+    await setInput('不透明度', '60');
+    const next = await startLocalTask(taskRef, {
+      taskId: 'second',
+      target,
+      targets: 'document',
+    });
+    expect(document.activeElement).toBe(input);
+    expect(next.startRevision).toBe(0);
+    await act(async () => next.complete());
+    const corrected = await startLocalTask(taskRef, {
+      taskId: 'corrected',
+      target: active,
+    });
+    expect(corrected.startRevision).toBe(1);
+    await act(async () => corrected.complete());
   });
 
   it('keeps invalid input and commits corrected input before locking the design', async () => {

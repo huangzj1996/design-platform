@@ -142,13 +142,31 @@ import {
   type WorkspaceState,
 } from './workspace';
 
-export type StartLocalTask = (
-  input: Pick<DesignTaskInput, 'taskId' | 'targets' | 'referenceIds'>,
-  beforePublish?: (signal: AbortSignal) => Promise<void>,
-) => ReturnType<typeof startEditorTask>;
+export interface LocalTaskTarget {
+  readonly windowId: string;
+  /** Window-local tab identity, stable across renames. */
+  readonly documentId: string;
+  readonly sessionId: string;
+}
+
+type LocalTaskInput = Pick<
+  DesignTaskInput,
+  'taskId' | 'targets' | 'referenceIds'
+> & {
+  /** Passing an unresolved target must never select the active design. */
+  target?: LocalTaskTarget;
+};
+
+export interface StartLocalTask {
+  (
+    input: LocalTaskInput,
+    beforePublish?: (signal: AbortSignal) => Promise<void>,
+  ): ReturnType<typeof startEditorTask>;
+  targetFor(filePath: string): LocalTaskTarget | undefined;
+}
 
 export interface AppProps {
-  /** Local JSON execution bound to the tab active when a task starts. */
+  /** Omit the target to start a task on the active design. */
   taskRef?: Ref<StartLocalTask>;
   openDesignFile?: () => Promise<OpenDesignFileResult>;
   /** Reads one known design, used to restore a persisted project tab. */
@@ -414,7 +432,7 @@ function AppContent({
   const [managing, setManaging] = useState(false);
   const [closingProject, setClosingProject] = useState(false);
   const managingRef = useRef(false);
-  const closingProjectRef = useRef(false);
+  const closingProjectRef = useRef<string | null>(null);
   const closingWindowRef = useRef(false);
   const busy =
     opening || creating || exporting !== null || managing || closingProject;
@@ -447,49 +465,81 @@ function AppContent({
   workspaceRef.current = workspace;
   const [windowId] = useState(() => crypto.randomUUID());
   const [saves] = useState<ProjectSaves>(() => new Map());
-  useImperativeHandle(taskRef, () => (input, beforePublish) => {
-    const project = activeProjectOf(workspaceRef.current);
-    const session = project?.state.session;
-    if (
-      !project ||
-      !session ||
-      !saves.has(project.id) ||
-      closingProjectRef.current ||
-      closingWindowRef.current
-    ) {
+  useImperativeHandle(taskRef, () => {
+    const available = (id: string) =>
+      saves.has(id) &&
+      id !== closingProjectRef.current &&
+      !closingWindowRef.current;
+    const targetFor = (filePath: string): LocalTaskTarget | undefined => {
+      const project = workspaceRef.current.projects.find(
+        (tab) => projectPath(tab) === filePath,
+      );
+      if (!project?.state.sessionId || !available(project.id)) return undefined;
       return {
-        ok: false,
-        error: { code: 'TASK_INACTIVE', message: '请先打开设计稿' },
-      } as const;
-    }
-    if (draftRegistry.promptFirstInvalid()) {
-      return {
-        ok: false,
-        error: { code: 'INVALID_OPERATION', message: '请修正输入后再继续' },
-      } as const;
-    }
-    // Canvas text and inline layer names commit on blur. Invalid property
-    // drafts above must retain focus and their exact input.
-    const focused = window.document.activeElement;
-    if (
-      focused instanceof HTMLInputElement ||
-      focused instanceof HTMLTextAreaElement
-    ) {
-      flushSync(() => focused.blur());
-    }
-    return startEditorTask(
-      { ...input, windowId, sessionId: project.id, session },
-      (update) => {
-        if (saves.has(project.id)) {
-          flushSync(() =>
-            setWorkspace((current) =>
-              updateProjectState(current, project.id, update),
-            ),
-          );
+        windowId,
+        documentId: project.id,
+        sessionId: project.state.sessionId,
+      };
+    };
+    const start = (
+      input: LocalTaskInput,
+      beforePublish?: (signal: AbortSignal) => Promise<void>,
+    ) => {
+      const current = workspaceRef.current;
+      const { target, ...request } = input;
+      const project =
+        'target' in input
+          ? current.projects.find(
+              (tab) =>
+                tab.id === target?.documentId &&
+                target.windowId === windowId &&
+                target.sessionId === tab.state.sessionId,
+            )
+          : activeProjectOf(current);
+      const { session, sessionId } = project?.state ?? initialEditorState;
+      if (!project || !session || !sessionId || !available(project.id)) {
+        return {
+          ok: false,
+          error: {
+            code: 'TASK_INACTIVE',
+            message: '目标设计稿未打开、正在关闭或会话已失效',
+          },
+        } as const;
+      }
+      // Only the active design owns mounted input fields. Each session still
+      // commits its own pending property preview in startEditorTask.
+      if (project.id === current.activeTabId) {
+        if (draftRegistry.promptFirstInvalid()) {
+          return {
+            ok: false,
+            error: { code: 'INVALID_OPERATION', message: '请修正输入后再继续' },
+          } as const;
         }
-      },
-      beforePublish,
-    );
+        // Canvas text and inline layer names commit on blur. Invalid property
+        // drafts above must retain focus and their exact input.
+        const focused = window.document.activeElement;
+        if (
+          focused instanceof HTMLInputElement ||
+          focused instanceof HTMLTextAreaElement
+        ) {
+          flushSync(() => focused.blur());
+        }
+      }
+      return startEditorTask(
+        { ...request, windowId, sessionId, session },
+        (update) => {
+          if (saves.has(project.id)) {
+            flushSync(() =>
+              setWorkspace((current) =>
+                updateProjectState(current, project.id, update),
+              ),
+            );
+          }
+        },
+        beforePublish,
+      );
+    };
+    return Object.assign(start, { targetFor });
   });
   const loadSessionRef = useRef(loadSession);
   loadSessionRef.current = loadSession;
@@ -940,7 +990,7 @@ function AppContent({
       return;
     }
     const current = workspaceRef.current;
-    closingProjectRef.current = true;
+    closingProjectRef.current = projectId;
     setClosingProject(true);
     try {
       current.projects
@@ -953,7 +1003,9 @@ function AppContent({
             projectId,
           })
         ) {
-          setWorkspace((latest) => closeProjectTab(latest, projectId));
+          flushSync(() =>
+            setWorkspace((latest) => closeProjectTab(latest, projectId)),
+          );
         }
         return;
       }
@@ -963,7 +1015,9 @@ function AppContent({
       const closed = closeProjectTab(workspaceRef.current, projectId);
       const next = activeProjectOf(closed);
       const filePath = next === null ? null : projectPath(next);
-      setWorkspace((latest) => closeProjectTab(latest, projectId));
+      flushSync(() =>
+        setWorkspace((latest) => closeProjectTab(latest, projectId)),
+      );
       if (
         next !== null &&
         filePath !== null &&
@@ -977,7 +1031,7 @@ function AppContent({
         }
       }
     } finally {
-      closingProjectRef.current = false;
+      closingProjectRef.current = null;
       setClosingProject(false);
     }
   };
