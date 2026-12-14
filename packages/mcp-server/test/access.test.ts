@@ -38,6 +38,71 @@ async function fixture() {
   return { project, nested, file, access };
 }
 
+it('项目目录为目录联接时，内部连接与真实目录的授权客户端访问同一份设计稿', async () => {
+  const { project } = await fixture();
+  const alias = project + '-link';
+  await symlink(project, alias, 'junction');
+  const access = new McpAccess(undefined, alias);
+  const reader = access.createClient('校对');
+  access.grant(reader.id, project, 'read');
+  access.setEnabled(true);
+  const service = await startMcpServer({ preferredPort: 0, access });
+  onTestFinished(() => service.close());
+  const internal = await connect(service.address, service.internalToken);
+  const external = await connect(service.address, reader.token);
+  const created = await internal.callTool({
+    name: 'create_document',
+    arguments: { directoryId: 'project', name: '首页' },
+  });
+  expect(created.structuredContent).toMatchObject({
+    documentId: expect.any(String),
+    relativePath: '首页.json',
+  });
+  for (const client of [internal, external]) {
+    const search = await client.callTool({
+      name: 'search_documents',
+      arguments: {},
+    });
+    expect(search.structuredContent).toMatchObject({
+      documents: [created.structuredContent],
+    });
+  }
+});
+
+it('首次启动时项目目录尚不存在，内部连接可以创建第一份设计稿', async () => {
+  const { project } = await fixture();
+  const access = new McpAccess(
+    undefined,
+    path.join(project, 'new', 'design-ai'),
+  );
+  const service = await startMcpServer({ preferredPort: 0, access });
+  onTestFinished(() => service.close());
+  const internal = await connect(service.address, service.internalToken);
+  expect(await list(internal)).toEqual({
+    directories: [
+      { id: 'project', name: 'design-ai', permission: 'read-write' },
+    ],
+  });
+  const created = await internal.callTool({
+    name: 'create_document',
+    arguments: { directoryId: 'project', name: '首页' },
+  });
+  expect(created.structuredContent).toMatchObject({
+    relativePath: '首页.json',
+  });
+});
+
+it('项目目录被文件占用时服务仍可启动，内部连接不获得无效授权', async () => {
+  const { project } = await fixture();
+  const occupied = path.join(project, 'occupied');
+  await writeFile(occupied, '');
+  const access = new McpAccess(undefined, occupied);
+  const service = await startMcpServer({ preferredPort: 0, access });
+  onTestFinished(() => service.close());
+  const internal = await connect(service.address, service.internalToken);
+  expect(await list(internal)).toEqual({ directories: [] });
+});
+
 it('按 Bearer 身份分别列举授权目录，含空目录，不泄露路径', async () => {
   const { project, nested, access } = await fixture();
   const service = await startMcpServer({ preferredPort: 0, access });

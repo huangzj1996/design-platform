@@ -5,6 +5,7 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 import {
+  mkdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -58,7 +59,14 @@ function clientById(settings: Settings, id: string) {
   return client;
 }
 
+function directoryRoot(folder: string) {
+  const root = realpathSync.native(folder);
+  if (!statSync(root).isDirectory()) throw new Error('无效目录');
+  return root;
+}
+
 export class McpAccess {
+  private projectRoot?: string;
   private state = settingsSchema.parse({});
   private readonly listeners = new Set<(clientId?: string) => void>();
   constructor(
@@ -137,8 +145,7 @@ export class McpAccess {
   }
 
   grant(id: string, folder: string, permission: McpDirectory['permission']) {
-    const root = realpathSync.native(folder);
-    if (!statSync(root).isDirectory()) throw new Error('无效目录');
+    const root = directoryRoot(folder);
     this.update((next) => {
       const { directories } = clientById(next, id);
       const existing = directories.find(
@@ -210,10 +217,22 @@ export class McpAccess {
   }
 
   directories(identity: McpIdentity): McpDirectory[] {
-    if (identity.kind === 'internal')
-      return this.project
-        ? [{ id: 'project', path: this.project, permission: 'read-write' }]
-        : [];
+    if (identity.kind === 'internal') {
+      if (!this.project) return [];
+      // Leave the path untouched at startup. Pin the first real directory
+      // so redirecting a junction later cannot expand this grant.
+      if (!this.projectRoot) {
+        try {
+          mkdirSync(this.project, { recursive: true });
+          this.projectRoot = directoryRoot(this.project);
+        } catch {
+          return [];
+        }
+      }
+      return [
+        { id: 'project', path: this.projectRoot, permission: 'read-write' },
+      ];
+    }
     if (!this.state.enabled) return [];
     const client = this.state.clients.find(
       (client) => client.credentialId === identity.credentialId,
