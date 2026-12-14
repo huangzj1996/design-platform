@@ -3,6 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { McpIdentity } from '../auth/access';
 import type { McpDocuments } from '../documents';
+import { MAX_QUERY_BYTES, paginate, pagination } from './pagination';
 
 const inputSchema = z.strictObject({
   documentId: z.string().min(1),
@@ -20,6 +21,11 @@ const inputSchema = z.strictObject({
     .default(1440)
     .describe('输出最长边的像素上限'),
 });
+
+const imageBlock = { type: 'image' as const, mimeType: 'image/png', data: '' };
+// Include the block and its separating comma, excluding only PNG bytes.
+const budget =
+  MAX_QUERY_BYTES - Buffer.byteLength(JSON.stringify(imageBlock)) - 1;
 
 export type ScreenshotInput = z.output<typeof inputSchema> & {
   document: DesignDocument & { filePath: string };
@@ -45,28 +51,30 @@ export function registerScreenshotTool(
     'get_screenshot',
     {
       description: '离屏生成整稿或指定可见元素及其子树的 PNG 截图',
-      inputSchema,
+      inputSchema: inputSchema.extend({ cursor: pagination.cursor }),
     },
-    async (input) => {
+    async ({ cursor, ...input }) => {
       const { document, revision } = await documents.read(
         identity,
         input.documentId,
       );
       if (!render) throw new Error('截图服务不可用');
-      const { data, ...image } = await render({ ...input, document });
+      const { data, warnings, ...image } = await render({ ...input, document });
       if (!documents.resolve(identity, input.documentId))
         throw new Error('设计稿不存在或无权读取');
-      const result = {
-        revision,
-        ...image,
-        incomplete: image.warnings.length > 0,
-      };
+      const response = paginate(
+        warnings,
+        { limit: warnings.length, cursor, budget },
+        (page) => ({
+          revision,
+          ...image,
+          warnings: page,
+          incomplete: warnings.length > 0,
+        }),
+      );
       return {
-        structuredContent: result,
-        content: [
-          { type: 'image', mimeType: 'image/png', data },
-          { type: 'text', text: JSON.stringify(result) },
-        ],
+        ...response,
+        content: [{ ...imageBlock, data }, ...response.content],
       };
     },
   );

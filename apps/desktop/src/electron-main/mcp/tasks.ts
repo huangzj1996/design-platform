@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import type { BeginTask } from '@design-ai/mcp-server';
+import { WriteResultUnknown, type BeginTask } from '@design-ai/mcp-server';
 import type { EditorWorkspace } from '../../electron-preload/editor';
 import {
   TASK_REQUEST,
@@ -145,11 +145,9 @@ export class TaskBridge {
           this.pending.delete(request.requestId);
           const batch = request.command === 'batch-design';
           reject(
-            new Error(
-              batch
-                ? 'BATCH_RESULT_UNKNOWN 批次提交结果未定，请重新读取设计稿'
-                : '编辑器请求超时',
-            ),
+            batch
+              ? new WriteResultUnknown('BATCH_RESULT_UNKNOWN')
+              : new Error('编辑器请求超时'),
           );
           if (batch) {
             const task = this.active.get(request.taskId);

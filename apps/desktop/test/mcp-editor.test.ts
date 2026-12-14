@@ -1,6 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { McpEditor } from '../src/electron-main/mcp/editor';
-import type { EditorRequest } from '../src/electron-preload/editor';
+import type {
+  EditorRequest,
+  RenameRequest,
+} from '../src/electron-preload/editor';
 import type { TaskRequest } from '../src/electron-preload/tasks';
 
 afterEach(() => {
@@ -17,6 +20,50 @@ const snapshot = {
   isActive: true,
   task: { status: 'idle' as const },
 };
+
+it('磁盘改名进行中超时，明确报告结果未定，迟到提交仍同步同一会话', async () => {
+  vi.useFakeTimers();
+  const editor = new McpEditor();
+  const requests: RenameRequest[] = [];
+  const sender = {
+    send: (_: string, request: RenameRequest) => requests.push(request),
+  };
+  editor.attach(sender);
+  editor.sync(sender, workspace);
+  const disk = Promise.withResolvers<void>();
+  const renamed = editor.withRename(filePath, 'b.json', () => disk.promise);
+  const { requestId } = requests[0];
+  const committing = editor.renames.commit(sender, requestId);
+  const timeout = expect(renamed).rejects.toMatchObject({
+    code: 'RENAME_RESULT_UNKNOWN',
+  });
+  await vi.advanceTimersByTimeAsync(15_000);
+  await timeout;
+  disk.resolve();
+  expect(await committing).toBe(true);
+  editor.sync(sender, { ...workspace, tabs: [{ ...tab, filePath: 'b.json' }] });
+  editor.renames.receive(sender, requestId, true);
+  expect(editor.paths()).toEqual(['b.json']);
+  expect(await editor.renames.commit(sender, requestId)).toBe(false);
+});
+
+it('磁盘提交后，同一会话同步的新路径可确认已改名，即使回执丢失', async () => {
+  vi.useFakeTimers();
+  const editor = new McpEditor();
+  const requests: RenameRequest[] = [];
+  const sender = {
+    send: (_: string, request: RenameRequest) => requests.push(request),
+  };
+  editor.attach(sender);
+  editor.sync(sender, workspace);
+  const renamed = editor.withRename(filePath, 'b.json', async () => {});
+  const { requestId } = requests[0];
+  expect(await editor.renames.commit(sender, requestId)).toBe(true);
+  editor.sync(sender, { ...workspace, tabs: [{ ...tab, filePath: 'b.json' }] });
+  const result = expect(renamed).resolves.toBeUndefined();
+  vi.advanceTimersByTime(15_000);
+  await result;
+});
 
 it('发布前重新检查任务所属窗口、会话和当前授权', async () => {
   const editor = new McpEditor();
@@ -72,7 +119,7 @@ it('批次响应超时后报告结果未定，取消原写入资格且不重放'
   const session = await starting;
   const expired = expect(
     session.submit([{ type: 'delete', id: 'a' }]),
-  ).rejects.toThrow('BATCH_RESULT_UNKNOWN');
+  ).rejects.toMatchObject({ code: 'BATCH_RESULT_UNKNOWN' });
   await vi.advanceTimersByTimeAsync(30_000);
   await expired;
   expect(finished).toBe(true);

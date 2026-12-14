@@ -95,18 +95,10 @@ export function registerVariablesTool(
           (!types || types.includes(variable.type)) &&
           (!keyword || name.includes(keyword)),
       );
-      const result = paginate(
-        entries,
-        { limit: entries.length, cursor },
-        (page) => ({
-          revision,
-          variables: Object.fromEntries(page),
-        }),
-      );
-      return {
-        structuredContent: result,
-        content: [{ type: 'text', text: JSON.stringify(result) }],
-      };
+      return paginate(entries, { limit: entries.length, cursor }, (page) => ({
+        revision,
+        variables: Object.fromEntries(page),
+      }));
     },
   );
 }

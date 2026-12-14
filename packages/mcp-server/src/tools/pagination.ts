@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { result } from './result';
 
 export const pagination = {
   limit: z.int().min(1).max(200).default(50),
@@ -13,9 +14,13 @@ export const pagination = {
 
 export const MAX_QUERY_BYTES = 256 * 1024;
 
-export function paginate<T, R>(
+export function paginate<T, R extends Record<string, unknown>>(
   items: readonly T[],
-  { limit, cursor }: { limit: number; cursor?: string },
+  {
+    limit,
+    cursor,
+    budget = MAX_QUERY_BYTES,
+  }: { limit: number; cursor?: string; budget?: number },
   build: (page: T[], start: number) => R,
 ) {
   const total = items.length;
@@ -28,16 +33,14 @@ export function paginate<T, R>(
     nextCursor: end < total ? String(end) : null,
   });
   let end = Math.min(start + (offset ? 1 : limit), total);
-  let result = page(end);
-  while (
-    offset ||
-    Buffer.byteLength(JSON.stringify(result)) > MAX_QUERY_BYTES
-  ) {
-    if (end <= start + 1) return fragmentPage(result, start, offset);
+  for (;;) {
+    const data = page(end);
+    const response = result(data);
+    if (!offset && Buffer.byteLength(JSON.stringify(response)) <= budget)
+      return response;
+    if (end <= start + 1) return fragmentPage(data, start, offset, budget);
     end = start + Math.floor((end - start) / 2);
-    result = page(end);
   }
-  return result;
 }
 
 // A single row (e.g. a text element) may exceed the budget. Measure the
@@ -46,21 +49,21 @@ function fragmentPage(
   page: { total: number; truncated: boolean; nextCursor: string | null },
   row: number,
   offset: number,
+  budget: number,
 ) {
   const json = JSON.stringify(page);
   if (offset >= json.length) throw new Error('分页游标已失效');
-  let end = Math.min(json.length, offset + MAX_QUERY_BYTES);
+  let end = Math.min(json.length, offset + budget);
   for (;;) {
     if (/[\uD800-\uDBFF]/.test(json[end - 1])) end--;
     const last = end === json.length;
-    const result = {
+    const response = result({
       total: page.total,
       fragment: { data: json.slice(offset, end), last },
       truncated: !last || page.truncated,
       nextCursor: last ? page.nextCursor : `${row}:${end}`,
-    };
-    if (Buffer.byteLength(JSON.stringify(result)) <= MAX_QUERY_BYTES)
-      return result;
+    });
+    if (Buffer.byteLength(JSON.stringify(response)) <= budget) return response;
     end = offset + Math.floor((end - offset) / 2);
   }
 }

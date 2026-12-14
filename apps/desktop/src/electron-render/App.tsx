@@ -913,12 +913,13 @@ function AppContent({
     if (current.activeTabId === projectId) {
       return;
     }
-    const target = current.projects.find((project) => project.id === projectId);
-    const filePath = target === undefined ? null : projectPath(target);
-
     if (!(await saveBeforeAction({ type: 'project', projectId }))) {
       return;
     }
+    const target = workspaceRef.current.projects.find(
+      (project) => project.id === projectId,
+    );
+    const filePath = target === undefined ? null : projectPath(target);
     // A restored tab stays unloaded until the user selects it.
     if (
       target !== undefined &&

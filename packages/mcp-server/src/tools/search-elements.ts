@@ -83,7 +83,7 @@ export function registerSearchElements(
           continue;
         matches.push(node);
       }
-      const result = paginate(matches, { limit, cursor }, (page) => ({
+      return paginate(matches, { limit, cursor }, (page) => ({
         revision,
         results: page.map(({ element, parent, hiddenBy }) => {
           const path: string[] = [];
@@ -112,10 +112,6 @@ export function registerSearchElements(
           };
         }),
       }));
-      return {
-        structuredContent: result,
-        content: [{ type: 'text', text: JSON.stringify(result) }],
-      };
     },
   );
 }

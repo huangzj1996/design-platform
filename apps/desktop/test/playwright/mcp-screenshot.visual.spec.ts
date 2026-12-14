@@ -1,35 +1,10 @@
-import {
-  Client,
-  StreamableHTTPClientTransport,
-} from '@modelcontextprotocol/client';
-import type { Page } from '@playwright/test';
+import type { Client } from '@modelcontextprotocol/client';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test } from './desktop';
-
-async function connect(page: Page) {
-  await page.getByRole('button', { name: 'MCP 设置' }).click();
-  const settings = page.getByRole('dialog', { name: 'MCP 设置' });
-  await settings.getByRole('switch').click();
-  await settings.getByRole('textbox', { name: '客户端名称' }).fill('预览');
-  await settings.getByRole('button', { name: '添加客户端' }).click();
-  const region = settings.getByRole('region', { name: '预览' });
-  const token = await region.locator('code').innerText();
-  await region.getByRole('button', { name: '我已保存' }).click();
-  await region.getByRole('button', { name: '添加项目目录' }).click();
-  await expect(region.getByRole('combobox')).toHaveValue('read');
-  const address = new URL(await settings.locator('code').innerText());
-  await settings.getByRole('button', { name: '关闭设置' }).click();
-  const client = new Client({ name: 'preview', version: '1' });
-  await client.connect(
-    new StreamableHTTPClientTransport(address, {
-      requestInit: { headers: { Authorization: 'Bearer ' + token } },
-    }),
-  );
-  return client;
-}
+import { connectReader } from './mcp-reader';
 
 async function fixture(
   client: Client,
@@ -73,7 +48,7 @@ const blue = [{ type: 'color', color: '#0000ff' }];
 test('按可见绘制边界截取未打开的整稿，保留负坐标与透明间隙', async ({
   desktop: { page, projectDir },
 }) => {
-  const client = await connect(page);
+  const client = await connectReader(page);
   try {
     const id = await fixture(client, projectDir, [
       {
@@ -129,7 +104,7 @@ test('按可见绘制边界截取未打开的整稿，保留负坐标与透明�
 test('截图等待文字使用的字体，字体损坏时返回替代字体与警告', async ({
   desktop: { page, projectDir },
 }) => {
-  const client = await connect(page);
+  const client = await connectReader(page);
   try {
     await page.evaluate(() => {
       document.fonts.add(
@@ -161,7 +136,7 @@ test('截图等待文字使用的字体，字体损坏时返回替代字体与�
 test('图片和着色器目录链接不能扩大读取范围', async ({
   desktop: { page, projectDir },
 }) => {
-  const client = await connect(page);
+  const client = await connectReader(page);
   try {
     const outside = path.join(path.dirname(projectDir), 'outside');
     await mkdir(outside);
@@ -201,7 +176,7 @@ test('图片和着色器目录链接不能扩大读取范围', async ({
 test('等待远程图片解码和图标加载，缺失或损坏的资源逐项占位并报告脱敏警告', async ({
   desktop: { page, projectDir },
 }) => {
-  const client = await connect(page);
+  const client = await connectReader(page);
   const server = createServer(async (_request, response) => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     response
@@ -270,7 +245,7 @@ test('等待远程图片解码和图标加载，缺失或损坏的资源逐项�
 test('只绘制目标子树，支持指定背景与倍率，保留当前选区和视口', async ({
   desktop: { page, projectDir },
 }) => {
-  const client = await connect(page);
+  const client = await connectReader(page);
   try {
     const id = await fixture(client, projectDir, [
       {

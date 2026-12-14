@@ -103,7 +103,7 @@ export function registerBatchGet(
           }),
         );
       });
-      const result = paginate(nodes, { limit: 500, cursor }, (page) => ({
+      return paginate(nodes, { limit: 500, cursor }, (page) => ({
         revision,
         elements: buildTree(
           page,
@@ -111,10 +111,6 @@ export function registerBatchGet(
           resolveVariables ? document.variables : undefined,
         ),
       }));
-      return {
-        structuredContent: result,
-        content: [{ type: 'text', text: JSON.stringify(result) }],
-      };
     },
   );
 }

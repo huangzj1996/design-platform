@@ -17,7 +17,12 @@ import { readDesignFile } from './read-design-file';
 import { exportPageDescription } from './export-page-description';
 import { DesignFileSaver } from './save-design-file';
 import { saveLayerExport } from './save-layer-export';
-import { bindMcpEditor, documentRenamed, startDesktopMcp } from './mcp/service';
+import {
+  bindMcpEditor,
+  documentDeleted,
+  documentRenamed,
+  startDesktopMcp,
+} from './mcp/service';
 import { SessionStore } from './session-store';
 import {
   IMAGE_FILE_EXTENSIONS,
@@ -324,7 +329,7 @@ const registerDesignFileHandlers = (projectDirectory: string) => {
         };
       }
       const browserWindow = BrowserWindow.fromWebContents(event.sender);
-      return trashDesignFile(
+      const result = await trashDesignFile(
         filePath,
         (target) => shell.trashItem(target),
         async (target) => {
@@ -344,6 +349,8 @@ const registerDesignFileHandlers = (projectDirectory: string) => {
           return confirmation.response === TRASH_CONFIRMATION_RESPONSE;
         },
       );
+      if (result.status === 'deleted') await documentDeleted(result.filePath);
+      return result;
     },
   );
 };

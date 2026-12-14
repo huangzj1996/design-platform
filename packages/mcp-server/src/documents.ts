@@ -6,6 +6,7 @@ import { parseDesignDocument } from '@design-ai/design-schema';
 import { createBlankDocument } from '@design-ai/editor-core';
 import type { McpAccess, McpIdentity } from './auth/access';
 import type { ReadSession, WithRename } from './contracts/editor';
+import { WriteResultUnknown } from './contracts/write-result';
 import { renameExclusively } from './rename';
 
 export function isNativeDesignPath(filePath: string) {
@@ -139,6 +140,14 @@ export class McpDocuments {
     };
   }
 
+  deleted(filePath: string) {
+    for (const [registered, documentId] of this.ids) {
+      if (path.relative(registered, filePath) !== '') continue;
+      this.ids.delete(registered);
+      this.paths.delete(documentId);
+    }
+  }
+
   renamed(previousPath: string, filePath: string) {
     const documentId = this.ids.get(previousPath);
     if (!documentId) return;
@@ -178,6 +187,7 @@ export class McpDocuments {
         this.renamed(previousPath, filePath);
       });
     } catch (error) {
+      if (error instanceof WriteResultUnknown) throw error;
       throw new Error('无法重命名设计稿', { cause: error });
     }
     return {

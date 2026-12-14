@@ -1,14 +1,9 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { McpIdentity } from '../auth/access';
+import { WriteResultUnknown } from '../contracts/write-result';
 import type { McpTasks } from '../tasks/tasks';
-
-function result(value: Record<string, unknown>) {
-  return {
-    structuredContent: value,
-    content: [{ type: 'text' as const, text: JSON.stringify(value) }],
-  };
-}
+import { result } from './result';
 
 export function registerTaskTools(
   server: McpServer,
@@ -48,12 +43,8 @@ export function registerTaskTools(
         return { ...result(response), isError: !response.success };
       } catch (cause) {
         const error =
-          cause instanceof Error &&
-          cause.message.startsWith('BATCH_RESULT_UNKNOWN')
-            ? {
-                code: 'BATCH_RESULT_UNKNOWN',
-                message: '批次提交结果未定，请重新读取设计稿',
-              }
+          cause instanceof WriteResultUnknown
+            ? { code: cause.code, message: cause.message }
             : { code: 'TASK_INACTIVE', message: '设计稿会话或任务已失效' };
         return { ...result({ success: false, error }), isError: true };
       }

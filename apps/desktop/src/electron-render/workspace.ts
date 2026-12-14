@@ -608,6 +608,14 @@ export function applyOpenToProject(
   if (result.status === 'cancelled') {
     return workspace;
   }
+  const project = workspace.projects.find(
+    (candidate) => candidate.id === projectId,
+  );
+  const filePath =
+    result.status === 'imported' ? result.sourcePath : result.filePath;
+  if (!project || projectPath(project) !== filePath) return workspace;
+  // MCP may have loaded and edited the restored tab during the disk read.
+  if (project.state.session) return activateProjectTab(workspace, projectId);
   if (result.status === 'failed') {
     return showHomeWithDiagnostics(
       workspace,
@@ -615,14 +623,5 @@ export function applyOpenToProject(
       OPEN_FAILURE_TITLE,
     );
   }
-  const project = workspace.projects.find(
-    (candidate) => candidate.id === projectId,
-  );
-  if (project === undefined) {
-    return workspace;
-  }
-
-  const filePath =
-    result.status === 'opened' ? result.filePath : result.sourcePath;
   return applyOpenToTab(workspace, projectId, result, filePath);
 }

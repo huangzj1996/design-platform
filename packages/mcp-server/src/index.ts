@@ -1,6 +1,7 @@
 export { startMcpServer, type McpHost } from './server/http';
 export * from './auth/access';
 export type { CommittedSnapshot, ReadSession } from './contracts/editor';
+export { WriteResultUnknown } from './contracts/write-result';
 export type { McpCall } from './server/calls';
 export type { MeasureLayout, LayoutEntry } from './tools/layout';
 export { renameExclusively, type RenameDependencies } from './rename';

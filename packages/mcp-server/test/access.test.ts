@@ -73,6 +73,40 @@ it('按 Bearer 身份分别列举授权目录，含空目录，不泄露路径',
   });
 });
 
+it('授权目录超过 256 KiB 时按工具结果分页，续读保留顺序', async () => {
+  const { project } = await fixture();
+  const access = new McpAccess();
+  const reader = access.createClient('查询');
+  const names = Array.from({ length: 480 }, (_, i) => '项'.repeat(70) + i);
+  await Promise.all(names.map((name) => mkdir(path.join(project, name))));
+  for (const name of names)
+    access.grant(reader.id, path.join(project, name), 'read');
+  access.setEnabled(true);
+  const service = await startMcpServer({ preferredPort: 0, access });
+  onTestFinished(() => service.close());
+  const client = await connect(service.address, reader.token);
+  const received: string[] = [];
+  let cursor: string | null = null;
+  do {
+    const response = await client.callTool({
+      name: 'list_directories',
+      arguments: { cursor: cursor ?? undefined },
+    });
+    expect(Buffer.byteLength(JSON.stringify(response))).toBeLessThanOrEqual(
+      256 * 1024,
+    );
+    const page = response.structuredContent as {
+      directories: { name: string }[];
+      truncated: boolean;
+      nextCursor: string | null;
+    };
+    received.push(...page.directories.map((d) => d.name));
+    expect(page.truncated).toBe(received.length < names.length);
+    cursor = page.nextCursor;
+  } while (cursor);
+  expect(received).toEqual(names);
+}, 15000);
+
 it('重启保留开关、授权和校验信息，换令牌、撤权、关闭访问即时生效', async () => {
   const { file, access, project } = await fixture();
   const a = access.createClient('A');

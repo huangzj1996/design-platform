@@ -14,6 +14,13 @@ import {
   startEditorTask,
   undoInState,
 } from '../src/electron-render/editor-state';
+import {
+  applyOpenToProject,
+  emptySession,
+  renameWorkspaceFile,
+  restoreWorkspace,
+  updateProjectState,
+} from '../src/electron-render/workspace';
 
 const card = {
   type: 'insert',
@@ -72,6 +79,34 @@ function openEditor(document = createBlankDocument()) {
   };
   return editor;
 }
+
+it('切换到恢复的标签时，迟到的磁盘内容不覆盖后台任务和已提交的历史', async () => {
+  const editor = openEditor();
+  const filePath = editor.state.filePath!;
+  const restored = restoreWorkspace({
+    ...emptySession,
+    projects: [{ filePath, openedAt: new Date().toISOString() }],
+  });
+  const { id } = restored.projects[0];
+  const disk = {
+    status: 'opened' as const,
+    filePath,
+    document: createBlankDocument(),
+  };
+  const task = editor.start('background');
+  await task.submit({ operations: [card] });
+  const loaded = updateProjectState(restored, id, () => editor.state);
+  const selected = applyOpenToProject(loaded, id, disk);
+  expect(selected.activeTabId).toBe(id);
+  const { state } = selected.projects[0];
+  expect(state.dirty).toBe(true);
+  expect(state.session?.canWrite()).toBe(false);
+  expect(documentOf(state)?.children).toHaveLength(1);
+  task.complete();
+  expect(state.session?.canUndo()).toBe(true);
+  const renamed = renameWorkspaceFile(restored, filePath, '/designs/new.json');
+  expect(applyOpenToProject(renamed, id, disk)).toEqual(renamed);
+});
 
 it.each([0, 1])(
   'stops with %i published batches and rejects late writes after restart',

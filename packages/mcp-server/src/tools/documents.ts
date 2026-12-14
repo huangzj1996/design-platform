@@ -1,9 +1,11 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { McpIdentity } from '../auth/access';
+import { WriteResultUnknown } from '../contracts/write-result';
 import type { McpDocuments } from '../documents';
 import { registerBatchGet } from './batch-get';
 import { paginate, pagination } from './pagination';
+import { result } from './result';
 import { registerSearchElements } from './search-elements';
 import { registerVariablesTool } from './variables';
 
@@ -49,7 +51,7 @@ export function registerDocumentTools(
       // The selection can be larger than the set of top-level elements.
       // Page both arrays at the same offset so neither can bypass the cap.
       const rows = Math.max(selection.length, topLevelElements.length);
-      const result = paginate<unknown, Record<string, unknown>>(
+      return paginate<unknown, Record<string, unknown>>(
         selection.length > topLevelElements.length
           ? selection
           : topLevelElements,
@@ -66,10 +68,6 @@ export function registerDocumentTools(
           topLevelElements: topLevelElements.slice(start, start + page.length),
         }),
       );
-      return {
-        structuredContent: result,
-        content: [{ type: 'text', text: JSON.stringify(result) }],
-      };
     },
   );
   server.registerTool(
@@ -82,11 +80,7 @@ export function registerDocumentTools(
       }),
     },
     async ({ directoryId, name }) => {
-      const result = await documents.create(identity, directoryId, name);
-      return {
-        structuredContent: result,
-        content: [{ type: 'text', text: JSON.stringify(result) }],
-      };
+      return result(await documents.create(identity, directoryId, name));
     },
   );
   server.registerTool(
@@ -99,11 +93,13 @@ export function registerDocumentTools(
       }),
     },
     async ({ documentId, newName }) => {
-      const result = await documents.rename(identity, documentId, newName);
-      return {
-        structuredContent: result,
-        content: [{ type: 'text', text: JSON.stringify(result) }],
-      };
+      try {
+        return result(await documents.rename(identity, documentId, newName));
+      } catch (cause) {
+        if (!(cause instanceof WriteResultUnknown)) throw cause;
+        const { code, message } = cause;
+        return { ...result({ error: { code, message } }), isError: true };
+      }
     },
   );
   server.registerTool(
@@ -118,11 +114,7 @@ export function registerDocumentTools(
     },
     async ({ query, match, ...page }) => {
       const matches = await documents.search(identity, query, match);
-      const result = paginate(matches, page, (documents) => ({ documents }));
-      return {
-        structuredContent: result,
-        content: [{ type: 'text', text: JSON.stringify(result) }],
-      };
+      return paginate(matches, page, (documents) => ({ documents }));
     },
   );
 }

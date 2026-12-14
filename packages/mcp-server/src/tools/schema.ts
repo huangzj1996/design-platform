@@ -12,6 +12,8 @@ import {
 } from '@design-ai/design-tools';
 import { z } from 'zod';
 import { elementTypes } from './elements';
+import { MAX_QUERY_BYTES } from './pagination';
+import { result } from './result';
 
 const operations = [
   'insert',
@@ -189,13 +191,6 @@ function describeDocument(includeExamples: boolean) {
   };
 }
 
-function response(data: Record<string, unknown>) {
-  return {
-    structuredContent: data,
-    content: [{ type: 'text' as const, text: JSON.stringify(data) }],
-  };
-}
-
 function querySchema(args: z.infer<typeof inputSchema>) {
   const { includeExamples = true } = args;
   const entries = [
@@ -210,7 +205,7 @@ function querySchema(args: z.infer<typeof inputSchema>) {
     ),
   ];
   if (!entries.length && !args.cursor)
-    return response({ version, elementTypes, operations });
+    return result({ version, elementTypes, operations });
   const start = Number(args.cursor ?? 0);
   if (start >= entries.length) throw new Error('无效的规范查询游标');
   const page: {
@@ -219,7 +214,7 @@ function querySchema(args: z.infer<typeof inputSchema>) {
     operations?: Record<string, ReturnType<typeof describeOperation>>;
   } = {};
   // Keep each stand-alone schema intact. Count both copies sent by MCP.
-  let result: ReturnType<typeof response> | undefined;
+  let accepted: ReturnType<typeof result> | undefined;
   for (let index = start; index < entries.length; index++) {
     const entry = entries[index];
     if (entry.kind === 'document')
@@ -235,19 +230,19 @@ function querySchema(args: z.infer<typeof inputSchema>) {
         [entry.type]: describeOperation(entry.type, includeExamples),
       };
     const truncated = index + 1 < entries.length;
-    const candidate = response({
+    const candidate = result({
       version,
       ...page,
       truncated,
       nextCursor: truncated ? String(index + 1) : null,
     });
-    if (Buffer.byteLength(JSON.stringify(candidate)) > 256 * 1024) {
-      if (!result) throw new Error('单项规范超过 256 KB');
-      return result;
+    if (Buffer.byteLength(JSON.stringify(candidate)) > MAX_QUERY_BYTES) {
+      if (!accepted) throw new Error('单项规范超过 256 KB');
+      return accepted;
     }
-    result = candidate;
+    accepted = candidate;
   }
-  return result!;
+  return accepted!;
 }
 
 export function registerSchemaTool(server: McpServer) {

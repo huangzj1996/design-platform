@@ -1,35 +1,8 @@
-import {
-  Client,
-  StreamableHTTPClientTransport,
-} from '@modelcontextprotocol/client';
-import type { Page } from '@playwright/test';
+import type { Client } from '@modelcontextprotocol/client';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test } from './desktop';
-
-async function connectReader(page: Page) {
-  await page.getByRole('button', { name: 'MCP 设置' }).click();
-  const settings = page.getByRole('dialog', { name: 'MCP 设置' });
-  await settings.getByRole('switch').click();
-  await settings
-    .getByRole('textbox', { name: '客户端名称' })
-    .fill('查询客户端');
-  await settings.getByRole('button', { name: '添加客户端' }).click();
-  const region = settings.getByRole('region', { name: '查询客户端' });
-  const token = await region.locator('code').innerText();
-  await region.getByRole('button', { name: '我已保存' }).click();
-  await region.getByRole('button', { name: '添加项目目录' }).click();
-  await expect(region.getByRole('combobox')).toHaveValue('read');
-  const address = new URL(await settings.locator('code').innerText());
-  await settings.getByRole('button', { name: '关闭设置' }).click();
-  const client = new Client({ name: 'tester', version: '1' });
-  await client.connect(
-    new StreamableHTTPClientTransport(address, {
-      requestInit: { headers: { Authorization: 'Bearer ' + token } },
-    }),
-  );
-  return client;
-}
+import { connectReader } from './mcp-reader';
 
 test('get_variables 只读取参考元素绑定，可选隐藏后代，保留未打开的原稿', async ({
   desktop: { page, projectDir },
@@ -460,7 +433,7 @@ test('snapshot_layout 默认展开两层，支持改变起点和深度，重叠�
         { id: 'fallback', width: 96 },
       ],
     });
-    expect(JSON.stringify(response.structuredContent)).not.toContain('leaf');
+    expect(JSON.stringify(response)).not.toContain('leaf');
     const self = await query({ elementId: 'container', depth: 0 });
     expect(self.structuredContent).toMatchObject({
       layout: { id: 'container' },
@@ -500,7 +473,7 @@ test('snapshot_layout 截断超过 256 KB 的子树，续读保留父级和画�
               : [],
           width: 40,
           height: 50,
-          name: '字'.repeat(30000),
+          name: '字'.repeat(16000),
         })),
       },
     ]);
@@ -510,9 +483,9 @@ test('snapshot_layout 截断超过 256 KB 的子树，续读保留父级和画�
         arguments: { documentId, elementId: 'root', cursor },
       });
       expect(response.isError).toBeFalsy();
-      expect(
-        Buffer.byteLength(JSON.stringify(response.structuredContent)),
-      ).toBeLessThanOrEqual(256 * 1024);
+      expect(Buffer.byteLength(JSON.stringify(response))).toBeLessThanOrEqual(
+        256 * 1024,
+      );
       return response.structuredContent as Record<string, unknown>;
     }
     const first = await read();
@@ -555,9 +528,9 @@ async function reference(
       response.isError,
       JSON.stringify(response.content).slice(0, 300),
     ).toBeFalsy();
-    expect(
-      Buffer.byteLength(JSON.stringify(response.structuredContent)),
-    ).toBeLessThanOrEqual(256 * 1024);
+    expect(Buffer.byteLength(JSON.stringify(response))).toBeLessThanOrEqual(
+      256 * 1024,
+    );
     return response.structuredContent as Record<string, unknown>;
   }
   return {
@@ -649,7 +622,7 @@ test('search_elements 按条数和 UTF-8 字节数连续分页，无重复或遗
     const labels = Array.from({ length: 251 }, (_, index) => ({
       id: String(index),
       type: 'text',
-      textStyle: { content: index < 249 ? '$label' : '登录'.repeat(22500) },
+      textStyle: { content: index < 249 ? '$label' : '登录'.repeat(15000) },
     }));
     const { search } = await reference(client, projectDir, labels);
     async function read(options = {}) {

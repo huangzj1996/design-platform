@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { WriteResultUnknown } from '@design-ai/mcp-server';
 import {
   RENAME_REQUEST,
   type EditorWorkspace,
@@ -11,8 +12,8 @@ type Sender = Pick<Electron.WebContents, 'send'>;
 interface PendingRename {
   sender: Sender;
   request: RenameRequest;
-  commit?: () => Promise<void>;
-  committed: boolean;
+  commit: () => Promise<void>;
+  status: 'waiting' | 'committing' | 'committed' | 'failed';
   finish: (applied: boolean) => void;
 }
 
@@ -24,12 +25,22 @@ export class EditorRenames {
   sync(workspace?: EditorWorkspace) {
     for (const {
       request: { payload },
-      commit,
+      status,
       finish,
     } of this.pending.values()) {
       if (!workspace || payload.windowId !== workspace.windowId) {
         finish(false);
-      } else if (commit) {
+      } else if (status === 'committed') {
+        if (
+          workspace.tabs.some(
+            (tab) =>
+              tab.documentId === payload.documentId &&
+              tab.sessionId === payload.sessionId &&
+              tab.filePath === payload.filePath,
+          )
+        )
+          finish(true);
+      } else if (status === 'waiting') {
         const tab = workspace.tabs.find(
           (item) => item.filePath === payload.previousPath,
         );
@@ -67,8 +78,11 @@ export class EditorRenames {
     return new Promise<void>((resolve, reject) => {
       const finish = (applied: boolean) => {
         clearTimeout(timer);
+        const status = this.pending.get(requestId)?.status;
         this.pending.delete(requestId);
         if (applied) resolve();
+        else if (status === 'committing' || status === 'committed')
+          reject(new WriteResultUnknown('RENAME_RESULT_UNKNOWN'));
         else reject(new Error('无法确认编辑器改名结果'));
       };
       const timer = setTimeout(() => finish(false), 15_000);
@@ -76,7 +90,7 @@ export class EditorRenames {
         request,
         sender,
         commit,
-        committed: false,
+        status: 'waiting',
         finish,
       });
       try {
@@ -89,14 +103,14 @@ export class EditorRenames {
 
   async commit(sender: Sender, requestId: string) {
     const entry = this.pending.get(requestId);
-    if (!entry?.commit || sender !== entry.sender) return false;
-    const { commit } = entry;
-    entry.commit = undefined;
+    if (entry?.status !== 'waiting' || sender !== entry.sender) return false;
+    entry.status = 'committing';
     try {
-      await commit();
-      entry.committed = true;
+      await entry.commit();
+      entry.status = 'committed';
       return true;
     } catch {
+      entry.status = 'failed';
       return false;
     }
   }
@@ -104,6 +118,6 @@ export class EditorRenames {
   receive(sender: Sender, requestId: string, applied: boolean) {
     const entry = this.pending.get(requestId);
     if (entry && entry.sender === sender)
-      entry.finish(applied === true && entry.committed);
+      entry.finish(applied === true && entry.status === 'committed');
   }
 }

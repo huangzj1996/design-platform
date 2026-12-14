@@ -33,6 +33,10 @@ let service: Promise<Awaited<ReturnType<typeof startMcpServer>> | null>;
 const editor = new McpEditor();
 let renderWindow: Electron.WebContents | undefined;
 
+export async function documentDeleted(filePath: string) {
+  (await service)?.documentDeleted(filePath);
+}
+
 export async function documentRenamed(previousPath: string, filePath: string) {
   (await service)?.documentRenamed(previousPath, filePath);
 }

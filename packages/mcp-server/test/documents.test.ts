@@ -16,11 +16,19 @@ import {
   StreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client';
 import { expect, it, onTestFinished } from 'vitest';
-import { McpAccess, startMcpServer, type McpHost } from '../src';
+import {
+  McpAccess,
+  startMcpServer,
+  type McpHost,
+  WriteResultUnknown,
+} from '../src';
 
 const blank = '{"version":2,"children":[]}';
 
-async function fixture(withRename?: McpHost['withRename']) {
+async function fixture(
+  withRename?: McpHost['withRename'],
+  renderScreenshot?: McpHost['renderScreenshot'],
+) {
   const root = await mkdtemp(path.join(tmpdir(), 'search-'));
   onTestFinished(() => rm(root, { force: true, recursive: true }));
   const project = path.join(root, '商城');
@@ -35,6 +43,7 @@ async function fixture(withRename?: McpHost['withRename']) {
     access,
     openDocumentPaths: () => open,
     withRename,
+    renderScreenshot,
   });
   onTestFinished(() => service.close());
   const client = new Client({ name: 'search', version: '1' });
@@ -50,6 +59,9 @@ async function fixture(withRename?: McpHost['withRename']) {
       arguments: args,
     });
     expect(result.isError, JSON.stringify(result.content)).toBeFalsy();
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(
+      256 * 1024,
+    );
     return result.structuredContent as {
       documents: { documentId: string; relativePath: string }[];
       nextCursor: string | null;
@@ -64,8 +76,26 @@ async function fixture(withRename?: McpHost['withRename']) {
       arguments: { directoryId, name, ...extra },
     });
   }
-  return { project, root, open, access, id, search, create, client };
+  return { project, root, open, access, id, search, create, client, service };
 }
+
+it('桌面删除后同路径新建的设计稿使用新 ID，旧 ID 不再允许改名', async () => {
+  const { project, search, client, service, create } = await fixture();
+  const filePath = path.join(project, '原稿.json');
+  await writeFile(filePath, blank);
+  const { documentId } = (await search()).documents[0];
+  await rm(filePath);
+  service.documentDeleted(filePath);
+  const created = await create('原稿');
+  expect(created.isError).toBeFalsy();
+  expect((await search()).documents[0].documentId).not.toBe(documentId);
+  const result = await client.callTool({
+    name: 'rename_document',
+    arguments: { documentId, newName: '不应改名' },
+  });
+  expect(result.isError).toBe(true);
+  expect((await search()).documents).toMatchObject([created.structuredContent]);
+});
 
 it('重命名未打开稿后，原 ID 和搜索结果都指向同目录的新名称', async () => {
   const { project, search, client } = await fixture();
@@ -129,6 +159,28 @@ it('改名时复查权限和实际文件，失败后原 ID、路径与同名文�
   expect(await readFile(source, 'utf8')).toBe('{}');
 });
 
+it('改名确认超时返回结果未定，仍可用原 ID 查询实际名称', async () => {
+  const { project, client, search } = await fixture(async (_, __, commit) => {
+    await commit();
+    throw new WriteResultUnknown('RENAME_RESULT_UNKNOWN');
+  });
+  await writeFile(path.join(project, '原稿.json'), blank);
+  const { documentId } = (await search()).documents[0];
+  const result = await client.callTool({
+    name: 'rename_document',
+    arguments: { documentId, newName: '新稿' },
+  });
+  expect(result).toMatchObject({
+    isError: true,
+    structuredContent: { error: { code: 'RENAME_RESULT_UNKNOWN' } },
+  });
+  const state = await client.callTool({
+    name: 'get_editor_state',
+    arguments: { documentId },
+  });
+  expect(state.structuredContent).toMatchObject({ documentId, name: '新稿' });
+});
+
 it('等待自动保存时撤销写权限，排队中的改名不会生效', async () => {
   const { access, id, project, client, search } = await fixture(
     async (_, __, commit) => {
@@ -180,12 +232,79 @@ it('按授权读取未加载稿的概览，移除目录后旧 ID 不再可用', 
   expect((await read()).isError).toBe(true);
 });
 
+it('截图警告可以分页，JSON 上限不计 PNG 数据', async () => {
+  const warnings = Array.from(
+    { length: 4000 },
+    () => '图片加载失败，已显示占位图',
+  );
+  const data = 'A'.repeat(300000);
+  const { project, search, client } = await fixture(undefined, async () => ({
+    data,
+    warnings,
+    width: 1,
+    height: 1,
+    scale: 1,
+  }));
+  await writeFile(path.join(project, '首页.json'), blank);
+  const { documentId } = (await search()).documents[0];
+  let cursor: string | null = null;
+  const received: string[] = [];
+  do {
+    const response = await client.callTool({
+      name: 'get_screenshot',
+      arguments: { documentId, cursor: cursor ?? undefined },
+    });
+    const image = response.content.find((item) => item.type === 'image');
+    expect(image?.data).toBe(data);
+    expect(
+      Buffer.byteLength(JSON.stringify(response)) - data.length,
+    ).toBeLessThanOrEqual(256 * 1024);
+    const page = response.structuredContent as {
+      warnings: string[];
+      nextCursor: string | null;
+    };
+    received.push(...page.warnings);
+    cursor = page.nextCursor;
+  } while (cursor);
+  expect(received).toEqual(warnings);
+});
+
+it('150 KiB 文案连同 MCP 文本副本按 256 KiB 分片，无损续读', async () => {
+  const { project, search, client } = await fixture();
+  const content = '稿'.repeat(50 * 1024);
+  const children = [{ id: 'a', type: 'text', textStyle: { content } }];
+  await writeFile(
+    path.join(project, '长文.json'),
+    JSON.stringify({ version: 2, children }),
+  );
+  const { documentId } = (await search()).documents[0];
+  let cursor: string | null = null;
+  let json = '';
+  do {
+    const response = await client.callTool({
+      name: 'batch_get',
+      arguments: { documentId, elementIds: ['a'], cursor: cursor ?? undefined },
+    });
+    expect(Buffer.byteLength(JSON.stringify(response))).toBeLessThanOrEqual(
+      256 * 1024,
+    );
+    const page = response.structuredContent as {
+      fragment: { data: string; last: boolean };
+      nextCursor: string | null;
+    };
+    expect(page.fragment.last).toBe(page.nextCursor === null);
+    json += page.fragment.data;
+    cursor = page.nextCursor;
+  } while (cursor);
+  expect(JSON.parse(json)).toMatchObject({ elements: children });
+});
+
 it('顶层元素摘要按 UTF-8 字节截断并可续读', async () => {
   const { project, search, client } = await fixture();
   const children = ['a', 'b'].map((id) => ({
     id,
     type: 'frame',
-    name: '稿'.repeat(45000),
+    name: '稿'.repeat(30000),
     width: 1,
     height: 2,
   }));
@@ -195,14 +314,14 @@ it('顶层元素摘要按 UTF-8 字节截断并可续读', async () => {
   );
   const { documentId } = (await search()).documents[0];
   async function read(cursor?: unknown) {
-    const { structuredContent } = await client.callTool({
+    const response = await client.callTool({
       name: 'get_editor_state',
       arguments: { documentId, cursor },
     });
-    expect(
-      Buffer.byteLength(JSON.stringify(structuredContent)),
-    ).toBeLessThanOrEqual(256 * 1024);
-    return structuredContent as { nextCursor: string | null };
+    expect(Buffer.byteLength(JSON.stringify(response))).toBeLessThanOrEqual(
+      256 * 1024,
+    );
+    return response.structuredContent as { nextCursor: string | null };
   }
   const first = await read();
   expect(first).toMatchObject({
@@ -342,8 +461,8 @@ it('get_variables 保留四种变量定义，按名称集合、类型集合和�
 it('get_variables 按 UTF-8 字节数截断，续页可还原完整变量表', async () => {
   const { project, search, client } = await fixture();
   const variables = {
-    title: { type: 'string', value: '主'.repeat(45000) },
-    subtitle: { type: 'string', value: '副'.repeat(45000) },
+    title: { type: 'string', value: '主'.repeat(30000) },
+    subtitle: { type: 'string', value: '副'.repeat(30000) },
   };
   await writeFile(
     path.join(project, '长文.json'),
@@ -356,9 +475,9 @@ it('get_variables 按 UTF-8 字节数截断，续页可还原完整变量表', a
       arguments: { documentId, cursor },
     });
     expect(response.isError).toBeFalsy();
-    expect(
-      Buffer.byteLength(JSON.stringify(response.structuredContent)),
-    ).toBeLessThanOrEqual(256 * 1024);
+    expect(Buffer.byteLength(JSON.stringify(response))).toBeLessThanOrEqual(
+      256 * 1024,
+    );
     return response.structuredContent as {
       variables: Record<string, unknown>;
       nextCursor: string | null;
@@ -566,18 +685,18 @@ it('按 UTF-8 字节数截断长路径，使用游标可以读完全部设计稿
     ),
   );
   const first = await search({ limit: 200 });
-  expect(Buffer.byteLength(JSON.stringify(first))).toBeLessThanOrEqual(
-    256 * 1024,
-  );
   expect(first).toMatchObject({
     total: 180,
     truncated: true,
     nextCursor: expect.any(String),
   });
-  const last = await search({ limit: 200, cursor: first.nextCursor });
-  expect(last.nextCursor).toBeNull();
-  expect(
-    new Set([...first.documents, ...last.documents].map((d) => d.relativePath))
-      .size,
-  ).toBe(180);
+  const documents = [...first.documents];
+  let cursor = first.nextCursor;
+  while (cursor) {
+    const page = await search({ limit: 200, cursor });
+    documents.push(...page.documents);
+    cursor = page.nextCursor;
+  }
+  expect(documents).toHaveLength(180);
+  expect(new Set(documents.map((d) => d.relativePath)).size).toBe(180);
 }, 15000);

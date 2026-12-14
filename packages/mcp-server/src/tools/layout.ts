@@ -76,7 +76,7 @@ export function registerLayoutTool(
       if (!documents.resolve(identity, documentId))
         throw new Error('设计稿不存在或无权读取');
       if (elementId && !entries.length) throw new Error('元素不存在或不可见');
-      const result = paginate(
+      return paginate(
         entries,
         { limit: entries.length, cursor },
         (page, start) => {
@@ -88,10 +88,6 @@ export function registerLayoutTool(
           };
         },
       );
-      return {
-        structuredContent: result,
-        content: [{ type: 'text', text: JSON.stringify(result) }],
-      };
     },
   );
 }

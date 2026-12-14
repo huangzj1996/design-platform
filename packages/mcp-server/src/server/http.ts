@@ -118,6 +118,7 @@ export async function startMcpServer({
     preferredPort,
     internalToken,
     recentCalls: () => history.recent(),
+    documentDeleted: (filePath: string) => documents.deleted(filePath),
     documentRenamed: (previousPath: string, filePath: string) =>
       documents.renamed(previousPath, filePath),
     async close() {
