@@ -22,6 +22,7 @@ import {
   type ElementTransform,
 } from '@design-ai/editor-core';
 import { drawFrame } from '@design-ai/editor-core/leafer';
+import { useMcpEditor } from './mcp/useMcpEditor';
 import type { DesignTaskInput } from '@design-ai/design-tools';
 import { CircleUser, Play } from 'lucide-react';
 import {
@@ -464,6 +465,8 @@ function AppContent({
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
   const [windowId] = useState(() => crypto.randomUUID());
+  const [editorReady, setEditorReady] = useState(false);
+  useMcpEditor(windowId, workspace, editorReady);
   const [saves] = useState<ProjectSaves>(() => new Map());
   useImperativeHandle(taskRef, () => {
     const available = (id: string) =>
@@ -615,7 +618,9 @@ function AppContent({
       }
     };
 
-    void restore();
+    void restore().then(() => {
+      if (!cancelled) setEditorReady(true);
+    });
     return () => {
       cancelled = true;
     };

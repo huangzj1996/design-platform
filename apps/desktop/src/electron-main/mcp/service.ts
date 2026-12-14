@@ -2,6 +2,13 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { app, dialog, ipcMain } from 'electron';
 import { McpAccess, startMcpServer } from '@design-ai/mcp-server';
+import { McpEditor } from './editor';
+import {
+  EDITOR_SYNC,
+  EDITOR_RESPONSE,
+  type EditorResponse,
+  type EditorWorkspace,
+} from '../../electron-preload/editor';
 import {
   GET_MCP_STATUS_CHANNEL,
   UPDATE_MCP_ACCESS_CHANNEL,
@@ -12,15 +19,33 @@ import {
 
 let service: Promise<Awaited<ReturnType<typeof startMcpServer>> | null>;
 
-export function startDesktopMcp(
-  projectDirectory: string,
-  openDocumentPaths: () => readonly string[],
-) {
+const editor = new McpEditor();
+
+export function bindMcpEditor(contents: Electron.WebContents) {
+  const detach = () => editor.detach(contents);
+  contents.on('did-start-navigation', (event) => {
+    if (event.isMainFrame && !event.isSameDocument) detach();
+  });
+  contents.on('did-navigate', () => editor.attach(contents));
+  contents.on('render-process-gone', detach);
+  contents.once('destroyed', detach);
+  contents.ipc.on(EDITOR_SYNC, (event, workspace: EditorWorkspace) => {
+    if (event.senderFrame === contents.mainFrame)
+      editor.sync(event.sender, workspace);
+  });
+  contents.ipc.on(EDITOR_RESPONSE, (event, response: EditorResponse) => {
+    if (event.senderFrame === contents.mainFrame)
+      editor.receive(event.sender, response);
+  });
+}
+
+export function startDesktopMcp(projectDirectory: string) {
   const file = path.join(app.getPath('userData'), 'mcp-settings.json');
   const access = new McpAccess(file, projectDirectory);
   service = startMcpServer({
     preferredPort: access.settings().preferredPort,
-    openDocumentPaths,
+    openDocumentPaths: () => editor.paths(),
+    readSession: (filePath) => editor.readSession(filePath),
     access,
   }).catch(() => null);
   ipcMain.handle(GET_MCP_STATUS_CHANNEL, async (): Promise<McpStatus> => {

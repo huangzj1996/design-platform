@@ -10,6 +10,64 @@ export function registerDocumentTools(
   identity: McpIdentity,
 ) {
   server.registerTool(
+    'get_editor_state',
+    {
+      description: '读取指定设计稿的已提交版本、选区、顶层元素及任务状态',
+      inputSchema: z.strictObject({
+        documentId: z.string().min(1),
+        cursor: pagination.cursor,
+      }),
+    },
+    async ({ documentId, cursor }) => {
+      const {
+        document,
+        name,
+        revision,
+        permission,
+        isOpen,
+        isActive,
+        selection,
+        task,
+      } = await documents.read(identity, documentId);
+      const topLevelElements = document.children.map((element) => ({
+        id: element.id,
+        type: element.type,
+        name: element.name,
+        width:
+          element.type === 'text' ? element.textStyle.width : element.width,
+        height:
+          element.type === 'text' ? element.textStyle.height : element.height,
+        childCount:
+          element.type === 'frame' ? (element.children?.length ?? 0) : 0,
+      }));
+      // The selection can be larger than the set of top-level elements.
+      // Page both arrays at the same offset so neither can bypass the cap.
+      const rows = Math.max(selection.length, topLevelElements.length);
+      const start = Number(cursor ?? 0);
+      const result = paginate<unknown, Record<string, unknown>>(
+        selection.length > topLevelElements.length
+          ? selection
+          : topLevelElements,
+        { limit: rows, cursor },
+        (page) => ({
+          documentId,
+          name,
+          revision,
+          isOpen,
+          isActive,
+          permission,
+          task,
+          selection: selection.slice(start, start + page.length),
+          topLevelElements: topLevelElements.slice(start, start + page.length),
+        }),
+      );
+      return {
+        structuredContent: result,
+        content: [{ type: 'text', text: JSON.stringify(result) }],
+      };
+    },
+  );
+  server.registerTool(
     'search_documents',
     {
       description: '在授权目录中按名称搜索原生设计稿',

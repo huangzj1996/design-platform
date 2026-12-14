@@ -1,4 +1,5 @@
 import type { DesignDocument, Diagnostic } from '@design-ai/design-schema';
+import type { EditorWorkspace, EditorRequest, EditorResponse } from './editor';
 import type {
   LayerExportFormat,
   LayerExportScale,
@@ -240,6 +241,10 @@ export type McpStatus =
   | { status: 'failed' };
 
 export interface DesignAiApi {
+  syncEditor(workspace: EditorWorkspace): void;
+  onEditorRequest(
+    listener: (request: EditorRequest) => EditorResponse,
+  ): () => void;
   getMcpStatus(): Promise<McpStatus>;
   updateMcpAccess(action: McpAccessAction): Promise<McpAccessResult>;
   requestElementSuggestions(

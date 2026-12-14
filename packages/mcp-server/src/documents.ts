@@ -4,6 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseDesignDocument } from '@design-ai/design-schema';
 import type { McpAccess, McpIdentity } from './auth/access';
+import type { ReadSession } from './contracts/editor';
 
 export function isNativeDesignPath(filePath: string) {
   return /\.json$/i.test(filePath) && !/\.page\.json$/i.test(filePath);
@@ -16,12 +17,50 @@ export class McpDocuments {
   constructor(
     private readonly access: McpAccess,
     private readonly openDocumentPaths: () => readonly string[] = () => [],
+    private readonly readSession?: ReadSession,
   ) {}
 
   /** An ID identifies a file for this run only. It never grants access. */
   resolve(identity: McpIdentity, documentId: string) {
     const filePath = this.paths.get(documentId);
     return filePath ? this.register(identity, filePath) : undefined;
+  }
+
+  async read(identity: McpIdentity, documentId: string) {
+    const authorize = (expected?: string) => {
+      const target = this.resolve(identity, documentId);
+      if (!target || (expected && target.filePath !== expected))
+        throw new Error('设计稿不存在或无权读取');
+      return target;
+    };
+    const { filePath } = authorize();
+    let snapshot = await this.readSession?.(filePath);
+    if (!snapshot) {
+      authorize(filePath);
+      const raw = await readFile(filePath, 'utf8').catch(() => '');
+      // The editor might have loaded the tab while I/O was pending.
+      snapshot = await this.readSession?.(filePath);
+      if (!snapshot) {
+        const parsed = parseDesignDocument(raw);
+        if (!parsed.ok) throw new Error('无法读取设计稿');
+        snapshot = {
+          document: parsed.document,
+          revision: 0,
+          selection: [],
+          isActive: false,
+          task: { status: 'idle' },
+        };
+      }
+    }
+    const isOpen = this.openDocumentPaths().some(
+      (p) => path.relative(p, filePath) === '',
+    );
+    return {
+      ...snapshot,
+      ...authorize(filePath),
+      isOpen,
+      document: { ...snapshot.document, filePath },
+    };
   }
 
   /** Register an already validated native design, rechecking the current target. */

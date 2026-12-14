@@ -8,19 +8,22 @@ import { McpAccess, type McpIdentity } from '../auth/access';
 import { registerDirectoryTool } from '../tools/directories';
 import { McpDocuments } from '../documents';
 import { registerDocumentTools } from '../tools/documents';
+import type { ReadSession } from '../contracts/editor';
 
 export interface McpHost {
   preferredPort?: number;
   access?: McpAccess;
   openDocumentPaths?: () => readonly string[];
+  readSession?: ReadSession;
 }
 
 export async function startMcpServer({
   preferredPort = 17890,
   access = new McpAccess(),
   openDocumentPaths,
+  readSession,
 }: McpHost = {}) {
-  const documents = new McpDocuments(access, openDocumentPaths);
+  const documents = new McpDocuments(access, openDocumentPaths, readSession);
   const internalToken = randomBytes(32).toString('base64url');
   const http = createServer(async (request, response) => {
     if (request.url !== '/mcp') {

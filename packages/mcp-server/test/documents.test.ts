@@ -46,8 +46,75 @@ async function fixture() {
       total: number;
     };
   }
-  return { project, root, open, access, id, search };
+  return { project, root, open, access, id, search, client };
 }
+
+it('按授权读取未加载稿的概览，移除目录后旧 ID 不再可用', async () => {
+  const { project, access, id, search, client } = await fixture();
+  const frame = {
+    type: 'frame',
+    id: 'card',
+    name: '登录',
+    width: 80,
+    height: 50,
+  };
+  await writeFile(
+    path.join(project, '首页.json'),
+    JSON.stringify({ version: 2, children: [frame] }),
+  );
+  const { documentId } = (await search()).documents[0];
+  const read = () =>
+    client.callTool({ name: 'get_editor_state', arguments: { documentId } });
+  expect((await read()).structuredContent).toMatchObject({
+    documentId,
+    name: '首页',
+    revision: 0,
+    isOpen: false,
+    isActive: false,
+    permission: 'read-write',
+    selection: [],
+    task: { status: 'idle' },
+    topLevelElements: [{ ...frame, childCount: 0 }],
+  });
+  access.removeDirectory(id, access.settings().clients[0].directories[0].id);
+  expect((await read()).isError).toBe(true);
+});
+
+it('顶层元素摘要按 UTF-8 字节截断并可续读', async () => {
+  const { project, search, client } = await fixture();
+  const children = ['a', 'b'].map((id) => ({
+    id,
+    type: 'frame',
+    name: '稿'.repeat(45000),
+    width: 1,
+    height: 2,
+  }));
+  await writeFile(
+    path.join(project, '首页.json'),
+    JSON.stringify({ version: 2, children }),
+  );
+  const { documentId } = (await search()).documents[0];
+  async function read(cursor?: unknown) {
+    const { structuredContent } = await client.callTool({
+      name: 'get_editor_state',
+      arguments: { documentId, cursor },
+    });
+    expect(
+      Buffer.byteLength(JSON.stringify(structuredContent)),
+    ).toBeLessThanOrEqual(256 * 1024);
+    return structuredContent as { nextCursor: string | null };
+  }
+  const first = await read();
+  expect(first).toMatchObject({
+    truncated: true,
+    topLevelElements: [{ id: 'a' }],
+  });
+  expect(await read(first?.nextCursor)).toMatchObject({
+    truncated: false,
+    nextCursor: null,
+    topLevelElements: [{ id: 'b' }],
+  });
+});
 
 it('递归列举同名稿，按最具体的授权区分目录和权限，保留打开状态和 ID', async () => {
   const { project, open, access, id, search } = await fixture();

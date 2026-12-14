@@ -1,5 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import {
+  EDITOR_REQUEST,
+  EDITOR_RESPONSE,
+  EDITOR_SYNC,
+  type EditorRequest,
+} from './editor';
+import {
   CHOOSE_IMAGE_ASSET_CHANNEL,
   CLOSE_REQUEST_CHANNEL,
   GET_MCP_STATUS_CHANNEL,
@@ -25,6 +31,27 @@ import {
 } from './contract';
 
 const api: DesignAiApi = {
+  syncEditor: (workspace) => ipcRenderer.send(EDITOR_SYNC, workspace),
+  onEditorRequest: (listener) => {
+    const receive = (
+      _event: Electron.IpcRendererEvent,
+      request: EditorRequest,
+    ) => {
+      if (request.command !== 'read-session') return;
+      try {
+        ipcRenderer.send(EDITOR_RESPONSE, listener(request));
+      } catch {
+        ipcRenderer.send(EDITOR_RESPONSE, {
+          ...request,
+          error: 'SESSION_INACTIVE',
+        });
+      }
+    };
+    ipcRenderer.on(EDITOR_REQUEST, receive);
+    return () => {
+      ipcRenderer.removeListener(EDITOR_REQUEST, receive);
+    };
+  },
   getMcpStatus: () => ipcRenderer.invoke(GET_MCP_STATUS_CHANNEL),
   updateMcpAccess: (action) =>
     ipcRenderer.invoke(UPDATE_MCP_ACCESS_CHANNEL, action),
