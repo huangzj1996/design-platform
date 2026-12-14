@@ -498,7 +498,6 @@ describe('layer tree controls', () => {
     );
     expect(button?.hasAttribute('data-variant')).toBe(true);
     await act(async () => button?.click());
-    await settle();
   }
 
   it('keeps a selected child in a collapsed branch without changing the canvas', async () => {
