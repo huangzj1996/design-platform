@@ -6,6 +6,12 @@
 - `packages/design-schema` ：
 - `packages/editor-core` ：
 
+## 工作树初始化
+
+手动创建工作树后，在新工作树根目录运行 `node --run setup:worktree`。使用 Node 直接启动可避免 pnpm 在脚本执行前额外安装一次依赖。如果 Codex 本地环境已成功运行该命令，跳过重复初始化。普通切换分支无需执行。
+
+该命令显示 Node.js 和 pnpm 版本，按锁文件安装依赖，成功后构建工作区包。Windows 上存在 `D:\.pnpm-store` 时使用该缓存离线安装，其他环境优先使用默认缓存并允许下载。初始化失败时先排查错误，再重新运行。
+
 ## Agent skills
 
 ### Issue tracker

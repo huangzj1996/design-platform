@@ -2,6 +2,7 @@
   "name": "design-ai-workspace",
   "private": true,
   "scripts": {
+    "setup:worktree": "node scripts/setup-worktree.mjs",
     "build": "pnpm --filter \"./packages/*\" -r build",
     "start": "pnpm build && pnpm --filter @design-ai/desktop start",
     "test": "vitest run",
