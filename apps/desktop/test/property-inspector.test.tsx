@@ -1273,7 +1273,15 @@ describe('config-driven property inspector', () => {
   });
 
   it('keeps an uncommitted draft out of an in-flight autosave', async () => {
-    await startWithDocument(
+    const saving = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    saveDesignFile = async (input) => {
+      saving.resolve();
+      await resume.promise;
+      return saver.save(input);
+    };
+
+    const filePath = await startWithDocument(
       'draft-autosave.json',
       {
         version: 2,
@@ -1286,12 +1294,13 @@ describe('config-driven property inspector', () => {
     );
     await selectLayer('caption');
     await editCanvasText(canvas, container, 'caption', '已提交文案');
+    // Keep the text save in flight until X is previewed.
+    await act(async () => saving.promise);
     await selectLayer('item');
     await setInput('X', '120');
 
-    // The committed text edit triggers autosave while X is only a preview.
-    await settle(120);
-    expect(writeLog.length).toBeGreaterThan(0);
+    resume.resolve();
+    await waitFor(() => expect(writeLog.length).toBeGreaterThan(0));
     const autosaved = JSON.parse(writeLog[0] ?? '{}') as {
       children: Array<Record<string, unknown>>;
     };
@@ -1303,11 +1312,12 @@ describe('config-driven property inspector', () => {
     expect(sceneNode('item').box).toMatchObject({ x: 120 });
 
     await pressKey('X', 'Enter');
-    await settle(120);
-    const committed = JSON.parse(writeLog.at(-1) ?? '{}') as {
-      children: Array<Record<string, unknown>>;
-    };
-    expect(committed.children[0]).toMatchObject({ id: 'item', x: 120 });
+    await waitFor(async () => {
+      expect(savedItem(await readSaved(filePath))).toMatchObject({
+        id: 'item',
+        x: 120,
+      });
+    });
   });
 
   it('collapses a property group and restores it on the second click', async () => {
