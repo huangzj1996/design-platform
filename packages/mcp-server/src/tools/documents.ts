@@ -68,6 +68,23 @@ export function registerDocumentTools(
     },
   );
   server.registerTool(
+    'create_document',
+    {
+      description: '在授权目录中创建空白设计稿',
+      inputSchema: z.strictObject({
+        directoryId: z.string().min(1),
+        name: z.string().min(1),
+      }),
+    },
+    async ({ directoryId, name }) => {
+      const result = await documents.create(identity, directoryId, name);
+      return {
+        structuredContent: result,
+        content: [{ type: 'text', text: JSON.stringify(result) }],
+      };
+    },
+  );
+  server.registerTool(
     'search_documents',
     {
       description: '在授权目录中按名称搜索原生设计稿',

@@ -9,6 +9,7 @@ import { registerDirectoryTool } from '../tools/directories';
 import { McpDocuments } from '../documents';
 import { registerDocumentTools } from '../tools/documents';
 import type { ReadSession } from '../contracts/editor';
+import { McpCallHistory } from './calls';
 
 export interface McpHost {
   preferredPort?: number;
@@ -25,6 +26,7 @@ export async function startMcpServer({
 }: McpHost = {}) {
   const documents = new McpDocuments(access, openDocumentPaths, readSession);
   const internalToken = randomBytes(32).toString('base64url');
+  const history = new McpCallHistory(documents);
   const http = createServer(async (request, response) => {
     if (request.url !== '/mcp') {
       response.writeHead(404).end();
@@ -59,6 +61,7 @@ export async function startMcpServer({
     const server = new McpServer({ name: 'design-ai', version: '1.0.0' });
     response.once('close', () => void server.close());
     try {
+      history.observe(server, identity);
       registerSchemaTool(server);
       registerDirectoryTool(server, access, identity);
       registerDocumentTools(server, documents, identity);
@@ -88,6 +91,7 @@ export async function startMcpServer({
     address: `http://127.0.0.1:${bound.port}/mcp`,
     preferredPort,
     internalToken,
+    recentCalls: () => history.recent(),
     async close() {
       const closed = once(http, 'close');
       http.close();

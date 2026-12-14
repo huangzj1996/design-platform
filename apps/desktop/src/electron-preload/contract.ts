@@ -211,6 +211,7 @@ export interface AppSession {
 }
 
 export const GET_MCP_STATUS_CHANNEL = 'design-ai:get-mcp-status';
+export const GET_MCP_CALLS_CHANNEL = 'design-ai:get-mcp-calls';
 export const UPDATE_MCP_ACCESS_CHANNEL = 'design-ai:update-mcp-access';
 export type McpAccessSettings = ReturnType<
   import('@design-ai/mcp-server').McpAccess['settings']
@@ -246,6 +247,7 @@ export interface DesignAiApi {
     listener: (request: EditorRequest) => EditorResponse,
   ): () => void;
   getMcpStatus(): Promise<McpStatus>;
+  getMcpCalls(): Promise<import('@design-ai/mcp-server').McpCall[]>;
   updateMcpAccess(action: McpAccessAction): Promise<McpAccessResult>;
   requestElementSuggestions(
     input: ElementSuggestionInput,

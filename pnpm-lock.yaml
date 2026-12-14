@@ -455,6 +455,9 @@ importers:
       '@design-ai/design-tools':
         specifier: workspace:*
         version: link:../design-tools
+      '@design-ai/editor-core':
+        specifier: workspace:*
+        version: link:../editor-core
       '@modelcontextprotocol/node':
         specifier: ^2.1.2
         version: 2.1.2(@modelcontextprotocol/server@2.5.0)
@@ -465,9 +468,6 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
-      '@design-ai/editor-core':
-        specifier: workspace:*
-        version: link:../editor-core
       '@modelcontextprotocol/client':
         specifier: ^2.5.0
         version: 2.5.0

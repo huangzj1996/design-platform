@@ -26,12 +26,12 @@
   "dependencies": {
     "@design-ai/design-schema": "workspace:*",
     "@design-ai/design-tools": "workspace:*",
+    "@design-ai/editor-core": "workspace:*",
     "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.5.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@design-ai/editor-core": "workspace:*",
     "@modelcontextprotocol/client": "^2.5.0",
     "ajv": "^8.20.0",
     "tsdown": "0.22.9",
