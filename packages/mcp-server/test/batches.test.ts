@@ -98,47 +98,49 @@ it('并发重试等待同一响应，提交后 IPC 超时不重放，下一轮�
   });
 });
 
-it('每批允许 100 条操作，多一条则整批拒绝并保留失败批次 ID', async () => {
-  const { batch, session } = await batchFixture();
+it('超过 100 条操作或 512 KB 时，重试保留各自首次失败时的版本', async () => {
+  const { batch, taskId } = await batchFixture();
   const operations = Array.from({ length: 100 }, (_, i) => ({
     ...card,
     ref: 'card' + i,
   }));
-  expect(await batch('over', [...operations, card])).toMatchObject({
+  const tooMany = await batch('count', [...operations, card]);
+  expect.soft(tooMany).toMatchObject({
     success: false,
+    revision: 0,
     error: {
       code: 'BATCH_LIMIT_EXCEEDED',
       message: expect.stringContaining('100'),
     },
   });
-  expect(session.getSnapshot().revision).toBe(0);
-  expect(await batch('over', operations)).toMatchObject({
+  expect(await batch('count', operations)).toMatchObject({
     error: { code: 'BATCH_ID_CONFLICT' },
   });
   expect(await batch('exact', operations)).toMatchObject({
     success: true,
+    revision: 1,
     summary: { created: 100 },
   });
-});
 
-it('按完整工具入参的紧凑 JSON 计量 UTF-8 字节，允许 512 KB，超出一字节则拒绝', async () => {
-  const { batch, taskId, session } = await batchFixture();
-  const operations = [{ ...card, element: { ...card.element } }];
-  const args = { batchId: 'size', taskId, operations };
-  operations[0].element.name += 'x'.repeat(
+  const large = [{ ...card, element: { ...card.element } }];
+  const args = { batchId: 'size', taskId, operations: large };
+  large[0].element.name += 'x'.repeat(
     512 * 1024 - Buffer.byteLength(JSON.stringify(args)),
   );
-  expect(await batch('size', operations)).toMatchObject({
-    success: true,
-    revision: 1,
-  });
-  operations[0].element.name += 'x';
-  expect(await batch('over', operations)).toMatchObject({
+  // The extra byte is in the batch ID, outside the operations array.
+  const tooLarge = await batch('extra', large);
+  expect.soft(tooLarge).toMatchObject({
     success: false,
+    revision: 1,
     error: {
       code: 'BATCH_LIMIT_EXCEEDED',
       message: expect.stringContaining('512 KB'),
     },
   });
-  expect(session.getSnapshot().revision).toBe(1);
+  expect(await batch('size', large)).toMatchObject({
+    success: true,
+    revision: 2,
+  });
+  expect(await batch('count', [...operations, card])).toEqual(tooMany);
+  expect(await batch('extra', large)).toEqual(tooLarge);
 });

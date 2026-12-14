@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { designOperationFailure } from '@design-ai/design-tools';
 import type { TaskSession } from '../contracts/tasks';
 
 export interface Batch {
@@ -23,29 +24,25 @@ async function execute(
   session: TaskSession,
   operations: unknown[],
   bytes: number,
+  previous?: ReturnType<TaskSession['submit']>,
 ) {
-  if (bytes > 512 * 1024) {
-    return {
-      success: false,
-      error: {
-        code: 'BATCH_LIMIT_EXCEEDED',
-        message: '每批请求最多 512 KB，请拆分批次',
-      },
-    };
-  }
-  if (operations.length > 100) {
-    return {
-      success: false,
-      error: {
-        code: 'BATCH_LIMIT_EXCEEDED',
-        message: '每批最多 100 条操作，请拆分批次',
-      },
-    };
+  const oversized = bytes > 512 * 1024;
+  if (oversized || operations.length > 100) {
+    // The editor serializes submissions. A local rejection needs the preceding
+    // result, even when that submission is still in flight.
+    const revision = (await previous)?.revision ?? session.revision;
+    return designOperationFailure(revision, {
+      code: 'BATCH_LIMIT_EXCEEDED',
+      message: oversized
+        ? '每批请求最多 512 KB，请拆分批次'
+        : '每批最多 100 条操作，请拆分批次',
+    });
   }
   return session.submit(operations);
 }
 
 export class TaskBatches {
+  private latest?: ReturnType<typeof execute>;
   private readonly records = new Map<
     string,
     { digest: string; result: ReturnType<typeof execute> }
@@ -66,7 +63,13 @@ export class TaskBatches {
         },
       };
     }
-    const result = execute(session, operations, Buffer.byteLength(json));
+    const result = execute(
+      session,
+      operations,
+      Buffer.byteLength(json),
+      this.latest,
+    );
+    this.latest = result;
     this.records.set(batchId, { digest, result });
     return result;
   }
