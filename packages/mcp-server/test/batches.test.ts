@@ -38,6 +38,25 @@ it('失败批次只能用新 ID 修正，原 ID 保留之前的诊断和版本',
   expect(session.getSnapshot().revision).toBe(1);
 });
 
+it('空操作批次保留参数错误和原版本，修正操作必须换新 ID', async () => {
+  const { batch } = await batchFixture();
+  const failure = await batch('empty', []);
+  expect(failure).toMatchObject({
+    success: false,
+    revision: 0,
+    error: { code: 'INVALID_OPERATION', path: '$.operations' },
+  });
+  expect(await batch('empty')).toMatchObject({
+    success: false,
+    error: { code: 'BATCH_ID_CONFLICT' },
+  });
+  expect(await batch('corrected')).toMatchObject({
+    success: true,
+    revision: 1,
+  });
+  expect(await batch('empty', [])).toEqual(failure);
+});
+
 it('并发重试等待同一响应，提交后 IPC 超时不重放，下一轮可复用原 ID', async () => {
   let notify!: () => void;
   let expire!: () => void;

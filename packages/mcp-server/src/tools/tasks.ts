@@ -34,7 +34,9 @@ export function registerTaskTools(
       inputSchema: z.strictObject({
         taskId: z.string().regex(/\S/),
         batchId: z.string().regex(/\S/),
-        operations: z.array(z.unknown()).min(1),
+        // Advertise the constraint, but let the editor reject empty batches
+        // after ownership checks and batch ID registration.
+        operations: z.array(z.unknown()).meta({ minItems: 1 }),
       }),
     },
     async (batch) => {

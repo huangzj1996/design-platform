@@ -481,7 +481,7 @@ test('批次发布后其他客户端立即读到已提交的设计稿', async ({
       { documentId },
       { expectedRevision: 0 },
       { scope: 'document' },
-      { operations: [] },
+      { batchId: 'empty', operations: [] },
       { batchId: '' },
     ]) {
       expect(
