@@ -81,5 +81,5 @@ export async function batchFixture(afterCommit?: () => Promise<void>) {
   const taskId = await begin();
   const batch = (batchId: string, operations: unknown[] = [card]) =>
     call('batch_design', { taskId, batchId, operations });
-  return { batch, call, begin, taskId, session };
+  return { batch, call, begin, taskId, session, service, token };
 }

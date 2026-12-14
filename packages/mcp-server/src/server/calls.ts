@@ -1,4 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/server';
+import { z } from 'zod';
 import type { McpIdentity } from '../auth/access';
 import type { McpDocuments } from '../documents';
 import type { McpTasks } from '../tasks/tasks';
@@ -18,11 +19,36 @@ function displayName(name: string) {
   return name.replace(/Bearer\s+\S+|[\w-]{43,}/gi, '[已隐藏]');
 }
 
-// SDK diagnostics may quote arbitrary request keys and values.
-function failureReason(content: unknown) {
+// Diagnostics may quote arbitrary request keys and values. Only retain
+// recognized codes, even for errors returned by the editor.
+const errorCode = z.enum([
+  'INVALID_OPERATION',
+  'INVALID_REFERENCE',
+  'ELEMENT_NOT_FOUND',
+  'INVALID_PARENT',
+  'INVALID_INDEX',
+  'OUT_OF_EDIT_SCOPE',
+  'INVALID_DOCUMENT',
+  'DOCUMENT_BUSY',
+  'TASK_INACTIVE',
+  'STALE_REVISION',
+  'BATCH_LIMIT_EXCEEDED',
+  'BATCH_ID_CONFLICT',
+  'BATCH_RESULT_UNKNOWN',
+  'RENAME_RESULT_UNKNOWN',
+  'STALE_CURSOR',
+]);
+const failure = z.object({ error: z.object({ code: errorCode }) });
+
+function failureReason(structuredContent: unknown, content: unknown) {
+  const structured = failure.safeParse(structuredContent);
+  if (structured.success) return structured.data.error.code;
   const message = Array.isArray(content) && content[0]?.text;
-  return typeof message === 'string' &&
-    message.includes('Input validation error:')
+  if (typeof message !== 'string') return '工具执行失败';
+  // Task errors can be sent as a code followed by a diagnostic.
+  const code = errorCode.safeParse(message.split(' ', 1)[0]);
+  if (code.success) return code.data;
+  return message.includes('Input validation error:')
     ? '工具参数不符合要求'
     : '工具执行失败';
 }
@@ -63,7 +89,11 @@ export class McpCallHistory {
         // A registered tool returns a result even for validation failures.
         // Unknown tool names instead throw and must never be copied.
         call.tool = String(request.params?.name);
-        if (response.isError) call.error = failureReason(response.content);
+        if (response.isError)
+          call.error = failureReason(
+            response.structuredContent,
+            response.content,
+          );
         else call.result = 'success';
         // A created document has its ID in the result. For reads and
         // failed edits, resolve the target ID against current permissions.

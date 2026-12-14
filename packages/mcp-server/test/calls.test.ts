@@ -4,6 +4,7 @@ import {
 } from '@modelcontextprotocol/client';
 import { expect, it } from 'vitest';
 import { McpAccess, startMcpServer } from '../src';
+import { batchFixture, card } from './batch-fixture';
 
 async function connect(name = '校对工具') {
   const access = new McpAccess();
@@ -71,6 +72,29 @@ it('拒绝非法参数时只记录脱敏原因，排除请求、令牌和原始�
   expect(JSON.stringify(calls)).not.toContain(token);
   expect(JSON.stringify(calls)).not.toMatch(
     /私密设计稿内容|screenshot|base64-private/,
+  );
+});
+
+it('调用记录用稳定错误码区分批次和任务失败，省略包含令牌的诊断', async () => {
+  const { batch, call, service, token } = await batchFixture();
+  const rejected = await batch('private', [
+    { ...card, [token]: '私密设计稿内容' },
+  ]);
+  expect(JSON.stringify(rejected.error)).toContain(token);
+  await batch('private');
+  await call('heartbeat_task', { taskId: token });
+
+  const failures = service
+    .recentCalls()
+    .filter((call) => call.result === 'failure');
+  expect(failures).toMatchObject([
+    { tool: 'heartbeat_task', error: 'TASK_INACTIVE' },
+    { tool: 'batch_design', error: 'BATCH_ID_CONFLICT' },
+    { tool: 'batch_design', error: 'INVALID_OPERATION' },
+  ]);
+  expect(JSON.stringify(failures)).not.toContain(token);
+  expect(JSON.stringify(failures)).not.toMatch(
+    /私密设计稿内容|不支持的字段|private/,
   );
 });
 
