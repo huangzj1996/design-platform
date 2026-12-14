@@ -495,6 +495,14 @@ async function requestClose(): Promise<void> {
   await settle();
 }
 
+async function reopenAfterClose(filePath: string) {
+  expect(confirmCloseCalls).toBe(1);
+  await act(async () => root.unmount());
+  await openJson(filePath);
+  await renderApp();
+  await clickButton('打开设计稿');
+}
+
 function sceneNode(id: string) {
   return findSceneNode(canvas.engine?.scene ?? null, id);
 }
@@ -2111,8 +2119,7 @@ describe('layout inspector', () => {
       { id: 'board', padding: [12, 20, 30, 40] },
     );
 
-    await openJson(filePath);
-    await clickButton('打开设计稿');
+    await reopenAfterClose(filePath);
     await selectLayer('board');
 
     expect(propertyControl('property-padding-top')).toBeNull();
@@ -2391,8 +2398,7 @@ describe('text typography inspector', () => {
       width: 120,
     });
 
-    await openJson(filePath);
-    await clickButton('打开设计稿');
+    await reopenAfterClose(filePath);
     await selectLayer('title');
     expect(propertySelect('字体').value).toBe('Inter');
     expect(propertyInput('字号').value).toBe('28');
@@ -2582,10 +2588,7 @@ describe('icon inspector', () => {
   }
 
   async function reopenIcon(filePath: string): Promise<void> {
-    await act(async () => root.unmount());
-    await openJson(filePath);
-    await renderApp();
-    await clickButton('打开设计稿');
+    await reopenAfterClose(filePath);
     await selectIcon();
   }
 

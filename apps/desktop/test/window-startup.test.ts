@@ -1,10 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { createTestWindow } from './test-window';
 
-const window = vi.hoisted(() => ({
-  on: vi.fn(),
-  loadURL: vi.fn(),
-  webContents: { openDevTools: vi.fn() },
-}));
+const window = createTestWindow();
 
 vi.mock('electron-squirrel-startup', () => ({ default: false }));
 vi.mock('electron', () => ({

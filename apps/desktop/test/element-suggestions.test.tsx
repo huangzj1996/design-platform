@@ -24,6 +24,7 @@ import {
   ELEMENT_SUGGESTION_PROGRESS_CHANNEL,
 } from '../src/electron-preload/contract';
 import { App } from '../src/electron-render/App';
+import { createTestWindow } from './test-window';
 import {
   editCanvasText,
   findSceneNode,
@@ -76,11 +77,7 @@ vi.mock('electron', () => ({
     whenReady: async () => {},
   },
   BrowserWindow: function () {
-    return {
-      on: vi.fn(),
-      loadURL: vi.fn(),
-      webContents: { openDevTools: vi.fn() },
-    };
+    return createTestWindow();
   },
   dialog: {},
   shell: {},
@@ -97,6 +94,7 @@ vi.mock('electron', () => ({
     },
   },
   ipcRenderer: {
+    send: vi.fn(),
     invoke: async (channel: string, input: unknown) => {
       const handler = electron.handlers.get(channel);
       if (!handler) throw new Error(`Missing IPC handler: ${channel}`);

@@ -13,6 +13,35 @@
 | `pnpm test:desktop`                                       | 一次构建后运行以上两组 Playwright 测试                                       |
 | `pnpm test:driver`                                        | 构建并通过 electron-driver 的 MCP 接口验证拖拽、自动保存、截图和临时目录清理 |
 
+## M2 本机 MCP 验收
+
+从仓库根目录运行 `pnpm test:desktop --workers=1`。只复测[登录卡片](../apps/desktop/test/playwright/mcp-login.e2e.spec.ts)时可运行 `pnpm test:e2e mcp-login --workers=1`。使用官方 MCP Client SDK v2 通过本机 HTTP 访问 Electron，无需模型或 Codex。
+
+1. 第一次启动时在设置页生成独立客户端并授予空项目目录读写权限。重启时沿用该临时用户目录，在另一个目录打开 A 稿。客户端从设置页取得实际地址，检查错误令牌返回 401，再用首次发放的令牌连接。
+2. 客户端发现并调用全部 15 个工具，新建并查找 B 稿，在后台分批创建登录卡片、标题和按钮。任务中将「草稿」改名为「登录」，重发首批仍取得原 ID 和版本。读取元素、变量、布局及 320 × 180 PNG。含未定义变量的批次整体失败，改用新批次提交按钮样式。任务结束后 A 稿仍处于选中状态。
+3. 在 B 稿按一次撤销回到空白，再重做恢复整轮。双击画布标题，改为「登录商城」，保存并关闭。项目目录只有 `登录.json`，调用记录中没有令牌、任务 ID、文案、变量引用或图片内容。从主页重开后，标题与按钮的蓝色填充和 12 px 圆角均保留。
+
+桌面套件还验证内部认证、端口冲突、重启恢复、跨客户端隔离、停止与撤权、关闭和保存重试，以及整稿与子树 PNG 基准。另运行 `pnpm exec vitest run packages/mcp-server/test` 验证嵌套只读授权、目录链接、批次重试和断线回收。[空闲超时用例](../packages/mcp-server/test/idle.test.ts)使用真实 HTTP 和可控时钟，验证第 4 分钟续期后再空闲 5 分钟才释放锁。
+
+### 在 Electron Forge 成品上复测
+
+Windows x64 的 PowerShell 命令如下。先生成成品，随后让登录卡片用例用实际 EXE 执行第二次启动。
+
+```powershell
+pnpm build
+pnpm package
+$env:DESIGN_AI_FORGE_EXECUTABLE = (Resolve-Path apps/desktop/out/design-ai-win32-x64/design-ai.exe).Path
+try {
+  pnpm test:e2e mcp-login --workers=1
+} finally {
+  Remove-Item Env:DESIGN_AI_FORGE_EXECUTABLE
+}
+```
+
+测试通过临时用户目录中的 `DevToolsActivePort` 连接成品渲染窗口，保留 Forge 的主进程调试限制。MCP 请求始终发往窗口设置页显示的地址。令牌只在测试进程内传递，结束时检查成品正常退出并清理临时目录。
+
+2026-12-14 在 Windows x64、Node 26.13.1、pnpm 12.21.0 下，桌面套件通过 28 项端到端测试和 6 项视觉测试，Forge 成品通过同一条登录卡片用例。验证范围止于打包后的应用，不含安装程序。
+
 ## 用 Codex 操作桌面应用
 
 从仓库根目录启动 Codex，使用项目的 [MCP 配置](../.codex/config.toml)。可用 `codex mcp get electron-driver` 确认配置已加载。首次安装后，已打开的会话如果找不到工具，请重新打开项目。

@@ -4,34 +4,26 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { DesignAiApi } from '../src/electron-preload/contract';
+import { createTestWindow } from './test-window';
 
-const electron = vi.hoisted(() => {
-  const sender = {};
-  const owner = {
-    on: vi.fn(),
-    loadURL: vi.fn(),
-    webContents: { openDevTools: vi.fn() },
-  };
-  const handlers = new Map<
+const owner = createTestWindow();
+const electron = {
+  sender: {},
+  owner,
+  handlers: new Map<
     string,
     (event: { sender: object }, input: unknown) => unknown
-  >();
-  const expose = vi.fn<(name: string, api: DesignAiApi) => void>();
-  return {
-    sender,
-    owner,
-    expose,
-    fromWebContents: vi.fn(() => owner),
-    showSaveDialog:
-      vi.fn<
-        (
-          owner: object,
-          options: SaveDialogOptions,
-        ) => Promise<SaveDialogReturnValue>
-      >(),
-    handlers,
-  };
-});
+  >(),
+  expose: vi.fn<(name: string, api: DesignAiApi) => void>(),
+  fromWebContents: vi.fn(() => owner),
+  showSaveDialog:
+    vi.fn<
+      (
+        owner: object,
+        options: SaveDialogOptions,
+      ) => Promise<SaveDialogReturnValue>
+    >(),
+};
 
 vi.mock('electron', () => ({
   app: {
