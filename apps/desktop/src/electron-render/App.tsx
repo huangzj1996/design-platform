@@ -156,7 +156,7 @@ export interface LocalTaskTarget {
 
 type LocalTaskInput = Pick<
   DesignTaskInput,
-  'taskId' | 'targets' | 'referenceIds'
+  'taskId' | 'targets' | 'referenceIds' | 'maxCreatedPerBatch'
 > & {
   /** Passing an unresolved target must never select the active design. */
   target?: LocalTaskTarget;

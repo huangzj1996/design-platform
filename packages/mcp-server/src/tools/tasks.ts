@@ -35,16 +35,16 @@ export function registerTaskTools(
     'batch_design',
     {
       description:
-        '在当前任务的固定范围内提交一批设计操作。成功表示内存提交，保存状态由编辑器单独报告。',
+        '在当前任务的固定范围内提交一批设计操作。每批最多 100 条操作、新增 500 个元素（含复制及后代），完整工具参数的紧凑 JSON（UTF-8）最多 512 KB。原样重试可复用 batchId，修正或拆分时请换新 ID。成功表示内存提交，保存状态由编辑器单独报告。',
       inputSchema: z.strictObject({
-        taskId: z.string().trim().min(1),
-        batchId: z.string().trim().min(1),
+        taskId: z.string().regex(/\S/),
+        batchId: z.string().regex(/\S/),
         operations: z.array(z.unknown()).min(1),
       }),
     },
-    async ({ taskId, operations }) => {
+    async (batch) => {
       try {
-        const response = await tasks.submit(identity, taskId, operations);
+        const response = await tasks.submit(identity, batch);
         return { ...result(response), isError: !response.success };
       } catch (cause) {
         const error =

@@ -2,6 +2,7 @@ import type { Diagnostic } from '@design-ai/design-schema';
 
 export type DesignOperationErrorCode =
   | 'INVALID_OPERATION'
+  | 'BATCH_LIMIT_EXCEEDED'
   | 'INVALID_REFERENCE'
   | 'ELEMENT_NOT_FOUND'
   | 'INVALID_PARENT'
