@@ -121,7 +121,12 @@ test('撤销目录写入权保留已发布的批次，拒绝准备中、排队�
       taskId: string;
     };
     await gate.evaluate((gate) => gate.release());
-    for (const result of await Promise.all([pending, queued, insert('迟到')])) {
+    for (const result of await Promise.all([
+      pending,
+      queued,
+      insert('迟到'),
+      insert('已提交'),
+    ])) {
       expect(result.structuredContent).toMatchObject({
         error: { code: 'TASK_INACTIVE' },
       });
@@ -165,8 +170,7 @@ test('后台关闭保存失败时已释放编辑锁，重试并重开只保留�
     const target = path.join(projectDir, '登录.json');
     await rename(target, target + '.bak');
     await mkdir(target);
-    await tab.hover();
-    await page.getByRole('button', { name: '关闭 登录.json' }).click();
+    await page.getByRole('button', { name: '关闭 登录.json' }).press('Enter');
     await expect(page.getByRole('heading', { name: '保存失败' })).toBeVisible();
     await rmdir(target);
     await rename(target + '.bak', target);
@@ -370,8 +374,7 @@ test('批次发布后其他客户端立即读到已提交的设计稿', async ({
     await expect(layer).toHaveCount(0);
     await page.keyboard.press('Control+Shift+z');
     await expect(layer).toBeVisible();
-    await tab.hover();
-    await page.getByRole('button', { name: '关闭 登录.json' }).click();
+    await page.getByRole('button', { name: '关闭 登录.json' }).press('Enter');
     await expect(tab).toHaveCount(0);
     const reopened = await owner('begin_task', {
       documentId,
