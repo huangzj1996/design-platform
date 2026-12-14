@@ -2,13 +2,12 @@ import {
   Client,
   StreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client';
+import type { Page } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test } from './desktop';
 
-test('搜索与读取已提交的设计稿状态，切换标签或输入草稿不改变查询目标', async ({
-  desktop: { page, projectDir },
-}) => {
+async function connectReader(page: Page) {
   await page.getByRole('button', { name: 'MCP 设置' }).click();
   const settings = page.getByRole('dialog', { name: 'MCP 设置' });
   await settings.getByRole('switch').click();
@@ -23,19 +22,26 @@ test('搜索与读取已提交的设计稿状态，切换标签或输入草稿�
   await expect(region.getByRole('combobox')).toHaveValue('read');
   const address = new URL(await settings.locator('code').innerText());
   await settings.getByRole('button', { name: '关闭设置' }).click();
-  await writeFile(
-    path.join(projectDir, '未打开.json'),
-    '{"version":2,"children":[]}',
-  );
-  await page.getByTestId('home-create').click();
-  await expect(page.getByRole('tab', { name: '新建聊天' })).toBeVisible();
   const client = new Client({ name: 'tester', version: '1' });
+  await client.connect(
+    new StreamableHTTPClientTransport(address, {
+      requestInit: { headers: { Authorization: 'Bearer ' + token } },
+    }),
+  );
+  return client;
+}
+
+test('搜索与读取已提交的设计稿状态，切换标签或输入草稿不改变查询目标', async ({
+  desktop: { page, projectDir },
+}) => {
+  const client = await connectReader(page);
   try {
-    await client.connect(
-      new StreamableHTTPClientTransport(address, {
-        requestInit: { headers: { Authorization: 'Bearer ' + token } },
-      }),
+    await writeFile(
+      path.join(projectDir, '未打开.json'),
+      '{"version":2,"children":[]}',
     );
+    await page.getByTestId('home-create').click();
+    await expect(page.getByRole('tab', { name: '新建聊天' })).toBeVisible();
     await expect
       .poll(
         async () =>
@@ -79,6 +85,16 @@ test('搜索与读取已提交的设计稿状态，切换标签或输入草稿�
     const id = await page
       .locator('[data-layer-container="true"]')
       .getAttribute('data-layer-id');
+    async function readFrame() {
+      const response = await client.callTool({
+        name: 'batch_get',
+        arguments: { documentId: first.documentId, elementIds: [id] },
+      });
+      expect(response.structuredContent).toMatchObject({
+        revision: 1,
+        elements: [{ id, type: 'frame', width: 200, height: 140 }],
+      });
+    }
     expect(active).toMatchObject({
       isOpen: true,
       isActive: true,
@@ -102,6 +118,7 @@ test('搜索与读取已提交的设计稿状态，切换标签或输入草稿�
       revision: 0,
     });
     await expect(tabs).toHaveCount(3);
+    await readFrame();
     await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
     const [duringSwitch] = await Promise.all([
       state(first),
@@ -117,6 +134,7 @@ test('搜索与读取已提交的设计稿状态，切换标签或输入草稿�
       .getByTestId('property-panel')
       .locator('input[aria-label="宽度"]');
     await width.fill('320');
+    await readFrame();
     expect(await state(first)).toMatchObject({
       revision: 1,
       topLevelElements: [{ width: 200 }],
@@ -124,6 +142,216 @@ test('搜索与读取已提交的设计稿状态，切换标签或输入草稿�
     await expect(width).toBeFocused();
     await expect(width).toHaveValue('320');
     await width.press('Escape');
+  } finally {
+    await client.close();
+  }
+});
+
+async function reference(
+  client: Client,
+  projectDir: string,
+  children: unknown[],
+) {
+  await writeFile(
+    path.join(projectDir, '参考.json'),
+    JSON.stringify({
+      version: 2,
+      variables: {
+        primary: { type: 'color', value: '#1677FF' },
+        label: { type: 'string', value: '登录' },
+      },
+      children,
+    }),
+  );
+  const search = await client.callTool({
+    name: 'search_documents',
+    arguments: { query: '参考' },
+  });
+  const { documents } = search.structuredContent as {
+    documents: { documentId: string }[];
+  };
+  expect(documents).toHaveLength(1);
+  const { documentId } = documents[0];
+  return async (elementIds: string[], options = {}) => {
+    const response = await client.callTool({
+      name: 'batch_get',
+      arguments: { documentId, elementIds, ...options },
+    });
+    expect(
+      response.isError,
+      JSON.stringify(response.content).slice(0, 300),
+    ).toBeFalsy();
+    expect(
+      Buffer.byteLength(JSON.stringify(response.structuredContent)),
+    ).toBeLessThanOrEqual(256 * 1024);
+    return response.structuredContent as Record<string, unknown>;
+  };
+}
+
+test('batch_get 在只读目录按请求顺序展开多个起点，区分自身显隐和祖先隐藏', async ({
+  desktop: { page, projectDir },
+}) => {
+  const client = await connectReader(page);
+  try {
+    const button = {
+      type: 'rectangle',
+      id: 'button',
+      name: '$label',
+      width: 'fill_container',
+      height: 32,
+      fill: [{ type: 'color', color: '$primary' }],
+    };
+    const get = await reference(client, projectDir, [
+      {
+        id: 'page',
+        type: 'frame',
+        width: 200,
+        height: 300,
+        children: [
+          {
+            id: 'panel',
+            type: 'frame',
+            width: 150,
+            height: 40,
+            layout: 'vertical',
+            enabled: false,
+            children: [button],
+          },
+          { id: 'visible', type: 'ellipse', width: 20, height: 20 },
+        ],
+      },
+    ]);
+    const hidden = {
+      ...button,
+      enabled: true,
+      isVisible: false,
+      hiddenBy: 'panel',
+    };
+    const panel = {
+      id: 'panel',
+      childCount: 1,
+      enabled: false,
+      isVisible: false,
+      hiddenBy: 'panel',
+    };
+    const visible = { id: 'visible', isVisible: true };
+    const first = await get(['button', 'page']);
+    expect(first.elements).toMatchObject([
+      hidden,
+      { id: 'page', children: [panel, visible] },
+    ]);
+    expect(first.elements).not.toHaveProperty('1.children.0.children');
+    expect((await get(['page'], { depth: 0 })).elements).toEqual([
+      expect.objectContaining({ id: 'page', childCount: 2 }),
+    ]);
+    expect((await get(['page'], { depth: 2 })).elements).toMatchObject([
+      { children: [{ children: [hidden] }, visible] },
+    ]);
+    expect(
+      (await get(['button', 'page'], { includeHidden: false, depth: -1 }))
+        .elements,
+    ).toMatchObject([{ id: 'page', children: [visible] }]);
+    const resolved = await get(['button'], {
+      resolveVariables: true,
+      fields: ['width', 'fill'],
+    });
+    expect(resolved.elements).toEqual([
+      {
+        id: 'button',
+        type: 'rectangle',
+        name: '登录',
+        enabled: true,
+        isVisible: false,
+        hiddenBy: 'panel',
+        width: 'fill_container',
+        fill: [{ type: 'color', color: '#1677FF' }],
+      },
+    ]);
+    expect((await get(['button'])).elements).toMatchObject([button]);
+    await expect(page.getByRole('tab', { name: '参考' })).toHaveCount(0);
+  } finally {
+    await client.close();
+  }
+});
+
+test('batch_get 将起点和后代一并计入 500 个元素，续页保留父子关系', async ({
+  desktop: { page, projectDir },
+}) => {
+  const client = await connectReader(page);
+  try {
+    const get = await reference(client, projectDir, [
+      {
+        id: 'root',
+        type: 'frame',
+        width: 500,
+        height: 200,
+        children: Array.from({ length: 501 }, (_, index) => ({
+          id: String(index),
+          type: 'rectangle',
+          width: 1,
+          height: 1,
+        })),
+      },
+    ]);
+    const first = await get(['root'], { depth: -1 });
+    expect(first).toMatchObject({
+      truncated: true,
+      nextCursor: expect.any(String),
+      elements: [{ id: 'root', childCount: 501 }],
+    });
+    const [root] = first.elements as { children: { id: string }[] }[];
+    expect(root.children).toHaveLength(499);
+    expect(root.children.at(-1)?.id).toBe('498');
+    expect(
+      await get(['root'], { depth: -1, cursor: first.nextCursor }),
+    ).toMatchObject({
+      truncated: false,
+      nextCursor: null,
+      elements: [
+        { id: '499', parentId: 'root' },
+        { id: '500', parentId: 'root' },
+      ],
+    });
+  } finally {
+    await client.close();
+  }
+});
+
+test('batch_get 单个元素超出 256 KB 时无损拼接分片，再继续读取其他元素', async ({
+  desktop: { page, projectDir },
+}) => {
+  const client = await connectReader(page);
+  try {
+    const name = '画"🎨\n'.repeat(30000);
+    const get = await reference(client, projectDir, [
+      { id: 'huge', type: 'frame', name, width: 1, height: 1 },
+      { id: 'tail', type: 'frame', width: 1, height: 1 },
+    ]);
+    const ids = ['huge', 'tail'];
+    let cursor: unknown;
+    let json = '';
+    for (;;) {
+      const part = await get(ids, { cursor });
+      expect(part).toMatchObject({
+        fragment: { data: expect.any(String), last: expect.any(Boolean) },
+        nextCursor: expect.any(String),
+        truncated: true,
+      });
+      const fragment = part.fragment as { data: string; last: boolean };
+      expect(part.nextCursor).not.toBe(cursor);
+      cursor = part.nextCursor;
+      json += fragment.data;
+      if (fragment.last) break;
+    }
+    expect(JSON.parse(json)).toMatchObject({
+      revision: 0,
+      elements: [{ id: 'huge', name }],
+    });
+    expect(await get(ids, { cursor })).toMatchObject({
+      elements: [{ id: 'tail' }],
+      nextCursor: null,
+      truncated: false,
+    });
   } finally {
     await client.close();
   }

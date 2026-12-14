@@ -216,6 +216,32 @@ it('顶层元素摘要按 UTF-8 字节截断并可续读', async () => {
   });
 });
 
+it('batch_get 一次最多读取 50 个起点且拒绝非法深度', async () => {
+  const { project, search, client } = await fixture();
+  const children = Array.from({ length: 51 }, (_, i) => ({
+    id: String(i),
+    type: 'rectangle',
+    width: 1,
+    height: 1,
+  }));
+  await writeFile(
+    path.join(project, '参考.json'),
+    JSON.stringify({ version: 2, children }),
+  );
+  const { documentId } = (await search()).documents[0];
+  const ids = children.map(({ id }) => id);
+  const read = (count: number, depth = 0) =>
+    client.callTool({
+      name: 'batch_get',
+      arguments: { documentId, elementIds: ids.slice(0, count), depth },
+    });
+  expect((await read(50)).structuredContent).toMatchObject({ total: 50 });
+  expect((await read(51)).isError).toBe(true);
+  expect((await read(0)).isError).toBe(true);
+  expect((await read(1, -2)).isError).toBe(true);
+  expect((await read(1, 1.5)).isError).toBe(true);
+});
+
 it('在空目录新建原生空白稿，搜索复用创建时的 ID', async () => {
   const { project, search, create } = await fixture();
   const result = await create('商城首页');
