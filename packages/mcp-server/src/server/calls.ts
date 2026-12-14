@@ -20,7 +20,13 @@ function displayName(name: string) {
 }
 
 // Diagnostics may quote arbitrary request keys and values. Only retain
-// recognized codes, even for errors returned by the editor.
+// recognized codes and exact, fixed permission messages.
+const permissionFailure = z.enum([
+  '目录未授权写入',
+  '设计稿不存在或无权读取',
+  '设计稿不存在或无权写入',
+  '设计稿已移动或无权写入',
+]);
 const errorCode = z.enum([
   'INVALID_OPERATION',
   'INVALID_REFERENCE',
@@ -45,6 +51,8 @@ function failureReason(structuredContent: unknown, content: unknown) {
   if (structured.success) return structured.data.error.code;
   const message = Array.isArray(content) && content[0]?.text;
   if (typeof message !== 'string') return '工具执行失败';
+  const permission = permissionFailure.safeParse(message);
+  if (permission.success) return permission.data;
   // Task errors can be sent as a code followed by a diagnostic.
   const code = errorCode.safeParse(message.split(' ', 1)[0]);
   if (code.success) return code.data;

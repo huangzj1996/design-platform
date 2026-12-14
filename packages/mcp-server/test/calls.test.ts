@@ -67,6 +67,31 @@ it('拒绝非法参数时只记录脱敏原因，排除请求、令牌和原始�
   );
 });
 
+it('目录和设计稿未授权时保留读写失败原因，不记录请求中的标识和名称', async ({
+  onTestFinished,
+}) => {
+  const { client, service, token, close } = await connect();
+  onTestFinished(close);
+  for (const [name, args] of Object.entries({
+    create_document: { directoryId: token, name: '私密名称' },
+    get_editor_state: { documentId: token },
+    rename_document: { documentId: token, newName: '私密名称' },
+    begin_task: { documentId: token, scope: 'document' },
+  })) {
+    const result = await client.callTool({ name, arguments: args });
+    expect(result.isError, name).toBe(true);
+  }
+  const calls = service.recentCalls();
+  expect(calls).toMatchObject([
+    { tool: 'begin_task', error: '设计稿不存在或无权写入' },
+    { tool: 'rename_document', error: '设计稿不存在或无权写入' },
+    { tool: 'get_editor_state', error: '设计稿不存在或无权读取' },
+    { tool: 'create_document', error: '目录未授权写入' },
+  ]);
+  expect(JSON.stringify(calls)).not.toContain(token);
+  expect(JSON.stringify(calls)).not.toContain('私密名称');
+});
+
 it('读取工具和局部写入任务均将纯空白元素 ID 视为参数错误', async ({
   onTestFinished,
 }) => {
