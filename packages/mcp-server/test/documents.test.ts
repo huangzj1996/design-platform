@@ -216,6 +216,74 @@ it('顶层元素摘要按 UTF-8 字节截断并可续读', async () => {
   });
 });
 
+it('search_elements 默认模糊匹配，多个类型取并集并保留元素树顺序', async () => {
+  const { project, search, client } = await fixture();
+  const element = { name: 'Login 按钮', width: 32, height: 32 };
+  const children = [
+    {
+      ...element,
+      type: 'frame',
+      id: 'card',
+      enabled: false,
+      children: [
+        { ...element, type: 'rectangle', id: 'button' },
+        { ...element, type: 'ellipse', id: 'dot' },
+        { ...element, type: 'rectangle', id: 'cancel', name: '取消' },
+      ],
+    },
+    { ...element, type: 'rectangle', id: 'outside' },
+  ];
+  await writeFile(
+    path.join(project, '参考.json'),
+    JSON.stringify({ version: 2, children }),
+  );
+  const { documentId } = (await search()).documents[0];
+  const find = (options = {}) =>
+    client.callTool({
+      name: 'search_elements',
+      arguments: {
+        documentId,
+        name: 'login',
+        types: ['rectangle', 'frame'],
+        ...options,
+      },
+    });
+  expect((await find()).structuredContent).toMatchObject({
+    total: 3,
+    results: [
+      {
+        id: 'card',
+        parentId: null,
+        path: [],
+        childCount: 3,
+        enabled: false,
+        hiddenBy: 'card',
+      },
+      {
+        id: 'button',
+        parentId: 'card',
+        path: ['Login 按钮'],
+        hiddenBy: 'card',
+      },
+      { id: 'outside', isVisible: true },
+    ],
+  });
+  expect(
+    (await find({ includeHidden: false })).structuredContent,
+  ).toMatchObject({
+    total: 1,
+    results: [{ id: 'outside' }],
+  });
+  expect((await find({ parentId: 'card' })).structuredContent).toMatchObject({
+    total: 2,
+    results: [{ id: 'card' }, { id: 'button' }],
+  });
+  expect((await find({ parentId: 'button' })).isError).toBe(true);
+  expect((await find({ parentId: 'missing' })).isError).toBe(true);
+  expect((await find({ types: ['unknown'] })).isError).toBe(true);
+  expect((await find({ limit: 201 })).isError).toBe(true);
+});
+
 it('batch_get 一次最多读取 50 个起点且拒绝非法深度', async () => {
   const { project, search, client } = await fixture();
   const children = Array.from({ length: 51 }, (_, i) => ({
