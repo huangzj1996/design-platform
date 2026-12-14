@@ -6,6 +6,8 @@ import { WriteResultUnknown } from '../contracts/write-result';
 import type { McpTasks } from '../tasks/tasks';
 import { result } from './result';
 
+const taskIdSchema = z.string().regex(/\S/);
+
 export function registerTaskTools(
   server: McpServer,
   tasks: McpTasks,
@@ -33,7 +35,7 @@ export function registerTaskTools(
       description:
         '在当前任务的固定范围内提交一批设计操作。每批最多 100 条操作、新增 500 个元素（含复制及后代），完整工具参数的紧凑 JSON（UTF-8）最多 512 KB。原样重试可复用 batchId，修正或拆分时请换新 ID。成功表示内存提交，保存状态由编辑器单独报告。',
       inputSchema: z.strictObject({
-        taskId: z.string().regex(/\S/),
+        taskId: taskIdSchema,
         batchId: z.string().regex(/\S/),
         // Advertise the constraint, but let the editor reject empty batches
         // after ownership checks and batch ID registration.
@@ -57,7 +59,7 @@ export function registerTaskTools(
     'end_task',
     {
       description: '结束当前客户端的写入任务，保留已提交内容并释放编辑锁',
-      inputSchema: z.strictObject({ taskId: z.string().min(1) }),
+      inputSchema: z.strictObject({ taskId: taskIdSchema }),
     },
     async ({ taskId }) => result(await tasks.end(identity, taskId)),
   );
@@ -65,7 +67,7 @@ export function registerTaskTools(
     'heartbeat_task',
     {
       description: '续期当前客户端的写入任务，连续空闲 5 分钟后自动结束',
-      inputSchema: z.strictObject({ taskId: z.string().trim().min(1) }),
+      inputSchema: z.strictObject({ taskId: taskIdSchema }),
     },
     async ({ taskId }) => result(tasks.heartbeat(identity, taskId)),
   );

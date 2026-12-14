@@ -118,6 +118,28 @@ it('读取工具和局部写入任务均将纯空白元素 ID 视为参数错误
   }
 });
 
+it('续期、批次和结束任务均将纯空白任务 ID 视为参数错误', async ({
+  onTestFinished,
+}) => {
+  const { client, service, close } = await connect();
+  onTestFinished(close);
+  for (const [name, args] of Object.entries({
+    heartbeat_task: {},
+    batch_design: { batchId: 'first', operations: [card] },
+    end_task: {},
+  })) {
+    const result = await client.callTool({
+      name,
+      arguments: { taskId: ' \t ', ...args },
+    });
+    expect(result.isError, name).toBe(true);
+    expect(service.recentCalls()[0]).toMatchObject({
+      tool: name,
+      error: '工具参数不符合要求',
+    });
+  }
+});
+
 it('调用记录用稳定错误码区分批次和任务失败，省略包含令牌的诊断', async () => {
   const { batch, call, service, token } = await batchFixture();
   const rejected = await batch('private', [

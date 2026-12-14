@@ -103,6 +103,23 @@ async function setup(
   return { service, call, start, client, connect, owner, access, directory };
 }
 
+it('续期、批次和结束任务都按原值匹配任务 ID，不能用带空格的 ID 操作已有任务', async () => {
+  const { call, start } = await setup();
+  const { taskId } = await start('登录');
+  for (const [name, args] of Object.entries({
+    heartbeat_task: {},
+    batch_design: { batchId: 'first', operations: [card] },
+    end_task: {},
+  })) {
+    const result = await call(name, { taskId: ' ' + taskId + ' ', ...args });
+    expect(result.isError, name).toBe(true);
+  }
+  expect((await call('heartbeat_task', { taskId })).structuredContent).toEqual({
+    taskId,
+    status: 'running',
+  });
+});
+
 it('轮换令牌只释放原客户端的锁，关闭外部访问保留内部任务，恢复授权后旧任务仍失效', async () => {
   const { access, service, start, connect, owner, directory } = await setup();
   const peer = access.createClient('其他设计师');
