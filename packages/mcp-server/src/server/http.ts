@@ -4,12 +4,18 @@ import { createServer } from 'node:http';
 import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
 import { McpServer } from '@modelcontextprotocol/server';
 import { registerSchemaTool } from '../tools/schema';
+import { McpAccess, type McpIdentity } from '../auth/access';
+import { registerDirectoryTool } from '../tools/directories';
 
 export interface McpHost {
   preferredPort?: number;
+  access?: McpAccess;
 }
 
-export async function startMcpServer({ preferredPort = 17890 }: McpHost = {}) {
+export async function startMcpServer({
+  preferredPort = 17890,
+  access = new McpAccess(),
+}: McpHost = {}) {
   const internalToken = randomBytes(32).toString('base64url');
   const http = createServer(async (request, response) => {
     if (request.url !== '/mcp') {
@@ -28,10 +34,17 @@ export async function startMcpServer({ preferredPort = 17890 }: McpHost = {}) {
     const token = Buffer.from(
       /^Bearer (\S+)$/i.exec(authorization ?? '')?.[1] ?? '',
     );
-    if (
-      token.length !== internalToken.length ||
-      !timingSafeEqual(token, Buffer.from(internalToken))
-    ) {
+    const identity: McpIdentity | undefined =
+      token.length === internalToken.length &&
+      timingSafeEqual(token, Buffer.from(internalToken))
+        ? {
+            kind: 'internal',
+            id: 'internal',
+            name: '内置 Agent',
+            credentialId: 'internal',
+          }
+        : access.authenticate(token.toString());
+    if (!identity) {
       response.writeHead(401, { 'WWW-Authenticate': 'Bearer' }).end();
       return;
     }
@@ -39,6 +52,7 @@ export async function startMcpServer({ preferredPort = 17890 }: McpHost = {}) {
     response.once('close', () => void server.close());
     try {
       registerSchemaTool(server);
+      registerDirectoryTool(server, access, identity);
       const transport = new NodeStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,

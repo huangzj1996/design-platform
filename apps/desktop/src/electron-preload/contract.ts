@@ -210,12 +210,38 @@ export interface AppSession {
 }
 
 export const GET_MCP_STATUS_CHANNEL = 'design-ai:get-mcp-status';
+export const UPDATE_MCP_ACCESS_CHANNEL = 'design-ai:update-mcp-access';
+export type McpAccessSettings = ReturnType<
+  import('@design-ai/mcp-server').McpAccess['settings']
+>;
+export type McpAccessAction =
+  | { type: 'enable'; enabled: boolean }
+  | { type: 'create'; name: string }
+  | { type: 'grant'; id: string; project: boolean }
+  | {
+      type: 'permission';
+      id: string;
+      directoryId: string;
+      permission: 'read' | 'read-write';
+    }
+  | { type: 'remove'; id: string; directoryId: string }
+  | { type: 'rotate' | 'revoke'; id: string };
+export interface McpAccessResult {
+  settings: McpAccessSettings;
+  issued?: { id: string; token: string };
+}
 export type McpStatus =
-  | { status: 'running'; address: string; preferredPort: number }
+  | {
+      status: 'running';
+      address: string;
+      preferredPort: number;
+      settings: McpAccessSettings;
+    }
   | { status: 'failed' };
 
 export interface DesignAiApi {
   getMcpStatus(): Promise<McpStatus>;
+  updateMcpAccess(action: McpAccessAction): Promise<McpAccessResult>;
   requestElementSuggestions(
     input: ElementSuggestionInput,
   ): Promise<ElementSuggestionResult>;

@@ -1,41 +1,80 @@
-import { readFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { app, ipcMain } from 'electron';
-import { startMcpServer } from '@design-ai/mcp-server';
+import { app, dialog, ipcMain } from 'electron';
+import { McpAccess, startMcpServer } from '@design-ai/mcp-server';
 import {
   GET_MCP_STATUS_CHANNEL,
+  UPDATE_MCP_ACCESS_CHANNEL,
+  type McpAccessAction,
+  type McpAccessResult,
   type McpStatus,
 } from '../../electron-preload/contract';
 
 let service: Promise<Awaited<ReturnType<typeof startMcpServer>> | null>;
 
-async function readPreferredPort(): Promise<number | undefined> {
-  try {
-    const file = path.join(app.getPath('userData'), 'mcp-settings.json');
-    const { preferredPort } = JSON.parse(await readFile(file, 'utf8'));
-    if (
-      Number.isInteger(preferredPort) &&
-      preferredPort > 0 &&
-      preferredPort <= 65535
-    ) {
-      return preferredPort;
-    }
-  } catch {
-    // First launch or unreadable preferences. Keep the default port.
-  }
-  return undefined;
-}
-
-export function startDesktopMcp() {
-  service = readPreferredPort()
-    .then((preferredPort) => startMcpServer({ preferredPort }))
-    .catch(() => null);
+export function startDesktopMcp(projectDirectory: string) {
+  const file = path.join(app.getPath('userData'), 'mcp-settings.json');
+  const access = new McpAccess(file, projectDirectory);
+  service = startMcpServer({
+    preferredPort: access.settings().preferredPort,
+    access,
+  }).catch(() => null);
   ipcMain.handle(GET_MCP_STATUS_CHANNEL, async (): Promise<McpStatus> => {
     const running = await service;
     if (!running) return { status: 'failed' };
     const { address, preferredPort } = running;
-    return { status: 'running', address, preferredPort };
+    return {
+      status: 'running',
+      address,
+      preferredPort,
+      settings: access.settings(),
+    };
   });
+  ipcMain.handle(
+    UPDATE_MCP_ACCESS_CHANNEL,
+    async (_event, action: McpAccessAction): Promise<McpAccessResult> => {
+      let issued: McpAccessResult['issued'];
+      switch (action.type) {
+        case 'enable':
+          access.setEnabled(action.enabled);
+          break;
+        case 'create':
+          issued = access.createClient(action.name);
+          break;
+        case 'rotate':
+          issued = access.rotate(action.id);
+          break;
+        case 'revoke':
+          access.revoke(action.id);
+          break;
+        case 'grant': {
+          if (action.project) {
+            await mkdir(projectDirectory, { recursive: true });
+            access.grant(action.id, projectDirectory, 'read');
+          } else {
+            const selection = await dialog.showOpenDialog({
+              title: '授权客户端访问目录',
+              properties: ['openDirectory'],
+            });
+            if (!selection.canceled && selection.filePaths[0])
+              access.grant(action.id, selection.filePaths[0], 'read');
+          }
+          break;
+        }
+        case 'permission':
+          access.setPermission(
+            action.id,
+            action.directoryId,
+            action.permission,
+          );
+          break;
+        case 'remove':
+          access.removeDirectory(action.id, action.directoryId);
+          break;
+      }
+      return { settings: access.settings(), issued };
+    },
+  );
   app.on('will-quit', () => {
     void service.then((running) => running?.close());
   });

@@ -353,7 +353,6 @@ const registerSessionHandlers = (sessionFilePath: string) => {
 if (started || !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('ready', startDesktopMcp);
   app.on('second-instance', () => {
     const current = BrowserWindow.getAllWindows()[0];
     if (!current) {
@@ -373,6 +372,7 @@ if (started || !app.requestSingleInstanceLock()) {
       process.env.DESIGN_AI_PROJECT_DIR,
       app.getPath('documents'),
     );
+    startDesktopMcp(projectDirectory);
     registerDesignFileHandlers(projectDirectory);
     registerSessionHandlers(
       path.join(app.getPath('userData'), 'design-session.json'),

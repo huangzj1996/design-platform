@@ -7,6 +7,7 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 import type { McpStatus } from '../../electron-preload/contract';
+import { AccessSettings } from './McpAccessSettings';
 
 export function McpSettings() {
   const [status, setStatus] = useState<McpStatus>();
@@ -106,11 +107,17 @@ export function McpSettings() {
                   {notice}
                 </p>
               )}
+              {open && (
+                <AccessSettings
+                  address={status.address}
+                  settings={status.settings}
+                  onChange={(settings) => setStatus({ ...status, settings })}
+                />
+              )}
             </>
           ) : (
             <p>{status ? '本机服务启动失败' : '正在启动本机服务…'}</p>
           )}
-          <p className="border-t pt-4 text-zinc-600">外部访问已关闭</p>
         </PopoverContent>
       </Popover>
     </>
