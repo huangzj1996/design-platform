@@ -4,6 +4,10 @@ import { createServer } from 'node:http';
 import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
 import { McpServer } from '@modelcontextprotocol/server';
 import { registerSchemaTool } from '../tools/schema';
+import {
+  registerScreenshotTool,
+  type RenderScreenshot,
+} from '../tools/screenshot';
 import { McpAccess, type McpIdentity } from '../auth/access';
 import { registerDirectoryTool } from '../tools/directories';
 import { McpDocuments } from '../documents';
@@ -20,6 +24,7 @@ export interface McpHost {
   openDocumentPaths?: () => readonly string[];
   readSession?: ReadSession;
   withRename?: WithRename;
+  renderScreenshot?: RenderScreenshot;
   beginTask?: BeginTask;
 }
 
@@ -29,6 +34,7 @@ export async function startMcpServer({
   openDocumentPaths,
   readSession,
   withRename,
+  renderScreenshot,
   beginTask,
 }: McpHost = {}) {
   const documents = new McpDocuments(
@@ -78,6 +84,7 @@ export async function startMcpServer({
       registerSchemaTool(server);
       registerDirectoryTool(server, access, identity);
       registerDocumentTools(server, documents, identity);
+      registerScreenshotTool(server, documents, identity, renderScreenshot);
       registerTaskTools(server, tasks, identity);
       const transport = new NodeStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,

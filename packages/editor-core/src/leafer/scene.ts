@@ -901,7 +901,7 @@ export function createLeaferSceneNode(
 
 /** Resources painted by the effectively visible export subtree. */
 export function collectLayerExportAssets(
-  root: LayoutNode<DesignElement>,
+  root: LayoutNode<DesignElement> | readonly LayoutNode<DesignElement>[],
   variables: Readonly<DesignVariables>,
 ) {
   const icons = new Set<string>();
@@ -939,7 +939,8 @@ export function collectLayerExportAssets(
     children.forEach(visit);
   }
 
-  visit(root);
+  if ('element' in root) visit(root);
+  else root.forEach(visit);
   return { icons: [...icons], images: [...images], shaders };
 }
 

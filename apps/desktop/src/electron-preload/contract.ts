@@ -244,6 +244,9 @@ export type McpStatus =
 
 export interface DesignAiApi {
   onDocumentRename(listener: import('./editor').RenameListener): () => void;
+  onScreenshot(
+    listener: import('@design-ai/mcp-server').RenderScreenshot,
+  ): () => void;
   syncEditor(workspace: EditorWorkspace): void;
   onTaskRequest(listener: (request: TaskRequest) => TaskResult): () => void;
   onEditorRequest(
