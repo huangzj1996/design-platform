@@ -10,6 +10,7 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
@@ -495,11 +496,11 @@ async function requestClose(): Promise<void> {
   await settle();
 }
 
-async function reopenAfterClose(filePath: string) {
+async function reopenAfterClose(filePath: string, options: RenderOptions = {}) {
   expect(confirmCloseCalls).toBe(1);
   await act(async () => root.unmount());
   await openJson(filePath);
-  await renderApp();
+  await renderApp(options);
   await clickButton('打开设计稿');
 }
 
@@ -3750,14 +3751,15 @@ async function writeImage(name: string): Promise<string> {
 describe('image fills', () => {
   it('chooses and reopens a local image from the shared fill picker', async () => {
     const source = await writeImage('source-photo.png');
+    const options: RenderOptions = {
+      chooseImageAsset: (input) =>
+        copyImageAsset(source, input.filePath, directory),
+      loadImageAssets: (input) => loadImageAssets(input, directory),
+    };
     const filePath = await startWithDocument(
       'image-local.json',
       solidShapeDocument,
-      {
-        chooseImageAsset: (input) =>
-          copyImageAsset(source, input.filePath, directory),
-        loadImageAssets: (input) => loadImageAssets(input, directory),
-      },
+      options,
     );
     await selectLayer('shape');
 
@@ -3767,33 +3769,32 @@ describe('image fills', () => {
     expect(address.placeholder).toBe('图片路径或 URL');
     expect(buttonByText('撤销').disabled).toBe(true);
 
-    const upload = document.body.querySelector(
-      '[aria-label="第 1 层选择本地图片"]',
-    )!;
-    await click(upload);
-    expect(propertyInput('第 1 层图片地址').value).toBe(
-      'assets/source-photo.png',
+    // The picker commits the relative path before the canvas loads its data URL.
+    const expectLoadedImage = () => {
+      expect(propertyInput('第 1 层图片地址').value).toBe(
+        'assets/source-photo.png',
+      );
+      expect(sceneFill('shape')).toEqual({
+        type: 'image',
+        url: PNG_DATA_URL,
+        mode: 'cover',
+        opacity: 0.4,
+      });
+    };
+
+    fireEvent.click(
+      screen.getByRole('button', { name: '第 1 层选择本地图片' }),
     );
-    expect(sceneFill('shape')).toEqual({
-      type: 'image',
-      url: PNG_DATA_URL,
-      mode: 'cover',
-      opacity: 0.4,
-    });
+    await waitFor(expectLoadedImage);
     expect(await readdir(path.join(directory, 'assets'))).toEqual([
       'source-photo.png',
     ]);
 
     await requestClose();
-    await pageReload(filePath, 'shape');
+    await reopenAfterClose(filePath, options);
+    await selectLayer('shape');
     await click(propertyControl('fill-image-1')!);
-    expect(propertyInput('第 1 层图片地址').value).toBe(
-      'assets/source-photo.png',
-    );
-    expect(sceneFill('shape')).toMatchObject({
-      type: 'image',
-      url: PNG_DATA_URL,
-    });
+    await waitFor(expectLoadedImage);
   });
 
   it('loads a typed image path through the existing validation and retries a failed resource', async () => {
