@@ -10,12 +10,16 @@ import { McpDocuments } from '../documents';
 import { registerDocumentTools } from '../tools/documents';
 import type { ReadSession } from '../contracts/editor';
 import { McpCallHistory } from './calls';
+import type { BeginTask } from '../contracts/tasks';
+import { McpTasks } from '../tasks/tasks';
+import { registerTaskTools } from '../tools/tasks';
 
 export interface McpHost {
   preferredPort?: number;
   access?: McpAccess;
   openDocumentPaths?: () => readonly string[];
   readSession?: ReadSession;
+  beginTask?: BeginTask;
 }
 
 export async function startMcpServer({
@@ -23,10 +27,12 @@ export async function startMcpServer({
   access = new McpAccess(),
   openDocumentPaths,
   readSession,
+  beginTask,
 }: McpHost = {}) {
   const documents = new McpDocuments(access, openDocumentPaths, readSession);
   const internalToken = randomBytes(32).toString('base64url');
-  const history = new McpCallHistory(documents);
+  const tasks = new McpTasks(documents, beginTask);
+  const history = new McpCallHistory(documents, tasks);
   const http = createServer(async (request, response) => {
     if (request.url !== '/mcp') {
       response.writeHead(404).end();
@@ -65,6 +71,7 @@ export async function startMcpServer({
       registerSchemaTool(server);
       registerDirectoryTool(server, access, identity);
       registerDocumentTools(server, documents, identity);
+      registerTaskTools(server, tasks, identity);
       const transport = new NodeStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,

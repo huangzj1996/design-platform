@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { TaskBridge } from './tasks';
 import type { CommittedSnapshot } from '@design-ai/mcp-server';
 import {
   EDITOR_REQUEST,
@@ -16,6 +17,7 @@ interface Pending {
 }
 
 export class McpEditor {
+  readonly tasks = new TaskBridge();
   private sender?: Sender;
   private workspace?: EditorWorkspace;
   private pending = new Map<string, Pending>();
@@ -29,12 +31,14 @@ export class McpEditor {
     if (sender !== this.sender) return;
     this.sender = undefined;
     this.workspace = undefined;
+    this.tasks.sync();
     for (const entry of this.pending.values()) entry.finish();
   }
 
   sync(sender: Sender, workspace: EditorWorkspace) {
     if (sender !== this.sender) return;
     this.workspace = workspace;
+    this.tasks.sync(sender, workspace);
     for (const {
       request: { payload },
       finish,

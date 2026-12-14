@@ -309,6 +309,7 @@ export function startEditorTask(
   return {
     ok: true,
     startRevision: task.startRevision,
+    signal: controller.signal,
     submit: (request: unknown) =>
       submit(request).catch((error: unknown) => {
         task.finish();

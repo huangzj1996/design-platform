@@ -3,6 +3,7 @@ import path from 'node:path';
 import { app, dialog, ipcMain } from 'electron';
 import { McpAccess, startMcpServer } from '@design-ai/mcp-server';
 import { McpEditor } from './editor';
+import { TASK_RESPONSE, type TaskResponse } from '../../electron-preload/tasks';
 import {
   EDITOR_SYNC,
   EDITOR_RESPONSE,
@@ -30,6 +31,10 @@ export function bindMcpEditor(contents: Electron.WebContents) {
   contents.on('did-navigate', () => editor.attach(contents));
   contents.on('render-process-gone', detach);
   contents.once('destroyed', detach);
+  contents.ipc.on(TASK_RESPONSE, (event, response: TaskResponse) => {
+    if (event.senderFrame === contents.mainFrame)
+      editor.tasks.receive(event.sender, response);
+  });
   contents.ipc.on(EDITOR_SYNC, (event, workspace: EditorWorkspace) => {
     if (event.senderFrame === contents.mainFrame)
       editor.sync(event.sender, workspace);
@@ -47,6 +52,7 @@ export function startDesktopMcp(projectDirectory: string) {
     preferredPort: access.settings().preferredPort,
     openDocumentPaths: () => editor.paths(),
     readSession: (filePath) => editor.readSession(filePath),
+    beginTask: editor.tasks.begin,
     access,
   }).catch(() => null);
   ipcMain.handle(
