@@ -1,5 +1,6 @@
 import type { DesignDocument, Diagnostic } from '@design-ai/design-schema';
 import type { EditorWorkspace, EditorRequest, EditorResponse } from './editor';
+import type { TaskRequest, TaskResult } from './tasks';
 import type {
   LayerExportFormat,
   LayerExportScale,
@@ -246,6 +247,7 @@ export interface DesignAiApi {
     listener: import('@design-ai/mcp-server').RenderScreenshot,
   ): () => void;
   syncEditor(workspace: EditorWorkspace): void;
+  onTaskRequest(listener: (request: TaskRequest) => TaskResult): () => void;
   onEditorRequest(
     listener: (request: EditorRequest) => EditorResponse,
   ): () => void;

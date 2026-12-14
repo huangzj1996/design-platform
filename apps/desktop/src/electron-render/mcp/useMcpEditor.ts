@@ -9,6 +9,7 @@ export function useMcpEditor(
   windowId: string,
   workspace: WorkspaceState,
   ready: boolean,
+  runningTasks: ReadonlyMap<string, { binding: { taskId: string } }>,
 ) {
   const lastSync = useRef('');
   useLayoutEffect(() => {
@@ -55,7 +56,14 @@ export function useMcpEditor(
     const tabs = workspace.projects.flatMap((tab) => {
       const filePath = projectPath(tab);
       return filePath
-        ? [{ filePath, documentId: tab.id, sessionId: tab.state.sessionId }]
+        ? [
+            {
+              filePath,
+              documentId: tab.id,
+              sessionId: tab.state.sessionId,
+              taskId: runningTasks.get(tab.id)?.binding.taskId,
+            },
+          ]
         : [];
     });
     const key = JSON.stringify(tabs);
@@ -63,5 +71,5 @@ export function useMcpEditor(
       api.syncEditor({ windowId, tabs });
       lastSync.current = key;
     }
-  }, [ready, windowId, workspace.projects]);
+  }, [ready, windowId, workspace.projects, runningTasks]);
 }

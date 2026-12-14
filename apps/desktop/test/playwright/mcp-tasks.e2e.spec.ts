@@ -1,0 +1,216 @@
+import {
+  Client,
+  StreamableHTTPClientTransport,
+} from '@modelcontextprotocol/client';
+import { expect, test } from './desktop';
+import type { Page } from '@playwright/test';
+
+async function setup(page: Page) {
+  await page.getByRole('button', { name: 'MCP 设置' }).click();
+  const settings = page.getByRole('dialog', { name: 'MCP 设置' });
+  await settings.getByRole('switch').click();
+  const address = new URL(await settings.locator('code').innerText());
+  const clients: Client[] = [];
+  async function connect(name: string, writable: boolean) {
+    await settings.getByRole('textbox', { name: '客户端名称' }).fill(name);
+    await settings.getByRole('button', { name: '添加客户端' }).click();
+    const region = settings.getByRole('region', { name });
+    const token = await region.locator('code').innerText();
+    await region.getByRole('button', { name: '我已保存' }).click();
+    await region.getByRole('button', { name: '添加项目目录' }).click();
+    if (writable) await region.getByRole('combobox').selectOption('read-write');
+    await expect(region.getByRole('combobox')).toHaveValue(
+      writable ? 'read-write' : 'read',
+    );
+    const client = new Client({ name, version: '1' });
+    clients.push(client);
+    await client.connect(
+      new StreamableHTTPClientTransport(address, {
+        requestInit: { headers: { Authorization: 'Bearer ' + token } },
+      }),
+    );
+    return (name: string, args: Record<string, unknown> = {}) =>
+      client.callTool({ name, arguments: args });
+  }
+  const close = () => Promise.all(clients.map((client) => client.close()));
+  try {
+    const owner = await connect('设计工具', true);
+    const { directories } = (await owner('list_directories'))
+      .structuredContent as { directories: { id: string }[] };
+    const { documentId } = (
+      await owner('create_document', {
+        directoryId: directories[0].id,
+        name: '登录',
+      })
+    ).structuredContent as { documentId: string };
+    return { owner, documentId, connect, settings, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
+test('后台写入任务独占指定稿，仅所属客户端可结束，调用记录可识别稿名', async ({
+  desktop: { page },
+}) => {
+  const { owner, documentId, connect, settings, close } = await setup(page);
+  try {
+    const other = await connect('校对工具', false);
+    const begin = { documentId, scope: 'document' };
+    expect((await other('begin_task', begin)).isError).toBe(true);
+    expect((await owner('begin_task', { documentId })).isError).toBe(true);
+    expect((await owner('begin_task', { documentId, scope: [] })).isError).toBe(
+      true,
+    );
+    const started = await owner('begin_task', begin);
+    expect(started.structuredContent).toMatchObject({
+      taskId: expect.any(String),
+    });
+    const { taskId } = started.structuredContent as { taskId: string };
+    const permission = settings
+      .getByRole('region', { name: '校对工具' })
+      .getByRole('combobox');
+    await permission.selectOption('read-write');
+    await expect(permission).toHaveValue('read-write');
+    expect((await other('begin_task', begin)).isError).toBe(true);
+    expect((await other('end_task', { taskId })).isError).toBe(true);
+    const state = async () =>
+      (await other('get_editor_state', { documentId })).structuredContent;
+    expect(await state()).toMatchObject({
+      isOpen: true,
+      isActive: false,
+      task: { status: 'running' },
+    });
+    expect((await owner('end_task', { taskId })).isError).toBeFalsy();
+    expect(await state()).toMatchObject({ task: { status: 'idle' } });
+    await settings.getByRole('button', { name: '刷新调用记录' }).click();
+    await expect(
+      settings
+        .getByRole('listitem')
+        .filter({ hasText: 'end_task' })
+        .filter({ hasText: '成功' }),
+    ).toContainText('登录');
+  } finally {
+    await close();
+  }
+});
+
+test('设计者可编辑其他稿、切换和停止任务，旧任务不能影响下一轮', async ({
+  desktop: { page },
+}) => {
+  const { owner, documentId, settings, close } = await setup(page);
+  try {
+    await settings.getByRole('button', { name: '关闭设置' }).click();
+    await page.getByTestId('tab-create').click();
+    const active = page.getByRole('tab', { name: '新建聊天', selected: true });
+    await expect(active).toBeVisible();
+    const start = () => owner('begin_task', { documentId, scope: 'document' });
+    const { taskId } = (await start()).structuredContent as { taskId: string };
+    await expect(active).toBeVisible();
+    const stop = page.getByRole('button', {
+      name: '停止 设计工具 对 登录.json 的写入',
+    });
+    await expect(stop).toBeVisible();
+    const frame = page.getByRole('button', { name: '画框', exact: true });
+    await page.getByTestId('sidebar-tab-layers').click();
+    await frame.click();
+    await expect(
+      page.getByTestId('canvas-stage').locator('canvas').first(),
+    ).toBeVisible();
+    await page.mouse.move(500, 280);
+    await page.mouse.down();
+    await page.mouse.move(700, 420, { steps: 4 });
+    await page.mouse.up();
+    await expect(page.locator('[data-layer-container="true"]')).toBeVisible();
+    await page.getByRole('tab', { name: /登录.json/ }).click();
+    await expect(frame).toBeDisabled();
+    await stop.click();
+    await expect(frame).toBeEnabled();
+    const second = await start();
+    expect(second.isError).toBeFalsy();
+    expect((await owner('end_task', { taskId })).isError).toBe(true);
+    await expect(frame).toBeDisabled();
+    await stop.click();
+    await expect(frame).toBeEnabled();
+    await frame.click();
+    await expect(
+      page.getByTestId('canvas-stage').locator('canvas').first(),
+    ).toBeVisible();
+    await page.mouse.move(500, 280);
+    await page.mouse.down();
+    await page.mouse.move(700, 420, { steps: 4 });
+    await page.mouse.up();
+    const width = page
+      .getByTestId('property-panel')
+      .locator('input[aria-label="宽度"]');
+    await expect(width).toHaveValue('200');
+  } finally {
+    await close();
+  }
+});
+
+test('局部写入锁定前保留非法输入、提交有效输入，空任务保留重做栈', async ({
+  desktop: { page },
+}) => {
+  const { owner, documentId, settings, close } = await setup(page);
+  try {
+    await settings.getByRole('button', { name: '关闭设置' }).click();
+    const state = async () =>
+      (await owner('get_editor_state', { documentId })).structuredContent;
+    const initial = await owner('begin_task', {
+      documentId,
+      scope: 'document',
+    });
+    const { taskId } = initial.structuredContent as { taskId: string };
+    await owner('end_task', { taskId });
+    await page.getByRole('tab', { name: /登录.json/ }).click();
+    await page.getByTestId('sidebar-tab-layers').click();
+    await page.getByRole('button', { name: '画框', exact: true }).click();
+    await expect(
+      page.getByTestId('canvas-stage').locator('canvas').first(),
+    ).toBeVisible();
+    await page.mouse.move(500, 280);
+    await page.mouse.down();
+    await page.mouse.move(700, 420, { steps: 4 });
+    await page.mouse.up();
+    const id = await page
+      .locator('[data-layer-container="true"]')
+      .getAttribute('data-layer-id');
+    const begin = () => owner('begin_task', { documentId, scope: [id] });
+    expect(
+      (await owner('begin_task', { documentId, scope: ['missing'] })).isError,
+    ).toBe(true);
+    const opacity = page
+      .getByTestId('property-panel')
+      .locator('input[aria-label="不透明度"]');
+    await opacity.fill('120');
+    expect((await begin()).isError).toBe(true);
+    await expect(opacity).toHaveValue('120');
+    await expect(opacity).toBeFocused();
+    expect(await state()).toMatchObject({
+      revision: 1,
+      task: { status: 'idle' },
+    });
+    await opacity.fill('60');
+    const task = await begin();
+    expect(task.structuredContent).toMatchObject({ revision: 2 });
+    await expect(opacity).toBeDisabled();
+    await page.keyboard.press('Control+z');
+    expect(await state()).toMatchObject({
+      revision: 2,
+      task: { status: 'running' },
+    });
+    const end = (result: typeof task) =>
+      owner('end_task', {
+        taskId: (result.structuredContent as { taskId: string }).taskId,
+      });
+    await end(task);
+    await page.keyboard.press('Control+z');
+    await expect(opacity).toHaveValue('100');
+    await end(await begin());
+    await page.keyboard.press('Control+Shift+z');
+    await expect(opacity).toHaveValue('60');
+  } finally {
+    await close();
+  }
+});

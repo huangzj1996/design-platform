@@ -6,7 +6,12 @@ export const EDITOR_RESPONSE = 'design-ai:editor-response';
 
 export interface EditorWorkspace {
   windowId: string;
-  tabs: { filePath: string; documentId: string; sessionId: string | null }[];
+  tabs: {
+    filePath: string;
+    documentId: string;
+    sessionId: string | null;
+    taskId?: string;
+  }[];
 }
 
 export interface EditorRequest {

@@ -7,3 +7,4 @@ export type {
   Screenshot,
   ScreenshotInput,
 } from './tools/screenshot';
+export type { TaskInput, TaskSession, BeginTask } from './contracts/tasks';
