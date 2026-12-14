@@ -209,7 +209,13 @@ export interface AppSession {
   recent: SessionProject[];
 }
 
+export const GET_MCP_STATUS_CHANNEL = 'design-ai:get-mcp-status';
+export type McpStatus =
+  | { status: 'running'; address: string; preferredPort: number }
+  | { status: 'failed' };
+
 export interface DesignAiApi {
+  getMcpStatus(): Promise<McpStatus>;
   requestElementSuggestions(
     input: ElementSuggestionInput,
   ): Promise<ElementSuggestionResult>;

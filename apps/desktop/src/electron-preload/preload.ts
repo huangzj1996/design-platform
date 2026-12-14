@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import {
   CHOOSE_IMAGE_ASSET_CHANNEL,
   CLOSE_REQUEST_CHANNEL,
+  GET_MCP_STATUS_CHANNEL,
   CONFIRM_CLOSE_CHANNEL,
   CREATE_DESIGN_FILE_CHANNEL,
   DELETE_DESIGN_FILE_CHANNEL,
@@ -23,6 +24,7 @@ import {
 } from './contract';
 
 const api: DesignAiApi = {
+  getMcpStatus: () => ipcRenderer.invoke(GET_MCP_STATUS_CHANNEL),
   requestElementSuggestions: (input) =>
     ipcRenderer.invoke(REQUEST_ELEMENT_SUGGESTIONS_CHANNEL, input),
   cancelElementSuggestions: (input) =>

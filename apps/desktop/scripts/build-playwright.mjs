@@ -15,7 +15,10 @@ for (const target of ['main', 'preload']) {
       emptyOutDir: target === 'main',
       copyPublicDir: false,
       lib: {
-        entry: `src/electron-${target}/${target}.ts`,
+        entry:
+          target === 'main'
+            ? 'test/playwright/main.ts'
+            : 'src/electron-preload/preload.ts',
         formats: ['cjs'],
         fileName: () => `${target}.cjs`,
       },

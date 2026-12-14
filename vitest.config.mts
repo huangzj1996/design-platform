@@ -5,6 +5,9 @@ export default defineConfig({
   resolve: {
     tsconfigPaths: true,
     alias: {
+      '@design-ai/mcp-server': fileURLToPath(
+        new URL('./packages/mcp-server/src/index.ts', import.meta.url),
+      ),
       '@design-ai/design-schema/legacy': fileURLToPath(
         new URL('./packages/design-schema/src/legacy.ts', import.meta.url),
       ),

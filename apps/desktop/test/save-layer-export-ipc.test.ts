@@ -35,6 +35,7 @@ const electron = vi.hoisted(() => {
 
 vi.mock('electron', () => ({
   app: {
+    requestSingleInstanceLock: () => true,
     getPath: () => directory,
     on: vi.fn(),
     whenReady: async () => {},

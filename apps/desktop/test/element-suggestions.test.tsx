@@ -68,6 +68,7 @@ const pendingRequests = new Map<string, Promise<unknown>>();
 
 vi.mock('electron', () => ({
   app: {
+    requestSingleInstanceLock: () => true,
     getPath: () => appDirectory,
     on: (channel: string, listener: (...args: unknown[]) => void) =>
       applicationEvents.on(channel, listener),

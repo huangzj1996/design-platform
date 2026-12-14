@@ -8,7 +8,12 @@ const window = vi.hoisted(() => ({
 
 vi.mock('electron-squirrel-startup', () => ({ default: false }));
 vi.mock('electron', () => ({
-  app: { getPath: () => '.', on: vi.fn(), whenReady: async () => {} },
+  app: {
+    requestSingleInstanceLock: () => true,
+    getPath: () => '.',
+    on: vi.fn(),
+    whenReady: async () => {},
+  },
   BrowserWindow: function () {
     return window;
   },

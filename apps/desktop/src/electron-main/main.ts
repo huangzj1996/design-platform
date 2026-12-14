@@ -17,6 +17,7 @@ import { readDesignFile } from './read-design-file';
 import { exportPageDescription } from './export-page-description';
 import { DesignFileSaver } from './save-design-file';
 import { saveLayerExport } from './save-layer-export';
+import { startDesktopMcp } from './mcp/service';
 import { SessionStore } from './session-store';
 import {
   IMAGE_FILE_EXTENSIONS,
@@ -55,11 +56,6 @@ import {
   type SaveDesignFileInput,
   type SaveDesignFileResult,
 } from '../electron-preload/contract';
-
-// Handle creating/removing shortcuts on Windows when installing/uninstalling.
-if (started) {
-  app.quit();
-}
 
 const confirmedCloseWindows = new WeakSet<BrowserWindow>();
 const suggestions = new ElementSuggestionService();
@@ -353,64 +349,80 @@ const registerSessionHandlers = (sessionFilePath: string) => {
   );
 };
 
-// This method will be called when Electron has finished
-// initialization and is ready to create browser windows.
-// Some APIs can only be used after this event occurs.
-app.whenReady().then(() => {
-  const projectDirectory = resolveProjectDirectory(
-    process.env.DESIGN_AI_PROJECT_DIR,
-    app.getPath('documents'),
-  );
-  registerDesignFileHandlers(projectDirectory);
-  registerSessionHandlers(
-    path.join(app.getPath('userData'), 'design-session.json'),
-  );
-  ipcMain.handle(CANCEL_ELEMENT_SUGGESTIONS_CHANNEL, (event, input: unknown) =>
-    suggestions.cancel({ ownerId: event.sender.id, input }),
-  );
-  ipcMain.handle(
-    REQUEST_ELEMENT_SUGGESTIONS_CHANNEL,
-    (event, input: unknown) => {
-      const sender = event.sender;
-      if (sender.isDestroyed())
-        return { status: 'failed', message: '请求窗口已关闭' };
-      if (!suggestionSenders.has(sender)) {
-        suggestionSenders.add(sender);
-        const ownerId = sender.id;
-        sender.once('destroyed', () => {
-          void suggestions.releaseOwner(ownerId);
-        });
-      }
-      return suggestions.run({
-        ownerId: sender.id,
-        input,
-        onProgress: (progress) => {
-          if (!sender.isDestroyed())
-            sender.send(ELEMENT_SUGGESTION_PROGRESS_CHANNEL, progress);
-        },
-      });
-    },
-  );
-  createWindow();
+// Only the primary instance owns the editor and local service.
+if (started || !app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('ready', startDesktopMcp);
+  app.on('second-instance', () => {
+    const current = BrowserWindow.getAllWindows()[0];
+    if (!current) {
+      if (app.isReady()) createWindow();
+      return;
+    }
+    if (current.isMinimized()) current.restore();
+    current.show();
+    current.focus();
+  });
 
-  // On OS X it's common to re-create a window in the app when the
-  // dock icon is clicked and there are no other windows open.
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
+  // This method will be called when Electron has finished
+  // initialization and is ready to create browser windows.
+  // Some APIs can only be used after this event occurs.
+  app.whenReady().then(() => {
+    const projectDirectory = resolveProjectDirectory(
+      process.env.DESIGN_AI_PROJECT_DIR,
+      app.getPath('documents'),
+    );
+    registerDesignFileHandlers(projectDirectory);
+    registerSessionHandlers(
+      path.join(app.getPath('userData'), 'design-session.json'),
+    );
+    ipcMain.handle(
+      CANCEL_ELEMENT_SUGGESTIONS_CHANNEL,
+      (event, input: unknown) =>
+        suggestions.cancel({ ownerId: event.sender.id, input }),
+    );
+    ipcMain.handle(
+      REQUEST_ELEMENT_SUGGESTIONS_CHANNEL,
+      (event, input: unknown) => {
+        const sender = event.sender;
+        if (sender.isDestroyed())
+          return { status: 'failed', message: '请求窗口已关闭' };
+        if (!suggestionSenders.has(sender)) {
+          suggestionSenders.add(sender);
+          const ownerId = sender.id;
+          sender.once('destroyed', () => {
+            void suggestions.releaseOwner(ownerId);
+          });
+        }
+        return suggestions.run({
+          ownerId: sender.id,
+          input,
+          onProgress: (progress) => {
+            if (!sender.isDestroyed())
+              sender.send(ELEMENT_SUGGESTION_PROGRESS_CHANNEL, progress);
+          },
+        });
+      },
+    );
+    createWindow();
+
+    // On OS X it's common to re-create a window in the app when the
+    // dock icon is clicked and there are no other windows open.
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createWindow();
+      }
+    });
+  });
+
+  // Quit when all windows are closed, except on macOS. There, it's common
+  // for applications and their menu bar to stay active until the user quits
+  // explicitly with Cmd + Q.
+  app.on('window-all-closed', async () => {
+    if (process.platform !== 'darwin') {
+      await suggestions.releaseAll();
+      app.quit();
     }
   });
-});
-
-// Quit when all windows are closed, except on macOS. There, it's common
-// for applications and their menu bar to stay active until the user quits
-// explicitly with Cmd + Q.
-app.on('window-all-closed', async () => {
-  if (process.platform !== 'darwin') {
-    await suggestions.releaseAll();
-    app.quit();
-  }
-});
-
-// In this file you can include the rest of your app's specific main process
-// code. You can also put them in separate files and import them here.
+}

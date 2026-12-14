@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { ControlTooltip } from '@/components/control-tooltip';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { McpSettings } from './mcp/McpSettings';
 import { HOME_TAB_ID, type ProjectTab } from './workspace';
 
 export interface TabBarProps {
@@ -151,6 +152,7 @@ export function TabBar({
           )}
         </Button>
       </ControlTooltip>
+      <McpSettings />
     </nav>
   );
 }
