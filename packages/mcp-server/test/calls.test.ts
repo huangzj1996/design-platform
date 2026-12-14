@@ -67,6 +67,32 @@ it('拒绝非法参数时只记录脱敏原因，排除请求、令牌和原始�
   );
 });
 
+it('读取工具和局部写入任务均将纯空白元素 ID 视为参数错误', async ({
+  onTestFinished,
+}) => {
+  const { client, service, close } = await connect();
+  onTestFinished(close);
+  const elementId = ' \t ';
+  for (const [name, args] of Object.entries({
+    batch_get: { elementIds: [elementId] },
+    get_variables: { elementIds: [elementId] },
+    search_elements: { parentId: elementId },
+    snapshot_layout: { elementId },
+    get_screenshot: { elementId },
+    begin_task: { scope: ['card', elementId] },
+  })) {
+    const result = await client.callTool({
+      name,
+      arguments: { documentId: 'document', ...args },
+    });
+    expect(result.isError, name).toBe(true);
+    expect.soft(service.recentCalls()[0]).toMatchObject({
+      tool: name,
+      error: '工具参数不符合要求',
+    });
+  }
+});
+
 it('调用记录用稳定错误码区分批次和任务失败，省略包含令牌的诊断', async () => {
   const { batch, call, service, token } = await batchFixture();
   const rejected = await batch('private', [

@@ -1,4 +1,4 @@
-import type { DesignDocument } from '@design-ai/design-schema';
+import { elementIdSchema, type DesignDocument } from '@design-ai/design-schema';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { McpIdentity } from '../auth/access';
@@ -7,7 +7,7 @@ import { MAX_QUERY_BYTES, paginate, pagination } from './pagination';
 
 const inputSchema = z.strictObject({
   documentId: z.string().min(1),
-  elementId: z.string().min(1).optional(),
+  elementId: elementIdSchema.optional(),
   background: z
     .string()
     .regex(/^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i)

@@ -1,3 +1,4 @@
+import { elementIdSchema } from '@design-ai/design-schema';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { McpIdentity } from '../auth/access';
@@ -19,7 +20,7 @@ export function registerTaskTools(
         documentId: z.string().min(1),
         scope: z.union([
           z.literal('document'),
-          z.array(z.string().min(1)).min(1),
+          z.array(elementIdSchema).min(1),
         ]),
       }),
     },
