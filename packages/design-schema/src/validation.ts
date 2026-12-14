@@ -5,7 +5,7 @@ import {
   type Diagnostic,
   type DiagnosticCode,
 } from './diagnostics';
-import { isHexColor, isPlainObject } from './fields';
+import { HEX_COLOR_PATTERN, isHexColor, isPlainObject } from './fields';
 import {
   dimensionModes,
   frameAlignItems,
@@ -22,6 +22,7 @@ import {
   resolveBoundField,
   resolveVariableValue,
   variableReferenceName,
+  VARIABLE_NAME_PATTERN,
 } from './variables';
 
 export const DESIGN_DOCUMENT_VERSION = 2 as const;
@@ -31,7 +32,7 @@ export const MAX_POLYGON_SIDES = 128;
 const nonNegativeNumberSchema = z.number().nonnegative();
 const positiveNumberSchema = z.number().positive();
 const unitIntervalSchema = z.number().min(0).max(1);
-const hexColorSchema = z.string().regex(/^#[\da-f]{6}(?:[\da-f]{2})?$/i);
+const hexColorSchema = z.string().regex(/^#[\da-fA-F]{6}(?:[\da-fA-F]{2})?$/);
 const rawChildrenSchema = z.custom<unknown[]>(Array.isArray);
 
 type VariableReference = `$${string}`;
@@ -151,7 +152,7 @@ function createElementSchema<Identity extends { id?: typeof elementIdSchema }>(
       });
     }
   });
-  const uniforms = jsonRecord(uniformName, uniform);
+  const uniforms = jsonRecord(uniformName.meta({ pattern: '\\S' }), uniform);
   const gradientLayer = { type: z.literal('gradient'), opacity: fillOpacity };
   const fillLayer = z.discriminatedUnion('type', [
     z.strictObject({
@@ -397,6 +398,69 @@ export function elementPropertyFields(type?: DesignElement['type']) {
   return shape;
 }
 
+// The runtime parser walks children iteratively. JSON Schema represents
+// the same recursion by reference, including the identity rule at every level.
+function treeStructure(nodes: typeof elementSchema | typeof inputNodeSchema) {
+  const [frame, ...leaves] = nodes.options;
+  const tree: z.ZodType = z.lazy(() => z.union([container, ...leaves]));
+  const container = z.strictObject({
+    ...frame.shape,
+    children: z.array(tree).optional(),
+  });
+  return { tree, container };
+}
+
+export const elementInputStructure = treeStructure(inputNodeSchema).tree;
+const complete = treeStructure(elementSchema);
+
+const representCustomField: z.core.UnrepresentableHandler<z.core.$ZodTypes> = ({
+  zodSchema,
+}) => {
+  if (zodSchema === variableReferenceSchema) {
+    return {
+      type: 'string',
+      pattern: '^\\$' + VARIABLE_NAME_PATTERN.source.slice(1),
+    };
+  }
+  if (zodSchema === variableColorSchema) {
+    return { type: 'string', pattern: HEX_COLOR_PATTERN.source };
+  }
+  // jsonRecord uses Maps internally to validate arbitrary JSON keys.
+  if (zodSchema instanceof z.ZodMap) {
+    const options = {
+      target: 'draft-7',
+      io: 'input',
+      unrepresentable: representCustomField,
+    } as const;
+    return {
+      type: 'object',
+      propertyNames: z.toJSONSchema(zodSchema.keyType, options),
+      additionalProperties: z.toJSONSchema(zodSchema.valueType, options),
+    };
+  }
+};
+
+/** JSON representation of the same field constraints used for v2 validation. */
+export function designJsonSchema(schema: z.ZodType) {
+  return z.toJSONSchema(schema, {
+    target: 'draft-7',
+    io: 'input',
+    reused: 'ref',
+    unrepresentable: representCustomField,
+    override: ({ zodSchema, jsonSchema }) => {
+      if (zodSchema === elementIdSchema) jsonSchema.pattern = '\\S';
+    },
+  });
+}
+
+export function describeDesignElement(type: DesignElement['type']) {
+  if (type === 'frame') return designJsonSchema(complete.container);
+  const element = elementSchema.options.find(
+    (option) => option.shape.type.value === type,
+  )!;
+  return designJsonSchema(element);
+}
+
 /** Describes replaceable properties; document validation remains authoritative. */
 export function describeElementProperties(type: DesignElement['type']) {
   const shape = elementPropertyFields(type);
@@ -433,20 +497,24 @@ function jsonRecord<Value extends z.ZodType>(
     .transform((entries) => Object.fromEntries(entries));
 }
 
+const variableColorSchema = z.custom<string>(isHexColor);
 const variablesSchema = jsonRecord(
-  z.string().superRefine((name, context) => {
-    if (!isVariableName(name)) {
-      context.addIssue({
-        code: 'custom',
-        params: { diagnosticCode: DiagnosticCodes.invalidVariableName },
-        message: '变量名必须由小写字母或数字分段组成，分段之间用单连字符连接',
-      });
-    }
-  }),
+  z
+    .string()
+    .superRefine((name, context) => {
+      if (!isVariableName(name)) {
+        context.addIssue({
+          code: 'custom',
+          params: { diagnosticCode: DiagnosticCodes.invalidVariableName },
+          message: '变量名必须由小写字母或数字分段组成，分段之间用单连字符连接',
+        });
+      }
+    })
+    .meta({ pattern: VARIABLE_NAME_PATTERN.source }),
   z.discriminatedUnion('type', [
     z.strictObject({
       type: z.literal('color'),
-      value: z.custom<string>(isHexColor),
+      value: variableColorSchema,
     }),
     z.strictObject({ type: z.literal('number'), value: z.number() }),
     z.strictObject({ type: z.literal('string'), value: z.string() }),
@@ -470,6 +538,12 @@ const documentSchema = z.strictObject({
   ).optional(),
 });
 export type DesignDocument = z.infer<typeof documentSchema>;
+
+export function describeDesignDocument() {
+  return designJsonSchema(
+    documentSchema.extend({ children: z.array(complete.tree) }),
+  );
+}
 export type ValidationResult =
   { ok: true; document: DesignDocument } | { ok: false; errors: Diagnostic[] };
 

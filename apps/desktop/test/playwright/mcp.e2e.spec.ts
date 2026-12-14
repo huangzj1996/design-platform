@@ -39,6 +39,22 @@ test('外部访问默认关闭，仍可通过本机地址用内部凭据查询�
     );
     const result = await client.callTool({ name: 'get_schema', arguments: {} });
     expect(result.structuredContent).toMatchObject({ version: 2 });
+    const details = await client.callTool({
+      name: 'get_schema',
+      arguments: { elementTypes: ['text'], operations: ['insert'] },
+    });
+    expect(details.structuredContent).toMatchObject({
+      elements: {
+        text: {
+          schema: { required: expect.arrayContaining(['id', 'textStyle']) },
+        },
+      },
+      operations: {
+        insert: {
+          examples: [{ operations: [{ type: 'insert', parentId: null }] }],
+        },
+      },
+    });
   } finally {
     await client.close();
   }

@@ -452,6 +452,9 @@ importers:
       '@design-ai/design-schema':
         specifier: workspace:*
         version: link:../design-schema
+      '@design-ai/design-tools':
+        specifier: workspace:*
+        version: link:../design-tools
       '@modelcontextprotocol/node':
         specifier: ^2.1.2
         version: 2.1.2(@modelcontextprotocol/server@2.5.0)
@@ -462,9 +465,15 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@design-ai/editor-core':
+        specifier: workspace:*
+        version: link:../editor-core
       '@modelcontextprotocol/client':
         specifier: ^2.5.0
         version: 2.5.0
+      ajv:
+        specifier: ^8.20.0
+        version: 8.20.0
       tsdown:
         specifier: 0.22.9
         version: 0.22.9(tsx@4.23.15)(typescript@6.0.3)

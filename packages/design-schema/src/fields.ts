@@ -6,7 +6,7 @@ import {
 import { dimensionModes } from './layout-values';
 import type { FieldValidator, VariableType } from './types';
 
-const HEX_COLOR_PATTERN =
+export const HEX_COLOR_PATTERN =
   /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 
 export function isPlainObject(
