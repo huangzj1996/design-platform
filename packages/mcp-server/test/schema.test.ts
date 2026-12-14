@@ -1,7 +1,4 @@
-import {
-  Client,
-  StreamableHTTPClientTransport,
-} from '@modelcontextprotocol/client';
+import type { Client } from '@modelcontextprotocol/client';
 import { validateDesignDocument } from '@design-ai/design-schema';
 import { applyDesignOperationBatch } from '@design-ai/design-tools';
 import {
@@ -11,16 +8,15 @@ import {
 import Ajv from 'ajv';
 import { beforeAll, expect, it } from 'vitest';
 import { startMcpServer } from '../src';
+import { connectClient } from './client-fixture';
 
-const client = new Client({ name: 'schema', version: '1' });
+let client: Client;
 beforeAll(async () => {
   const service = await startMcpServer({ preferredPort: 0 });
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(service.address), {
-      requestInit: {
-        headers: { Authorization: `Bearer ${service.internalToken}` },
-      },
-    }),
+  client = await connectClient(
+    service.address,
+    service.internalToken,
+    'schema',
   );
   return async () => {
     await client.close();

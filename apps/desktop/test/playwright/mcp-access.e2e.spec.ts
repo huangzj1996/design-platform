@@ -1,7 +1,5 @@
-import {
-  Client,
-  StreamableHTTPClientTransport,
-} from '@modelcontextprotocol/client';
+import type { Client } from '@modelcontextprotocol/client';
+import { enableAccess, grantDirectory, connectClient } from './mcp-client';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test } from './desktop';
@@ -9,22 +7,11 @@ import { expect, test } from './desktop';
 test('设置页的外部客户端授权在重启后仍可用，撤权只影响对应客户端', async ({
   desktop,
 }) => {
-  const tokens: string[] = [];
-  await desktop.page.getByRole('button', { name: 'MCP 设置' }).click();
-  await desktop.page.getByRole('switch').click();
-  for (const name of ['设计工具', '校对工具']) {
-    await desktop.page.getByRole('textbox', { name: '客户端名称' }).fill(name);
-    await desktop.page.getByRole('button', { name: '添加客户端' }).click();
-    const region = desktop.page.getByRole('region', { name });
-    tokens.push(await region.locator('code').innerText());
-    await region.getByRole('button', { name: '我已保存' }).click();
-    await region.getByRole('button', { name: '添加项目目录' }).click();
-    await expect(region.getByRole('combobox')).toHaveValue('read');
-    if (name === '设计工具') {
-      await region.getByRole('combobox').selectOption('read-write');
-      await expect(region.getByRole('combobox')).toHaveValue('read-write');
-    }
-  }
+  const { settings: initial } = await enableAccess(desktop.page);
+  const tokens = [
+    await grantDirectory(initial, '设计工具', 'read-write'),
+    await grantDirectory(initial, '校对工具', 'read'),
+  ];
   await desktop.close();
   const { profile } = desktop;
   const saved = await readFile(path.join(profile, 'mcp-settings.json'), 'utf8');
@@ -39,13 +26,7 @@ test('设置页的外部客户端授权在重启后仍可用，撤权只影响�
     await expect(settings.locator('code')).toHaveCount(1);
     const address = new URL(await settings.locator('code').innerText());
     for (const token of tokens) {
-      const client = new Client({ name: 'tester', version: '1' });
-      clients.push(client);
-      await client.connect(
-        new StreamableHTTPClientTransport(address, {
-          requestInit: { headers: { authorization: 'Bearer ' + token } },
-        }),
-      );
+      clients.push(await connectClient(address, token));
     }
     const list = async (client: Client) =>
       (await client.callTool({ name: 'list_directories', arguments: {} }))

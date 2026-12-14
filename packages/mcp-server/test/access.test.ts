@@ -8,21 +8,14 @@ import {
 } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
-import {
-  Client,
-  StreamableHTTPClientTransport,
-} from '@modelcontextprotocol/client';
+import type { Client } from '@modelcontextprotocol/client';
 import { expect, it, onTestFinished } from 'vitest';
 import { McpAccess, startMcpServer } from '../src';
+import { connectClient } from './client-fixture';
 
 async function connect(address: string, token: string) {
-  const client = new Client({ name: 'same-name', version: '1' });
+  const client = await connectClient(address, token, 'same-name');
   onTestFinished(() => client.close());
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(address), {
-      requestInit: { headers: { Authorization: 'Bearer ' + token } },
-    }),
-  );
   return client;
 }
 

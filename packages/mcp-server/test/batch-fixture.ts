@@ -6,12 +6,9 @@ import {
   createEditorSession,
 } from '@design-ai/editor-core';
 import { createDesignBatchSubmitter } from '@design-ai/design-tools';
-import {
-  Client,
-  StreamableHTTPClientTransport,
-} from '@modelcontextprotocol/client';
 import { onTestFinished } from 'vitest';
 import { McpAccess, startMcpServer } from '../src';
+import { connectClient, grantWriter } from './client-fixture';
 
 export const card = {
   type: 'insert',
@@ -24,9 +21,7 @@ export async function batchFixture(afterCommit?: () => Promise<void>) {
   const root = await mkdtemp(path.join(tmpdir(), 'batch-'));
   onTestFinished(() => rm(root, { force: true, recursive: true }));
   const access = new McpAccess();
-  const { id, token } = access.createClient('设计工具');
-  access.grant(id, root, 'read-write');
-  access.setEnabled(true);
+  const { token } = grantWriter(access, root, '设计工具');
   const session = createEditorSession(createBlankDocument());
   const service = await startMcpServer({
     preferredPort: 0,
@@ -60,13 +55,8 @@ export async function batchFixture(afterCommit?: () => Promise<void>) {
     },
   });
   onTestFinished(() => service.close());
-  const client = new Client({ name: 'batch', version: '1' });
+  const client = await connectClient(service.address, token, 'batch');
   onTestFinished(() => client.close());
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(service.address), {
-      requestInit: { headers: { Authorization: 'Bearer ' + token } },
-    }),
-  );
   const call = async (name: string, args: Record<string, unknown>) =>
     (await client.callTool({ name, arguments: args }))
       .structuredContent as Record<string, unknown>;

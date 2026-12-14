@@ -1,33 +1,16 @@
-import {
-  Client,
-  StreamableHTTPClientTransport,
-} from '@modelcontextprotocol/client';
+import { enableAccess, grantDirectory, connectClient } from './mcp-client';
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './desktop';
-
-async function grantAccess(page: Page) {
-  await page.getByRole('button', { name: 'MCP 设置' }).click();
-  const settings = page.getByRole('dialog', { name: 'MCP 设置' });
-  await settings.getByRole('switch').click();
-  await settings.getByRole('textbox', { name: '客户端名称' }).fill('商城设计');
-  await settings.getByRole('button', { name: '添加客户端' }).click();
-  const region = settings.getByRole('region', { name: '商城设计' });
-  const token = await region.locator('code').innerText();
-  await region.getByRole('button', { name: '我已保存' }).click();
-  await region.getByRole('button', { name: '添加项目目录' }).click();
-  await region.getByRole('combobox').selectOption('read-write');
-  await expect(region.getByRole('combobox')).toHaveValue('read-write');
-  return token;
-}
 
 test('登录卡片从后台创建到手动接手，重开保留样式和标题', async ({
   desktop,
 }) => {
   test.setTimeout(60000);
   const { projectDir } = desktop;
-  const token = await grantAccess(desktop.page);
+  const { settings } = await enableAccess(desktop.page);
+  const token = await grantDirectory(settings, '商城设计', 'read-write');
   // Only the shopping project was granted. Create A in a different folder.
   const page = await desktop.restart({
     projectDir: path.join(projectDir, '..', 'other'),
@@ -51,13 +34,8 @@ async function loginCard(page: Page, token: string, projectDir: string) {
   const active = page.getByRole('tab', { name: '新建聊天', selected: true });
   await expect(active).toBeVisible();
 
-  const client = new Client({ name: 'login-card', version: '1' });
+  const client = await connectClient(address, token, 'login-card');
   try {
-    await client.connect(
-      new StreamableHTTPClientTransport(address, {
-        requestInit: { headers: { Authorization: 'Bearer ' + token } },
-      }),
-    );
     const tools = (await client.listTools()).tools.map((tool) => tool.name);
     expect(tools).toHaveLength(15);
     const called = new Set<string>();

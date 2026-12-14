@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test } from './desktop';
-import { connectReader } from './mcp-reader';
+import { connectReader } from './mcp-client';
 
 async function fixture(
   client: Client,

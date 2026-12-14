@@ -1,7 +1,4 @@
-import {
-  Client,
-  StreamableHTTPClientTransport,
-} from '@modelcontextprotocol/client';
+import { enableAccess, grantDirectory, connectClient } from './mcp-client';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test } from './desktop';
@@ -9,26 +6,11 @@ import { expect, test } from './desktop';
 test('客户端在授权空目录创建首份设计稿，桌面端可直接打开', async ({
   desktop: { app, page, projectDir },
 }) => {
-  await page.getByRole('button', { name: 'MCP 设置' }).click();
-  const settings = page.getByRole('dialog', { name: 'MCP 设置' });
-  await settings.getByRole('switch').click();
-  await settings.getByRole('textbox', { name: '客户端名称' }).fill('设计工具');
-  await settings.getByRole('button', { name: '添加客户端' }).click();
-  const region = settings.getByRole('region', { name: '设计工具' });
-  const token = await region.locator('code').innerText();
-  await region.getByRole('button', { name: '我已保存' }).click();
-  await region.getByRole('button', { name: '添加项目目录' }).click();
-  await region.getByRole('combobox').selectOption('read-write');
-  await expect(region.getByRole('combobox')).toHaveValue('read-write');
-  const address = new URL(await settings.locator('code').innerText());
-  const client = new Client({ name: 'tester', version: '1' });
+  const { settings, address } = await enableAccess(page);
+  const token = await grantDirectory(settings, '设计工具', 'read-write');
+  const client = await connectClient(address, token);
   const file = path.join(projectDir, '登录.json');
   try {
-    await client.connect(
-      new StreamableHTTPClientTransport(address, {
-        requestInit: { headers: { Authorization: 'Bearer ' + token } },
-      }),
-    );
     expect(await readdir(projectDir)).toEqual([]);
     const list = await client.callTool({
       name: 'list_directories',

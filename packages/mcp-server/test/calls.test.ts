@@ -1,9 +1,6 @@
-import {
-  Client,
-  StreamableHTTPClientTransport,
-} from '@modelcontextprotocol/client';
 import { expect, it } from 'vitest';
 import { McpAccess, startMcpServer } from '../src';
+import { connectClient } from './client-fixture';
 import { batchFixture, card } from './batch-fixture';
 
 async function connect(name = '校对工具') {
@@ -11,12 +8,7 @@ async function connect(name = '校对工具') {
   access.setEnabled(true);
   const { token } = access.createClient(name);
   const service = await startMcpServer({ preferredPort: 0, access });
-  const client = new Client({ name: 'untrusted', version: '1' });
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(service.address), {
-      requestInit: { headers: { authorization: 'Bearer ' + token } },
-    }),
-  );
+  const client = await connectClient(service.address, token, 'untrusted');
   return {
     client,
     service,

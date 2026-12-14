@@ -1,7 +1,5 @@
-import {
-  Client,
-  StreamableHTTPClientTransport,
-} from '@modelcontextprotocol/client';
+import type { Client } from '@modelcontextprotocol/client';
+import { enableAccess, grantDirectory, connectClient } from './mcp-client';
 import { expect, test } from './desktop';
 import type { Page } from '@playwright/test';
 import { TASK_CAN_PUBLISH } from '../../src/electron-preload/tasks';
@@ -16,35 +14,18 @@ import {
 import path from 'node:path';
 
 async function setup(page: Page) {
-  await page.getByRole('button', { name: 'MCP 设置' }).click();
-  const settings = page.getByRole('dialog', { name: 'MCP 设置' });
-  await settings.getByRole('switch').click();
-  const address = new URL(await settings.locator('code').innerText());
+  const { settings, address } = await enableAccess(page);
   const clients: Client[] = [];
-  async function connect(name: string, writable: boolean) {
-    await settings.getByRole('textbox', { name: '客户端名称' }).fill(name);
-    await settings.getByRole('button', { name: '添加客户端' }).click();
-    const region = settings.getByRole('region', { name });
-    const token = await region.locator('code').innerText();
-    await region.getByRole('button', { name: '我已保存' }).click();
-    await region.getByRole('button', { name: '添加项目目录' }).click();
-    if (writable) await region.getByRole('combobox').selectOption('read-write');
-    await expect(region.getByRole('combobox')).toHaveValue(
-      writable ? 'read-write' : 'read',
-    );
-    const client = new Client({ name, version: '1' });
+  async function connect(name: string, permission: 'read' | 'read-write') {
+    const token = await grantDirectory(settings, name, permission);
+    const client = await connectClient(address, token, name);
     clients.push(client);
-    await client.connect(
-      new StreamableHTTPClientTransport(address, {
-        requestInit: { headers: { Authorization: 'Bearer ' + token } },
-      }),
-    );
     return (name: string, args: Record<string, unknown> = {}) =>
       client.callTool({ name, arguments: args });
   }
   const close = () => Promise.all(clients.map((client) => client.close()));
   try {
-    const owner = await connect('设计工具', true);
+    const owner = await connect('设计工具', 'read-write');
     const { directories } = (await owner('list_directories'))
       .structuredContent as { directories: { id: string }[] };
     const { documentId } = (
@@ -84,7 +65,7 @@ test('撤销目录写入权保留已发布的批次，拒绝准备中、排队�
 }) => {
   const { owner, documentId, connect, settings, close } = await setup(page);
   try {
-    const other = await connect('校对工具', true);
+    const other = await connect('校对工具', 'read-write');
     const begin = { documentId, scope: 'document' };
     const { taskId } = (await owner('begin_task', begin)).structuredContent as {
       taskId: string;
@@ -455,7 +436,7 @@ test('批次发布后其他客户端立即读到已提交的设计稿', async ({
 }) => {
   const { owner, documentId, connect, settings, close } = await setup(page);
   try {
-    const other = await connect('校对工具', true);
+    const other = await connect('校对工具', 'read-write');
     const { taskId } = (
       await owner('begin_task', { documentId, scope: 'document' })
     ).structuredContent as { taskId: string };
@@ -726,7 +707,7 @@ test('后台写入任务独占指定稿，仅所属客户端可结束，调用�
 }) => {
   const { owner, documentId, connect, settings, close } = await setup(page);
   try {
-    const other = await connect('校对工具', false);
+    const other = await connect('校对工具', 'read');
     const begin = { documentId, scope: 'document' };
     expect((await other('begin_task', begin)).isError).toBe(true);
     expect((await owner('begin_task', { documentId })).isError).toBe(true);

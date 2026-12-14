@@ -11,10 +11,6 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseDesignDocument } from '@design-ai/design-schema';
-import {
-  Client,
-  StreamableHTTPClientTransport,
-} from '@modelcontextprotocol/client';
 import { expect, it, onTestFinished } from 'vitest';
 import {
   McpAccess,
@@ -22,6 +18,7 @@ import {
   type McpHost,
   WriteResultUnknown,
 } from '../src';
+import { connectClient, grantWriter } from './client-fixture';
 
 const blank = '{"version":2,"children":[]}';
 
@@ -34,9 +31,7 @@ async function fixture(
   const project = path.join(root, '商城');
   await mkdir(project);
   const access = new McpAccess();
-  const { id, token } = access.createClient('设计师');
-  access.grant(id, project, 'read-write');
-  access.setEnabled(true);
+  const { id, token } = grantWriter(access, project, '设计师');
   const open: string[] = [];
   const service = await startMcpServer({
     preferredPort: 0,
@@ -46,13 +41,8 @@ async function fixture(
     renderScreenshot,
   });
   onTestFinished(() => service.close());
-  const client = new Client({ name: 'search', version: '1' });
+  const client = await connectClient(service.address, token, 'search');
   onTestFinished(() => client.close());
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(service.address), {
-      requestInit: { headers: { Authorization: 'Bearer ' + token } },
-    }),
-  );
   async function search(args: Record<string, unknown> = {}) {
     const result = await client.callTool({
       name: 'search_documents',

@@ -1,7 +1,4 @@
-import {
-  Client,
-  StreamableHTTPClientTransport,
-} from '@modelcontextprotocol/client';
+import { connectClient } from './mcp-client';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer, type Server } from 'node:net';
@@ -26,13 +23,8 @@ test('外部访问默认关闭，仍可通过本机地址用内部凭据查询�
       }
     ).internalMcpToken(),
   );
-  const client = new Client({ name: 'desktop-test', version: '1' });
+  const client = await connectClient(new URL(address), token, 'desktop-test');
   try {
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(address), {
-        requestInit: { headers: { authorization: `Bearer ${token}` } },
-      }),
-    );
     expect((await client.listTools()).tools.map((tool) => tool.name)).toContain(
       'get_schema',
     );

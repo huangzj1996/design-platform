@@ -1,24 +1,18 @@
-import {
-  Client,
-  StreamableHTTPClientTransport,
-} from '@modelcontextprotocol/client';
 import { expect, it } from 'vitest';
 import { startMcpServer } from '../src';
+import { connectClient } from './client-fixture';
 
 it('lets the internal client discover the DSL without opening a design', async ({
   onTestFinished,
 }) => {
   const service = await startMcpServer({ preferredPort: 0 });
   onTestFinished(() => service.close());
-  const client = new Client({ name: 'editor', version: '1' });
-  onTestFinished(() => client.close());
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(service.address), {
-      requestInit: {
-        headers: { Authorization: `Bearer ${service.internalToken}` },
-      },
-    }),
+  const client = await connectClient(
+    service.address,
+    service.internalToken,
+    'editor',
   );
+  onTestFinished(() => client.close());
   expect((await client.listTools()).tools.map((tool) => tool.name)).toContain(
     'get_schema',
   );

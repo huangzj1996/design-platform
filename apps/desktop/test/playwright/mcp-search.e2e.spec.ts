@@ -2,7 +2,7 @@ import type { Client } from '@modelcontextprotocol/client';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test } from './desktop';
-import { connectReader } from './mcp-reader';
+import { connectReader } from './mcp-client';
 
 test('get_variables 只读取参考元素绑定，可选隐藏后代，保留未打开的原稿', async ({
   desktop: { page, projectDir },

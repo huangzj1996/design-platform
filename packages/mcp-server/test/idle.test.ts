@@ -9,12 +9,9 @@ import {
   applyDesignOperationBatch,
   createDesignBatchSubmitter,
 } from '@design-ai/design-tools';
-import {
-  Client,
-  StreamableHTTPClientTransport,
-} from '@modelcontextprotocol/client';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { McpAccess, startMcpServer } from '../src';
+import { connectClient, grantWriter } from './client-fixture';
 
 const minute = 60_000;
 const card = {
@@ -34,9 +31,7 @@ async function setup(
   const directory = await mkdtemp(path.join(tmpdir(), 'idle-'));
   onTestFinished(() => rm(directory, { recursive: true, force: true }));
   const access = new McpAccess(undefined, directory);
-  const owner = access.createClient('设计师');
-  access.grant(owner.id, directory, 'read-write');
-  access.setEnabled(true);
+  const owner = grantWriter(access, directory, '设计师');
   const sessions = new Map<string, EditorSession>();
   const service = await startMcpServer({
     preferredPort: 0,
@@ -83,13 +78,8 @@ async function setup(
   });
   onTestFinished(() => service.close());
   async function connect(address: string, token: string) {
-    const client = new Client({ name: 'editor', version: '1' });
+    const client = await connectClient(address, token, 'editor');
     onTestFinished(() => client.close());
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(address), {
-        requestInit: { headers: { Authorization: 'Bearer ' + token } },
-      }),
-    );
     const call = (name: string, args: Record<string, unknown>) =>
       client.callTool({ name, arguments: args }, { timeout: 60 * minute });
     return { call, client };
