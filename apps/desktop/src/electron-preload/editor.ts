@@ -7,6 +7,13 @@ export const RENAME_REQUEST = 'design-ai:rename-request';
 export const RENAME_COMMIT = 'design-ai:rename-commit';
 export const RENAME_RESPONSE = 'design-ai:rename-response';
 
+export interface EditorSessionTarget {
+  readonly windowId: string;
+  /** Window-local tab identity, stable across renames. */
+  readonly documentId: string;
+  readonly sessionId: string;
+}
+
 export interface EditorWorkspace {
   windowId: string;
   tabs: {
@@ -17,6 +24,7 @@ export interface EditorWorkspace {
   }[];
 }
 
+/** Renames also apply to unopened documents and tabs still loading. */
 export interface RenameTarget {
   windowId: string;
   documentId: string | null;
@@ -39,12 +47,7 @@ export interface RenameRequest {
 export interface EditorRequest {
   requestId: string;
   command: 'read-session';
-  payload: {
-    windowId: string;
-    documentId: string;
-    sessionId: string;
-    filePath: string;
-  };
+  payload: EditorSessionTarget & { filePath: string };
 }
 
 export type EditorResponse = EditorRequest &

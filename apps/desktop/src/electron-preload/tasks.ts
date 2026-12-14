@@ -1,31 +1,30 @@
 import type { DesignDocument } from '@design-ai/design-schema';
 import type { DesignOperationResponse } from '@design-ai/design-tools';
 import type { TaskInput } from '@design-ai/mcp-server';
+import type { EditorSessionTarget } from './editor';
 
 export const TASK_REQUEST = 'design-ai:task-request';
 export const TASK_RESPONSE = 'design-ai:task-response';
 export const TASK_CAN_PUBLISH = 'design-ai:task-can-publish';
 
-export interface TaskBinding {
-  windowId: string;
+export interface TaskBinding extends EditorSessionTarget {
   taskId: string;
-  documentId: string;
-  sessionId: string;
 }
+
+// Begin may open a new tab. Timeout cleanup may precede its binding reply.
+type UnboundTask = Pick<TaskBinding, 'windowId' | 'taskId'> &
+  Partial<Pick<EditorSessionTarget, 'documentId' | 'sessionId'>>;
 
 export type TaskRequest = {
   requestId: string;
-  windowId: string;
-  taskId: string;
 } & (
   | ({
       command: 'begin-task';
-      documentId?: string;
-      sessionId?: string;
       document?: DesignDocument;
-    } & TaskInput)
+    } & TaskInput &
+      UnboundTask)
   | ({ command: 'batch-design'; operations: unknown[] } & TaskBinding)
-  | { command: 'end-task'; documentId?: string; sessionId?: string }
+  | ({ command: 'end-task' } & UnboundTask)
 );
 
 export type TaskResult =

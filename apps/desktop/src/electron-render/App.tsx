@@ -23,7 +23,10 @@ import {
 } from '@design-ai/editor-core';
 import { drawFrame } from '@design-ai/editor-core/leafer';
 import { useMcpEditor } from './mcp/useMcpEditor';
-import type { RenameListener } from '../electron-preload/editor';
+import type {
+  EditorSessionTarget,
+  RenameListener,
+} from '../electron-preload/editor';
 import { useMcpTasks } from './mcp/useMcpTasks';
 import type { DesignTaskInput } from '@design-ai/design-tools';
 import { CircleUser, Play } from 'lucide-react';
@@ -147,12 +150,7 @@ import {
   type WorkspaceState,
 } from './workspace';
 
-export interface LocalTaskTarget {
-  readonly windowId: string;
-  /** Window-local tab identity, stable across renames. */
-  readonly documentId: string;
-  readonly sessionId: string;
-}
+export type LocalTaskTarget = EditorSessionTarget;
 
 type LocalTaskInput = Pick<
   DesignTaskInput,
