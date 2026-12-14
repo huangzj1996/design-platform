@@ -72,6 +72,7 @@ export function registerScreenshotTool(
           incomplete: warnings.length > 0,
         }),
       );
+      if (response.isError) return response;
       return {
         ...response,
         content: [{ ...imageBlock, data }, ...response.content],

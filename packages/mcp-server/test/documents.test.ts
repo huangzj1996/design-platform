@@ -299,6 +299,37 @@ it('150 KiB 文案连同 MCP 文本副本按 256 KiB 分片，无损续读', asy
   expect(JSON.parse(json)).toMatchObject({ elements: children });
 });
 
+it('未加载稿的等长文案被替换后，拒绝用旧分片游标续读', async () => {
+  const { project, search, client } = await fixture();
+  const file = path.join(project, '长文.json');
+  const save = (content: string) =>
+    writeFile(
+      file,
+      JSON.stringify({
+        version: 2,
+        children: [{ id: 'a', type: 'text', textStyle: { content } }],
+      }),
+    );
+  await save('甲'.repeat(50 * 1024));
+  const { documentId } = (await search()).documents[0];
+  const read = (cursor?: unknown) =>
+    client.callTool({
+      name: 'batch_get',
+      arguments: { documentId, elementIds: ['a'], cursor },
+    });
+  const first = (await read()).structuredContent as { nextCursor: string };
+  expect(first).toMatchObject({
+    fragment: { last: false },
+    nextCursor: expect.any(String),
+  });
+  await save('乙'.repeat(50 * 1024));
+  const stale = await read(first.nextCursor);
+  expect(stale.isError).toBe(true);
+  expect(stale.structuredContent).toMatchObject({
+    error: { code: 'STALE_CURSOR' },
+  });
+});
+
 it('顶层元素摘要按 UTF-8 字节截断并可续读', async () => {
   const { project, search, client } = await fixture();
   const children = ['a', 'b'].map((id) => ({
