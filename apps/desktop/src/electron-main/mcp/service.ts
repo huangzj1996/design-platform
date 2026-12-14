@@ -12,11 +12,15 @@ import {
 
 let service: Promise<Awaited<ReturnType<typeof startMcpServer>> | null>;
 
-export function startDesktopMcp(projectDirectory: string) {
+export function startDesktopMcp(
+  projectDirectory: string,
+  openDocumentPaths: () => readonly string[],
+) {
   const file = path.join(app.getPath('userData'), 'mcp-settings.json');
   const access = new McpAccess(file, projectDirectory);
   service = startMcpServer({
     preferredPort: access.settings().preferredPort,
+    openDocumentPaths,
     access,
   }).catch(() => null);
   ipcMain.handle(GET_MCP_STATUS_CHANNEL, async (): Promise<McpStatus> => {

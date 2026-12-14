@@ -6,16 +6,21 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { registerSchemaTool } from '../tools/schema';
 import { McpAccess, type McpIdentity } from '../auth/access';
 import { registerDirectoryTool } from '../tools/directories';
+import { McpDocuments } from '../documents';
+import { registerDocumentTools } from '../tools/documents';
 
 export interface McpHost {
   preferredPort?: number;
   access?: McpAccess;
+  openDocumentPaths?: () => readonly string[];
 }
 
 export async function startMcpServer({
   preferredPort = 17890,
   access = new McpAccess(),
+  openDocumentPaths,
 }: McpHost = {}) {
+  const documents = new McpDocuments(access, openDocumentPaths);
   const internalToken = randomBytes(32).toString('base64url');
   const http = createServer(async (request, response) => {
     if (request.url !== '/mcp') {
@@ -53,6 +58,7 @@ export async function startMcpServer({
     try {
       registerSchemaTool(server);
       registerDirectoryTool(server, access, identity);
+      registerDocumentTools(server, documents, identity);
       const transport = new NodeStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,

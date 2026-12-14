@@ -18,7 +18,7 @@ import { exportPageDescription } from './export-page-description';
 import { DesignFileSaver } from './save-design-file';
 import { saveLayerExport } from './save-layer-export';
 import { startDesktopMcp } from './mcp/service';
-import { SessionStore } from './session-store';
+import { parseSession, SessionStore } from './session-store';
 import {
   IMAGE_FILE_EXTENSIONS,
   copyImageAsset,
@@ -58,6 +58,7 @@ import {
 } from '../electron-preload/contract';
 
 const confirmedCloseWindows = new WeakSet<BrowserWindow>();
+let openDocumentPaths: string[] = [];
 const suggestions = new ElementSuggestionService();
 const suggestionSenders = new WeakSet<Electron.WebContents>();
 const TRASH_CONFIRMATION_RESPONSE = 1;
@@ -93,6 +94,12 @@ const createWindow = () => {
       preload: path.join(__dirname, 'preload.cjs'),
     },
   });
+
+  const clearOpenDocuments = () => {
+    openDocumentPaths = [];
+  };
+  mainWindow.webContents.on('render-process-gone', clearOpenDocuments);
+  mainWindow.webContents.on('destroyed', clearOpenDocuments);
 
   // The renderer flushes pending saves before the window is allowed to close.
   // A failed save keeps the window open and shows the retry entry.
@@ -344,9 +351,12 @@ const registerSessionHandlers = (sessionFilePath: string) => {
   const store = new SessionStore({ filePath: sessionFilePath });
 
   ipcMain.handle(LOAD_SESSION_CHANNEL, () => store.load());
-  ipcMain.handle(SAVE_SESSION_CHANNEL, (_event, session: unknown) =>
-    store.save(session),
-  );
+  ipcMain.handle(SAVE_SESSION_CHANNEL, (_event, session: unknown) => {
+    openDocumentPaths = parseSession(session).projects.map(
+      ({ filePath }) => filePath,
+    );
+    return store.save(session);
+  });
 };
 
 // Only the primary instance owns the editor and local service.
@@ -372,7 +382,7 @@ if (started || !app.requestSingleInstanceLock()) {
       process.env.DESIGN_AI_PROJECT_DIR,
       app.getPath('documents'),
     );
-    startDesktopMcp(projectDirectory);
+    startDesktopMcp(projectDirectory, () => openDocumentPaths);
     registerDesignFileHandlers(projectDirectory);
     registerSessionHandlers(
       path.join(app.getPath('userData'), 'design-session.json'),
