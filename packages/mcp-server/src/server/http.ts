@@ -119,7 +119,7 @@ export async function startMcpServer({
       const closed = once(http, 'close');
       http.close();
       http.closeAllConnections();
-      await closed;
+      await Promise.all([closed, tasks.close()]);
     },
   };
 }

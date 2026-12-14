@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { McpIdentity } from '../auth/access';
 import type { McpDocuments } from '../documents';
+import { registerBatchGet } from './batch-get';
 import { paginate, pagination } from './pagination';
 
 export function registerDocumentTools(
@@ -9,6 +10,7 @@ export function registerDocumentTools(
   documents: McpDocuments,
   identity: McpIdentity,
 ) {
+  registerBatchGet(server, documents, identity);
   server.registerTool(
     'get_editor_state',
     {
@@ -43,13 +45,12 @@ export function registerDocumentTools(
       // The selection can be larger than the set of top-level elements.
       // Page both arrays at the same offset so neither can bypass the cap.
       const rows = Math.max(selection.length, topLevelElements.length);
-      const start = Number(cursor ?? 0);
       const result = paginate<unknown, Record<string, unknown>>(
         selection.length > topLevelElements.length
           ? selection
           : topLevelElements,
         { limit: rows, cursor },
-        (page) => ({
+        (page, start) => ({
           documentId,
           name,
           revision,
