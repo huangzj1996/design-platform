@@ -130,29 +130,20 @@ it('改名时复查权限和实际文件，失败后原 ID、路径与同名文�
 });
 
 it('等待自动保存时撤销写权限，排队中的改名不会生效', async () => {
-  const queued = Promise.withResolvers<void>();
-  const saved = Promise.withResolvers<void>();
   const { access, id, project, client, search } = await fixture(
     async (_, __, commit) => {
-      queued.resolve();
-      await saved.promise;
+      const grant = access.settings().clients[0].directories[0];
+      access.setPermission(id, grant.id, 'read');
       await commit();
     },
   );
   await writeFile(path.join(project, '原稿.json'), blank);
   const { documentId } = (await search()).documents[0];
-  const request = client.callTool({
+  const result = await client.callTool({
     name: 'rename_document',
     arguments: { documentId, newName: '新稿' },
   });
-  await queued.promise;
-  access.setPermission(
-    id,
-    access.settings().clients[0].directories[0].id,
-    'read',
-  );
-  saved.resolve();
-  expect((await request).isError).toBe(true);
+  expect(result.isError).toBe(true);
   expect((await search()).documents).toMatchObject([
     { documentId, name: '原稿' },
   ]);
