@@ -5,7 +5,12 @@ import { McpAccess, startMcpServer } from '@design-ai/mcp-server';
 import { McpEditor } from './editor';
 import type { DesignFileSaver } from '../save-design-file';
 import { screenshotRenderer } from './screenshot';
-import { TASK_RESPONSE, type TaskResponse } from '../../electron-preload/tasks';
+import {
+  TASK_CAN_PUBLISH,
+  TASK_RESPONSE,
+  type TaskBinding,
+  type TaskResponse,
+} from '../../electron-preload/tasks';
 import {
   EDITOR_SYNC,
   EDITOR_RESPONSE,
@@ -46,6 +51,12 @@ export function bindMcpEditor(contents: Electron.WebContents) {
   });
   contents.on('render-process-gone', detach);
   contents.once('destroyed', detach);
+  contents.ipc.handle(
+    TASK_CAN_PUBLISH,
+    (event, binding: TaskBinding) =>
+      event.senderFrame === contents.mainFrame &&
+      editor.tasks.canPublish(event.sender, binding),
+  );
   contents.ipc.handle(
     RENAME_COMMIT,
     (event, requestId: string) =>

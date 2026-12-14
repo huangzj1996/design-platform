@@ -21,7 +21,7 @@ export class TaskBridge {
   private pending = new Map<string, Pending>();
   private active = new Map<
     string,
-    { binding: TaskBinding; onFinish(): void }
+    { binding: TaskBinding; onFinish(): void; canPublish(): boolean }
   >();
 
   sync(sender?: Sender, workspace?: EditorWorkspace) {
@@ -66,7 +66,20 @@ export class TaskBridge {
     );
   }
 
-  begin: BeginTask = async (input, load, onFinish) => {
+  canPublish(sender: Sender, binding: TaskBinding) {
+    const task = this.active.get(binding.taskId);
+    return (
+      sender === this.sender &&
+      !!task &&
+      task.binding.windowId === binding.windowId &&
+      task.binding.documentId === binding.documentId &&
+      task.binding.sessionId === binding.sessionId &&
+      this.matches(binding) &&
+      task.canPublish()
+    );
+  }
+
+  begin: BeginTask = async (input, load, onFinish, canPublish) => {
     const { sender, workspace } = this;
     if (!sender || !workspace) throw new Error('编辑器尚未就绪');
     const { windowId } = workspace;
@@ -93,9 +106,21 @@ export class TaskBridge {
     };
     const { binding, revision } = await this.send(sender, request);
     if (!this.matches(binding)) throw new Error('TASK_INACTIVE');
-    this.active.set(taskId, { binding, onFinish });
+    this.active.set(taskId, { binding, onFinish, canPublish });
     return {
       revision,
+      submit: async (operations) => {
+        if (!this.active.has(taskId) || !this.matches(binding))
+          throw new Error('TASK_INACTIVE');
+        const { batch } = await this.send(sender, {
+          ...binding,
+          command: 'batch-design',
+          requestId: randomUUID(),
+          operations,
+        });
+        if (!batch) throw new Error('TASK_INACTIVE');
+        return batch;
+      },
       end: async () => {
         if (!this.matches(binding)) throw new Error('TASK_INACTIVE');
         await this.send(sender, {
@@ -118,9 +143,24 @@ export class TaskBridge {
         };
         const timer = setTimeout(() => {
           this.pending.delete(request.requestId);
-          reject(new Error('编辑器请求超时'));
-          // A delayed begin may still take the lock. Cancel only its unique writer.
-          if (request.command === 'begin-task' && sender === this.sender) {
+          const batch = request.command === 'batch-design';
+          reject(
+            new Error(
+              batch
+                ? 'BATCH_RESULT_UNKNOWN 批次提交结果未定，请重新读取设计稿'
+                : '编辑器请求超时',
+            ),
+          );
+          if (batch) {
+            const task = this.active.get(request.taskId);
+            this.active.delete(request.taskId);
+            task?.onFinish();
+            for (const entry of this.pending.values()) {
+              if (entry.request.taskId === request.taskId) entry.finish();
+            }
+          }
+          // Both a delayed begin and an unacknowledged batch may hold the lock.
+          if (request.command !== 'end-task' && sender === this.sender) {
             const { windowId, taskId } = request;
             try {
               sender.send(TASK_REQUEST, {

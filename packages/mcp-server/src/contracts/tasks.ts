@@ -1,4 +1,5 @@
 import type { DesignDocument } from '@design-ai/design-schema';
+import type { DesignOperationResponse } from '@design-ai/design-tools';
 
 export interface TaskInput {
   taskId: string;
@@ -10,6 +11,7 @@ export interface TaskInput {
 /** A handle to one particular writer, never the current tab or current writer. */
 export interface TaskSession {
   revision: number;
+  submit(operations: unknown[]): Promise<DesignOperationResponse>;
   end(): Promise<void>;
 }
 
@@ -17,4 +19,5 @@ export type BeginTask = (
   input: TaskInput,
   load: () => Promise<DesignDocument>,
   onFinish: () => void,
+  canPublish: () => boolean,
 ) => Promise<TaskSession>;

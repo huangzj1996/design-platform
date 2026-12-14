@@ -1,5 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { TASK_REQUEST, TASK_RESPONSE, type TaskRequest } from './tasks';
+import {
+  TASK_CAN_PUBLISH,
+  TASK_REQUEST,
+  TASK_RESPONSE,
+  type TaskRequest,
+} from './tasks';
 import {
   SCREENSHOT_REQUEST,
   type ScreenshotRequest,
@@ -42,6 +47,7 @@ import {
 } from './contract';
 
 const api: DesignAiApi = {
+  canPublishTask: (binding) => ipcRenderer.invoke(TASK_CAN_PUBLISH, binding),
   onDocumentRename: (listener) => {
     const receive = async (
       _event: Electron.IpcRendererEvent,
@@ -94,15 +100,23 @@ const api: DesignAiApi = {
     };
   },
   onTaskRequest: (listener) => {
-    const receive = (
+    const receive = async (
       _event: Electron.IpcRendererEvent,
       request: TaskRequest,
     ) => {
       const { requestId, command, windowId, taskId } = request;
-      if (command !== 'begin-task' && command !== 'end-task') return;
+      if (
+        command !== 'begin-task' &&
+        command !== 'end-task' &&
+        command !== 'batch-design'
+      )
+        return;
       const header = { requestId, command, windowId, taskId };
       try {
-        ipcRenderer.send(TASK_RESPONSE, { ...header, ...listener(request) });
+        ipcRenderer.send(TASK_RESPONSE, {
+          ...header,
+          ...(await listener(request)),
+        });
       } catch {
         ipcRenderer.send(TASK_RESPONSE, { ...header, error: 'TASK_INACTIVE' });
       }
