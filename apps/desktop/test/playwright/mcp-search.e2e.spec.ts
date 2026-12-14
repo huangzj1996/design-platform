@@ -31,6 +31,90 @@ async function connectReader(page: Page) {
   return client;
 }
 
+test('get_variables 只读取参考元素绑定，可选隐藏后代，保留未打开的原稿', async ({
+  desktop: { page, projectDir },
+}) => {
+  const client = await connectReader(page);
+  try {
+    const button = {
+      primary: { type: 'color', value: '#1677FF' },
+      inset: { type: 'number', value: 12 },
+      border: { type: 'color', value: '#112233' },
+    };
+    const label = { type: 'string', value: '$literal' };
+    const data = JSON.stringify({
+      version: 2,
+      variables: {
+        ...button,
+        label,
+        literal: { type: 'string', value: '文案' },
+        other: { type: 'string', value: '无关' },
+      },
+      children: [
+        {
+          type: 'frame',
+          id: 'button',
+          width: 200,
+          height: 60,
+          context: '$literal',
+          name: '\\$literal',
+          fill: [{ type: 'color', color: '$primary' }],
+          stroke: { fill: [{ type: 'color', color: '$border' }] },
+          padding: ['$inset', '$inset'],
+          children: [
+            {
+              type: 'text',
+              id: 'title',
+              enabled: false,
+              name: '普通 $literal 文案',
+              textStyle: { content: '$label' },
+            },
+          ],
+        },
+        {
+          type: 'rectangle',
+          id: 'aside',
+          name: '$other',
+          width: 24,
+          height: 24,
+        },
+      ],
+    });
+    const file = path.join(projectDir, '参考按钮.json');
+    await writeFile(file, data);
+    const search = await client.callTool({
+      name: 'search_documents',
+      arguments: { query: '参考按钮' },
+    });
+    const { documents } = search.structuredContent as {
+      documents: { documentId: string }[];
+    };
+    const { documentId } = documents[0];
+    async function read(elementIds: string[], includeDescendants?: boolean) {
+      const response = await client.callTool({
+        name: 'get_variables',
+        arguments: { documentId, elementIds, includeDescendants },
+      });
+      expect(response.isError, JSON.stringify(response.content)).toBeFalsy();
+      return (response.structuredContent as { variables: unknown }).variables;
+    }
+    expect(await read(['button'])).toEqual(button);
+    expect(await read(['button'], true)).toEqual({ ...button, label });
+    expect(await read(['title', 'button'])).toEqual({ ...button, label });
+    const state = await client.callTool({
+      name: 'get_editor_state',
+      arguments: { documentId },
+    });
+    expect(state.structuredContent).toMatchObject({
+      isOpen: false,
+      revision: 0,
+    });
+    expect(await readFile(file, 'utf8')).toBe(data);
+  } finally {
+    await client.close();
+  }
+});
+
 test('搜索与读取已提交的设计稿状态，切换标签或输入草稿不改变查询目标', async ({
   desktop: { page, projectDir },
 }) => {
@@ -93,6 +177,15 @@ test('搜索与读取已提交的设计稿状态，切换标签或输入草稿�
       expect(response.structuredContent).toMatchObject({
         revision: 1,
         elements: [{ id, type: 'frame', width: 200, height: 140 }],
+      });
+      const bindings = await client.callTool({
+        name: 'get_variables',
+        arguments: { documentId: first.documentId, elementIds: [id] },
+      });
+      expect(bindings.structuredContent).toMatchObject({
+        revision: 1,
+        total: 0,
+        variables: {},
       });
     }
     expect(active).toMatchObject({

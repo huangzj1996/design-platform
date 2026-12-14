@@ -216,6 +216,95 @@ it('顶层元素摘要按 UTF-8 字节截断并可续读', async () => {
   });
 });
 
+it('get_variables 允许只读访问空变量表，撤掉该稿目录权限后拒绝原 ID', async () => {
+  const { project, root, search, client, access, id } = await fixture();
+  await writeFile(path.join(project, '空白稿.json'), blank);
+  const grant = access.settings().clients[0].directories[0];
+  access.setPermission(id, grant.id, 'read');
+  const { documentId } = (await search()).documents[0];
+  const read = () =>
+    client.callTool({ name: 'get_variables', arguments: { documentId } });
+  expect((await read()).structuredContent).toMatchObject({
+    variables: {},
+    total: 0,
+  });
+
+  const other = path.join(root, '另一项目');
+  await mkdir(other);
+  access.grant(id, other, 'read');
+  access.removeDirectory(id, grant.id);
+  expect((await read()).isError).toBe(true);
+});
+
+it('get_variables 保留四种变量定义，按名称集合、类型集合和模糊名称取交集', async () => {
+  const { project, search, client } = await fixture();
+  const variables = {
+    'button-color': { type: 'color', value: '#1677FF' },
+    'button-gap': { type: 'number', value: 0 },
+    'button-label': { type: 'string', value: '$title' },
+    'button-clip': { type: 'boolean', value: false },
+    title: { type: 'string', value: '标题' },
+  };
+  await writeFile(
+    path.join(project, '样式.json'),
+    JSON.stringify({ version: 2, variables, children: [] }),
+  );
+  const { documentId } = (await search()).documents[0];
+  async function read(filters = {}) {
+    const response = await client.callTool({
+      name: 'get_variables',
+      arguments: { documentId, ...filters },
+    });
+    expect(response.isError, JSON.stringify(response.content)).toBeFalsy();
+    return (response.structuredContent as { variables: unknown }).variables;
+  }
+  expect(await read()).toEqual(variables);
+  expect(
+    await read({
+      names: ['button-gap', 'button-label', 'button-clip', 'title'],
+      types: ['color', 'string', 'boolean'],
+      query: 'BUTTON',
+    }),
+  ).toEqual({
+    'button-label': variables['button-label'],
+    'button-clip': variables['button-clip'],
+  });
+});
+
+it('get_variables 按 UTF-8 字节数截断，续页可还原完整变量表', async () => {
+  const { project, search, client } = await fixture();
+  const variables = {
+    title: { type: 'string', value: '主'.repeat(45000) },
+    subtitle: { type: 'string', value: '副'.repeat(45000) },
+  };
+  await writeFile(
+    path.join(project, '长文.json'),
+    JSON.stringify({ version: 2, variables, children: [] }),
+  );
+  const { documentId } = (await search()).documents[0];
+  async function read(cursor?: string | null) {
+    const response = await client.callTool({
+      name: 'get_variables',
+      arguments: { documentId, cursor },
+    });
+    expect(response.isError).toBeFalsy();
+    expect(
+      Buffer.byteLength(JSON.stringify(response.structuredContent)),
+    ).toBeLessThanOrEqual(256 * 1024);
+    return response.structuredContent as {
+      variables: Record<string, unknown>;
+      nextCursor: string | null;
+      truncated: boolean;
+    };
+  }
+  const first = await read();
+  expect(first.truncated).toBe(true);
+  const last = await read(first.nextCursor);
+  expect(last.truncated).toBe(false);
+  expect(last.nextCursor).toBeNull();
+  expect({ ...first.variables, ...last.variables }).toEqual(variables);
+});
+
 it('batch_get 一次最多读取 50 个起点且拒绝非法深度', async () => {
   const { project, search, client } = await fixture();
   const children = Array.from({ length: 51 }, (_, i) => ({

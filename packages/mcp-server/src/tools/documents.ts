@@ -4,6 +4,7 @@ import type { McpIdentity } from '../auth/access';
 import type { McpDocuments } from '../documents';
 import { registerBatchGet } from './batch-get';
 import { paginate, pagination } from './pagination';
+import { registerVariablesTool } from './variables';
 
 export function registerDocumentTools(
   server: McpServer,
@@ -11,6 +12,7 @@ export function registerDocumentTools(
   identity: McpIdentity,
 ) {
   registerBatchGet(server, documents, identity);
+  registerVariablesTool(server, documents, identity);
   server.registerTool(
     'get_editor_state',
     {
