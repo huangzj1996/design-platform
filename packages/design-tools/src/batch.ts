@@ -35,13 +35,15 @@ import {
 // Copy every writable child list iteratively. v2 supports deeply nested frames.
 function copyTree(
   sources: (DesignElement | ElementInput)[],
-  idFor: (element: DesignElement | ElementInput) => string,
+  idFor: (element: DesignElement | ElementInput) => string | undefined,
 ): DesignElement[] {
   const roots: DesignElement[] = [];
   const pending = [{ sources, target: roots }];
   for (let group = pending.pop(); group; group = pending.pop()) {
     for (const element of group.sources) {
       const id = idFor(element);
+      // Exhausted the allocation budget. Never return a partial subtree.
+      if (id === undefined) return [];
       if (element.type !== 'frame') {
         group.target.push({ ...element, id });
         continue;
@@ -132,12 +134,19 @@ export function prepareBatch(
   { document, revision }: EditorSnapshot,
   parsed: DesignOperationParseResult,
   roots: ReadonlySet<string> | 'document' = 'document',
+  maxCreated = Infinity,
 ): Candidate | DesignOperationResponse {
   if (!parsed.ok) return designOperationFailure(revision, parsed.error);
 
   const references = new Map<string, string>();
   const sources = new BatchSources();
-  const newId = createElementIdAllocator(document);
+  const allocate = createElementIdAllocator(document);
+  let allocated = 0;
+  function newId(type: DesignElement['type']) {
+    if (allocated >= maxCreated) return undefined;
+    allocated++;
+    return allocate(type);
+  }
   const touched = new Set<string>();
   const moved = new Set<string>();
   const replaced = new Set<string>();
@@ -158,6 +167,7 @@ export function prepareBatch(
     element: DesignElement | ElementInput,
   ) {
     const id = newId(element.type);
+    if (id === undefined) return undefined;
     const saved = candidate.layoutFallbacks;
     if (saved && 'id' in element && Object.hasOwn(saved, element.id)) {
       saved[id] = { ...saved[element.id] };
@@ -178,6 +188,14 @@ export function prepareBatch(
         path: `$.operations[${operationIndex}].${field}`,
         message,
       });
+    }
+
+    function limitExceeded(field: string) {
+      return fail(
+        'BATCH_LIMIT_EXCEEDED',
+        field,
+        `每批最多新增 ${maxCreated} 个元素（含复制及后代），请拆分批次`,
+      );
     }
 
     function resolve(id: string | null, field: 'id' | 'parentId') {
@@ -308,7 +326,9 @@ export function prepareBatch(
       }
       if (operation.type === 'replace') {
         const replacement = { ...operation.element, id: element.id };
-        [siblings[index]] = copyTree([replacement], preserveId);
+        const [next] = copyTree([replacement], preserveId);
+        if (!next) return limitExceeded('element');
+        siblings[index] = next;
         sources.recordSubtree(siblings[index], operationIndex);
         // A replacement must establish its own layout, even with the same ID.
         delete candidate.layoutFallbacks?.[element.id];
@@ -366,6 +386,8 @@ export function prepareBatch(
     const target = destination(parentId, operation.index);
     if (target.failure) return target.failure;
     const [inserted] = copyTree([source], allocateIdAndCopyLayoutFallback);
+    if (!inserted)
+      return limitExceeded(operation.type === 'copy' ? 'id' : 'element');
     if (operation.type === 'insert')
       sources.recordSubtree(inserted, operationIndex);
     else if (operation.overrides)

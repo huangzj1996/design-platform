@@ -60,10 +60,13 @@ export function useMcpTasks(
       if (!target || (sessionId && sessionId !== target.sessionId))
         return inactive;
       const binding = { ...target, taskId };
-      const task = start({ taskId, targets: scope, target }, async () => {
-        if (!(await window.designAi?.canPublishTask(binding)))
-          throw new Error('TASK_INACTIVE');
-      });
+      const task = start(
+        { taskId, targets: scope, target, maxCreatedPerBatch: 500 },
+        async () => {
+          if (!(await window.designAi?.canPublishTask(binding)))
+            throw new Error('TASK_INACTIVE');
+        },
+      );
       if (!task.ok)
         return { error: task.error.code + ' ' + task.error.message };
       task.signal.addEventListener(

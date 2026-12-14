@@ -286,6 +286,10 @@ test('批次发布后其他客户端立即读到已提交的设计稿', async ({
       ).toBe(true);
     }
     const created = await owner('batch_design', first);
+    expect(await other('batch_design', first)).toMatchObject({
+      isError: true,
+      structuredContent: { error: { code: 'TASK_INACTIVE' } },
+    });
     expect(created.structuredContent).toMatchObject({
       success: true,
       revision: 1,
@@ -380,6 +384,55 @@ test('批次发布后其他客户端立即读到已提交的设计稿', async ({
     await owner('end_task', {
       taskId: (reopened.structuredContent as { taskId: string }).taskId,
     });
+  } finally {
+    await close();
+  }
+});
+
+test('每批最多新增 500 个元素，包含复制的后代和同批已删除的子树', async ({
+  desktop: { page },
+}) => {
+  const { owner, documentId, close } = await setup(page);
+  try {
+    const { taskId } = (
+      await owner('begin_task', { documentId, scope: 'document' })
+    ).structuredContent as { taskId: string };
+    const frame = { type: 'frame', name: '卡片', width: 320, height: 180 };
+    const insert = { type: 'insert', element: frame, parentId: null };
+    const operations = [
+      {
+        ...insert,
+        ref: 'card',
+        element: { ...frame, children: Array(249).fill(frame) },
+      },
+      { type: 'copy', id: '@card', parentId: null },
+      { type: 'delete', id: '@card' },
+    ];
+    const over = await owner('batch_design', {
+      taskId,
+      batchId: '501',
+      operations: [...operations, insert],
+    });
+    expect(over.structuredContent).toMatchObject({
+      success: false,
+      revision: 0,
+      error: {
+        code: 'BATCH_LIMIT_EXCEEDED',
+        operationIndex: 3,
+        message: expect.stringContaining('500'),
+      },
+    });
+    const exact = await owner('batch_design', {
+      taskId,
+      batchId: '500',
+      operations,
+    });
+    expect(exact.structuredContent).toMatchObject({
+      success: true,
+      revision: 1,
+      summary: { created: 250 },
+    });
+    await owner('end_task', { taskId });
   } finally {
     await close();
   }

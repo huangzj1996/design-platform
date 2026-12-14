@@ -68,7 +68,12 @@ export function createDesignBatchSubmitter(
                   )
                   .map(({ id }) => id),
               );
-        return prepareBatch(session.getSnapshot(), parsed, roots);
+        return prepareBatch(
+          session.getSnapshot(),
+          parsed,
+          roots,
+          binding.maxCreatedPerBatch,
+        );
       })
       .then(async (batch) => {
         if (!('success' in batch) && beforePublish && isActive()) {

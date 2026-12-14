@@ -7,6 +7,8 @@ interface TaskHost {
   readonly sessionId: string;
   readonly taskId: string;
   readonly session: EditorSession;
+  /** Host policy, never supplied by a batch. Counts all fresh element IDs. */
+  readonly maxCreatedPerBatch?: number;
 }
 
 interface BoundElement {
