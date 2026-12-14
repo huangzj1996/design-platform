@@ -184,7 +184,7 @@ async function reference(
     expect(
       Buffer.byteLength(JSON.stringify(response.structuredContent)),
     ).toBeLessThanOrEqual(256 * 1024);
-    return response.structuredContent!;
+    return response.structuredContent as Record<string, unknown>;
   };
 }
 

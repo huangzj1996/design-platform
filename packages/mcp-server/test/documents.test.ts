@@ -235,7 +235,7 @@ it('batch_get 一次最多读取 50 个起点且拒绝非法深度', async () =>
       name: 'batch_get',
       arguments: { documentId, elementIds: ids.slice(0, count), depth },
     });
-  expect((await read(50)).structuredContent?.elements).toHaveLength(50);
+  expect((await read(50)).structuredContent).toMatchObject({ total: 50 });
   expect((await read(51)).isError).toBe(true);
   expect((await read(0)).isError).toBe(true);
   expect((await read(1, -2)).isError).toBe(true);
