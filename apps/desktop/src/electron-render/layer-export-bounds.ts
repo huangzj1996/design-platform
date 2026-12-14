@@ -40,3 +40,24 @@ export function layerExportBounds(root: LeaferSceneNode): IBoundsData {
   }
   return { x, y, width, height };
 }
+
+/** Ignore empty surfaces, but keep strokes or effects extending beyond a zero-size box. */
+export function screenshotBounds(
+  roots: readonly LeaferSceneNode[],
+): IBoundsData {
+  let result: IBounds | undefined;
+  for (const root of roots) {
+    if (root.node.opacity === 0) continue;
+    const bounds = sceneBounds(root);
+    if (bounds.width <= 0 || bounds.height <= 0) continue;
+    if (result) result.add(bounds);
+    else result = bounds;
+  }
+  if (
+    !result ||
+    ![result.x, result.y, result.width, result.height].every(Number.isFinite)
+  ) {
+    throw new Error('没有可见内容');
+  }
+  return result.get();
+}

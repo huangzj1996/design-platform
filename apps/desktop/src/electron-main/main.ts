@@ -17,7 +17,7 @@ import { readDesignFile } from './read-design-file';
 import { exportPageDescription } from './export-page-description';
 import { DesignFileSaver } from './save-design-file';
 import { saveLayerExport } from './save-layer-export';
-import { bindMcpEditor, startDesktopMcp } from './mcp/service';
+import { bindMcpEditor, documentRenamed, startDesktopMcp } from './mcp/service';
 import { SessionStore } from './session-store';
 import {
   IMAGE_FILE_EXTENSIONS,
@@ -121,6 +121,7 @@ const createWindow = () => {
 
 const registerDesignFileHandlers = (projectDirectory: string) => {
   const saver = new DesignFileSaver({ projectDirectory });
+  startDesktopMcp(projectDirectory, saver);
 
   /** The validated snapshot read from disk becomes the saved baseline. */
   const rememberOpened = (
@@ -240,9 +241,14 @@ const registerDesignFileHandlers = (projectDirectory: string) => {
     }),
   );
 
-  ipcMain.handle(RENAME_DESIGN_FILE_CHANNEL, (_event, input: unknown) =>
-    renameDesignFile(input),
-  );
+  ipcMain.handle(RENAME_DESIGN_FILE_CHANNEL, async (_event, input: unknown) => {
+    const result = await renameDesignFile(input);
+    if (result.status === 'renamed') {
+      saver.renamed(result.previousPath, result.filePath);
+      await documentRenamed(result.previousPath, result.filePath);
+    }
+    return result;
+  });
 
   ipcMain.handle(
     CHOOSE_IMAGE_ASSET_CHANNEL,
@@ -374,7 +380,6 @@ if (started || !app.requestSingleInstanceLock()) {
       process.env.DESIGN_AI_PROJECT_DIR,
       app.getPath('documents'),
     );
-    startDesktopMcp(projectDirectory);
     registerDesignFileHandlers(projectDirectory);
     registerSessionHandlers(
       path.join(app.getPath('userData'), 'design-session.json'),

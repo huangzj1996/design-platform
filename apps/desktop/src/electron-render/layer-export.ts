@@ -12,8 +12,10 @@ import {
 import {
   collectLayerExportAssets,
   createLeaferSceneNode,
+  type LeaferSceneNode,
 } from '@design-ai/editor-core/leafer';
-import type { UI } from 'leafer-ui';
+import type { RenderScreenshot } from '@design-ai/mcp-server';
+import type { UI, Leafer } from 'leafer-ui';
 import type {
   DesignAiApi,
   LoadedImageAsset,
@@ -48,6 +50,12 @@ interface LayerExportDependencies {
 type Bounds = ReturnType<UI['getBounds']>;
 type BitmapFormat = Exclude<LayerExportFormat, 'svg'>;
 
+const placeholder =
+  'data:image/svg+xml;base64,' +
+  btoa(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#e2e6ee"/><path d="M0 0L32 32 M0 32L32 0" stroke="#8992a3" stroke-width="2"/></svg>',
+  );
+
 function sourceOf(
   assets: ReadonlyMap<string, LoadedImageAsset | LoadedShaderAsset>,
   url: string,
@@ -71,14 +79,16 @@ function stableExtent(value: number): number {
 async function drawLayer<T>(
   node: UI,
   bounds: Bounds,
-  scale: LayerExportScale,
+  scale: number,
   read: (canvas: HTMLCanvasElement) => T | Promise<T>,
+  background?: string,
 ): Promise<T> {
   const original = node.getBounds('render', 'world');
   // The plugin clips in scaled logical coordinates. Round the output only
   // after scaling, so fractional design bounds keep every painted pixel.
   const result = await node.export('canvas', {
     relative: 'world',
+    fill: background,
     scale,
     pixelRatio: 1,
     clip: {
@@ -177,102 +187,20 @@ export async function renderLayerExport(
   resolvedSelection?: LayoutNode,
 ): Promise<RenderedLayerExport> {
   const { document: snapshot, elementId, filePath, format, scale } = input;
-  const variables = snapshot.variables;
   const selected =
     resolvedSelection ??
     findLayoutNode(layoutDesignDocument(snapshot), elementId);
   if (selected === undefined) throw new Error('选中元素不可见');
 
-  const assets = collectLayerExportAssets(selected, variables);
-  const shaderUrls = [
-    ...new Set([...assets.shaders.values()].map(({ url }) => url)),
-  ];
-  const [images, shaders, icons] = await Promise.all([
-    assets.images.length === 0
-      ? { assets: [] }
-      : dependencies.loadImageAssets({ filePath, urls: assets.images }),
-    shaderUrls.length === 0
-      ? { assets: [] }
-      : dependencies.loadShaderAssets({ filePath, urls: shaderUrls }),
-    loadCanvasIconPaints(assets.icons),
-  ]);
-  for (const key of assets.icons) {
-    if (!icons[key]?.length) throw new Error(`无法加载图标“${key}”`);
-  }
-  const imageAssets = new Map(images.assets.map((asset) => [asset.url, asset]));
-  const shaderAssets = new Map(
-    shaders.assets.map((asset) => [asset.url, asset]),
-  );
-  const imageSources = new Map(
-    assets.images.map((url) => [url, sourceOf(imageAssets, url, '图片')]),
-  );
-  const shaderSources = new Map(
-    await Promise.all(
-      [...assets.shaders].map(
-        async ([key, { url, uniforms, width, height }]) => {
-          const source = sourceOf(shaderAssets, url, '着色器');
-          try {
-            const result = await dependencies.renderShaderFill({
-              source,
-              uniforms,
-              width: width * scale,
-              height: height * scale,
-            });
-            if (!result) throw new Error('渲染结果为空');
-            return [key, { url, source: result }] as const;
-          } catch (error) {
-            throw new Error(`无法渲染着色器“${url}”：${errorMessage(error)}`, {
-              cause: error,
-            });
-          }
-        },
-      ),
-    ),
-  );
-  const [{ Leafer, ImageManager }, { layerExportBounds }] = await Promise.all([
-    import('leafer-ui'),
-    import('./layer-export-bounds'),
-    import('@leafer-in/export'),
-    globalThis.document.fonts.ready,
-  ]);
-  // Keep images available through paint setup without relying on the live
-  // editor's resource cache or mounting a copy in its viewport.
-  const sources = new Map<string, string>();
-  for (const [url, source] of imageSources) sources.set(source, `图片“${url}”`);
-  for (const { url, source } of shaderSources.values()) {
-    sources.set(source, `着色器“${url}”`);
-  }
-  const prepared = [...sources].map(([url, label]) => ({
-    image: ImageManager.get({ url }),
-    label,
-  }));
-  try {
-    await Promise.all(
-      prepared.map(({ image, label }) =>
-        image.ready
-          ? undefined
-          : new Promise<void>((resolve, reject) => {
-              image.load(
-                () => resolve(),
-                () => reject(new Error(`无法解码${label}`)),
-              );
-            }),
-      ),
-    );
-    const scene = createLeaferSceneNode(selected, variables, {
-      icons,
-      resolveImageUrl: (url) => imageSources.get(url),
-      resolveShaderFill: (request) =>
-        shaderSources.get(shaderFillKey(request))?.source,
-    });
-    scene.node.set({ x: 0, y: 0 });
-    const stage = new Leafer({
-      width: 1,
-      height: 1,
-      pixelRatio: 1,
-      hittable: false,
-    });
-    try {
+  return withExportScene(
+    [selected],
+    snapshot.variables,
+    filePath,
+    scale,
+    dependencies,
+    async (stage, [scene]) => {
+      const { layerExportBounds } = await import('./layer-export-bounds');
+      scene.node.set({ x: 0, y: 0 });
       stage.add(scene.node);
       const { x, y, width, height } = layerExportBounds(scene);
       const bounds = {
@@ -302,6 +230,214 @@ export async function renderLayerExport(
         ),
         rasterized: false,
       };
+    },
+  );
+}
+
+export const renderScreenshot: RenderScreenshot = async ({
+  document: snapshot,
+  elementId,
+  scale,
+  maxSize,
+  background,
+}) => {
+  const api = window.designAi;
+  if (!api) throw new Error('编辑器尚未就绪');
+  const layout = layoutDesignDocument(snapshot);
+  const selected = elementId ? findLayoutNode(layout, elementId) : undefined;
+  if (elementId && !selected) throw new Error('选中元素不可见');
+  const { renderShaderFill } = await import('./shader-render');
+  const warnings: string[] = [];
+  return withExportScene(
+    selected ? [selected] : layout.roots,
+    snapshot.variables,
+    snapshot.filePath,
+    scale,
+    {
+      loadImageAssets: api.loadImageAssets,
+      loadShaderAssets: api.loadShaderAssets,
+      renderShaderFill,
+    },
+    async (stage, scenes) => {
+      const { Group, Text } = await import('leafer-ui');
+      const { screenshotBounds } = await import('./layer-export-bounds');
+      // fonts.ready alone does not start loading faces referenced only by
+      // an unopened document. Request each visible run before measuring it.
+      async function prepareFonts({
+        node,
+        children,
+      }: LeaferSceneNode): Promise<void> {
+        if (node.opacity === 0) return;
+        if (node instanceof Text && node.text) {
+          const font = `${node.fontWeight || 400} ${node.fontSize}px ${node.fontFamily}`;
+          try {
+            await document.fonts.load(font, String(node.text));
+          } catch {
+            node.fontFamily = 'sans-serif';
+            warnings.push('字体加载失败，已使用替代字体');
+          }
+        }
+        await Promise.all(children.map(prepareFonts));
+      }
+      await Promise.all(scenes.map(prepareFonts));
+      const group = new Group();
+      for (const { node } of scenes) group.add(node);
+      stage.add(group);
+      const bounds = screenshotBounds(scenes);
+      const ratio = Math.min(
+        scale,
+        maxSize / stableExtent(Math.max(bounds.width, bounds.height)),
+      );
+      return drawLayer(
+        group,
+        bounds,
+        ratio,
+        (canvas) => {
+          const url = canvas.toDataURL('image/png');
+          const prefix = 'data:image/png;base64,';
+          if (!url.startsWith(prefix)) throw new Error('无法生成截图');
+          return {
+            data: url.slice(prefix.length),
+            width: canvas.width,
+            height: canvas.height,
+            scale: ratio,
+            warnings,
+          };
+        },
+        background,
+      );
+    },
+    warnings,
+  );
+};
+
+async function withExportScene<T>(
+  roots: readonly LayoutNode[],
+  variables: DesignDocument['variables'],
+  filePath: string | null,
+  scale: LayerExportScale,
+  dependencies: LayerExportDependencies,
+  render: (stage: Leafer, scenes: LeaferSceneNode[]) => Promise<T>,
+  warnings?: string[],
+): Promise<T> {
+  const assets = collectLayerExportAssets(roots, variables);
+  const shaderUrls = [
+    ...new Set([...assets.shaders.values()].map(({ url }) => url)),
+  ];
+  const [images, shaders, icons] = await Promise.all([
+    assets.images.length === 0
+      ? { assets: [] }
+      : dependencies.loadImageAssets({ filePath, urls: assets.images }),
+    shaderUrls.length === 0
+      ? { assets: [] }
+      : dependencies.loadShaderAssets({ filePath, urls: shaderUrls }),
+    loadCanvasIconPaints(assets.icons),
+  ]);
+  for (const key of assets.icons) {
+    if (icons[key]?.length) continue;
+    if (!warnings) throw new Error(`无法加载图标“${key}”`);
+    warnings.push('图标加载失败，已显示占位图');
+  }
+  const imageAssets = new Map(images.assets.map((asset) => [asset.url, asset]));
+  const shaderAssets = new Map(
+    shaders.assets.map((asset) => [asset.url, asset]),
+  );
+  const imageSources = new Map(
+    assets.images.map((url) => {
+      try {
+        return [url, sourceOf(imageAssets, url, '图片')] as const;
+      } catch (error) {
+        if (!warnings) throw error;
+        warnings.push('图片加载失败，已显示占位图');
+        return [url, placeholder] as const;
+      }
+    }),
+  );
+  const shaderSources = new Map(
+    await Promise.all(
+      [...assets.shaders].map(
+        async ([key, { url, uniforms, width, height }]) => {
+          try {
+            const source = sourceOf(shaderAssets, url, '着色器');
+            const result = await dependencies.renderShaderFill({
+              source,
+              uniforms,
+              width: width * scale,
+              height: height * scale,
+            });
+            if (!result) throw new Error('渲染结果为空');
+            return [key, { url, source: result }] as const;
+          } catch (error) {
+            if (warnings) {
+              warnings.push('着色器加载或渲染失败，已显示占位图');
+              return [key, { url, source: placeholder }] as const;
+            }
+            throw new Error(`无法渲染着色器“${url}”：${errorMessage(error)}`, {
+              cause: error,
+            });
+          }
+        },
+      ),
+    ),
+  );
+  const [{ Leafer, ImageManager }] = await Promise.all([
+    import('leafer-ui'),
+    import('@leafer-in/export'),
+    globalThis.document.fonts.ready,
+  ]);
+  // Keep images available through paint setup without relying on the live
+  // editor's resource cache or mounting a copy in its viewport.
+  const sources = new Map<string, string>();
+  for (const [url, source] of imageSources) sources.set(source, `图片“${url}”`);
+  for (const { url, source } of shaderSources.values()) {
+    sources.set(source, `着色器“${url}”`);
+  }
+  if (warnings && sources.size) sources.set(placeholder, '占位图');
+  const failed = new Set<string>();
+  const prepared = [...sources].map(([url, label]) => ({
+    image: ImageManager.get({ url }),
+    url,
+    label,
+  }));
+  try {
+    await Promise.all(
+      prepared.map(({ image, label, url }) =>
+        image.ready
+          ? undefined
+          : new Promise<void>((resolve, reject) => {
+              image.load(
+                () => resolve(),
+                () => {
+                  if (!warnings || url === placeholder) {
+                    reject(new Error(`无法解码${label}`));
+                    return;
+                  }
+                  warnings.push('图片解码失败，已显示占位图');
+                  failed.add(url);
+                  resolve();
+                },
+              );
+            }),
+      ),
+    );
+    const decoded = (source?: string) =>
+      source && failed.has(source) ? placeholder : source;
+    const scenes = roots.map((root) =>
+      createLeaferSceneNode(root, variables, {
+        icons,
+        resolveImageUrl: (url) => decoded(imageSources.get(url)),
+        resolveShaderFill: (request) =>
+          decoded(shaderSources.get(shaderFillKey(request))?.source),
+      }),
+    );
+    const stage = new Leafer({
+      width: 1,
+      height: 1,
+      pixelRatio: 1,
+      hittable: false,
+    });
+    try {
+      return await render(stage, scenes);
     } finally {
       stage.destroy(true);
     }

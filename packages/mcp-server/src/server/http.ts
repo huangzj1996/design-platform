@@ -4,11 +4,15 @@ import { createServer } from 'node:http';
 import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
 import { McpServer } from '@modelcontextprotocol/server';
 import { registerSchemaTool } from '../tools/schema';
+import {
+  registerScreenshotTool,
+  type RenderScreenshot,
+} from '../tools/screenshot';
 import { McpAccess, type McpIdentity } from '../auth/access';
 import { registerDirectoryTool } from '../tools/directories';
 import { McpDocuments } from '../documents';
 import { registerDocumentTools } from '../tools/documents';
-import type { ReadSession } from '../contracts/editor';
+import type { ReadSession, WithRename } from '../contracts/editor';
 import { McpCallHistory } from './calls';
 import type { BeginTask } from '../contracts/tasks';
 import { McpTasks } from '../tasks/tasks';
@@ -19,6 +23,8 @@ export interface McpHost {
   access?: McpAccess;
   openDocumentPaths?: () => readonly string[];
   readSession?: ReadSession;
+  withRename?: WithRename;
+  renderScreenshot?: RenderScreenshot;
   beginTask?: BeginTask;
 }
 
@@ -27,9 +33,16 @@ export async function startMcpServer({
   access = new McpAccess(),
   openDocumentPaths,
   readSession,
+  withRename,
+  renderScreenshot,
   beginTask,
 }: McpHost = {}) {
-  const documents = new McpDocuments(access, openDocumentPaths, readSession);
+  const documents = new McpDocuments(
+    access,
+    openDocumentPaths,
+    readSession,
+    withRename,
+  );
   const internalToken = randomBytes(32).toString('base64url');
   const tasks = new McpTasks(documents, beginTask);
   const history = new McpCallHistory(documents, tasks);
@@ -71,6 +84,7 @@ export async function startMcpServer({
       registerSchemaTool(server);
       registerDirectoryTool(server, access, identity);
       registerDocumentTools(server, documents, identity);
+      registerScreenshotTool(server, documents, identity, renderScreenshot);
       registerTaskTools(server, tasks, identity);
       const transport = new NodeStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
@@ -99,6 +113,8 @@ export async function startMcpServer({
     preferredPort,
     internalToken,
     recentCalls: () => history.recent(),
+    documentRenamed: (previousPath: string, filePath: string) =>
+      documents.renamed(previousPath, filePath),
     async close() {
       const closed = once(http, 'close');
       http.close();

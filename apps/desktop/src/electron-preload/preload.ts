@@ -6,10 +6,19 @@ import {
   type TaskRequest,
 } from './tasks';
 import {
+  SCREENSHOT_REQUEST,
+  type ScreenshotRequest,
+  type ScreenshotResponse,
+} from './screenshot';
+import {
   EDITOR_REQUEST,
   EDITOR_RESPONSE,
   EDITOR_SYNC,
   type EditorRequest,
+  RENAME_REQUEST,
+  RENAME_COMMIT,
+  RENAME_RESPONSE,
+  type RenameRequest,
 } from './editor';
 import {
   CHOOSE_IMAGE_ASSET_CHANNEL,
@@ -39,6 +48,57 @@ import {
 
 const api: DesignAiApi = {
   canPublishTask: (binding) => ipcRenderer.invoke(TASK_CAN_PUBLISH, binding),
+  onDocumentRename: (listener) => {
+    const receive = async (
+      _event: Electron.IpcRendererEvent,
+      request: RenameRequest,
+    ) => {
+      if (request.command !== 'rename-document') return;
+      try {
+        await listener(request.payload, async () => {
+          if (!(await ipcRenderer.invoke(RENAME_COMMIT, request.requestId)))
+            throw new Error('无法重命名设计稿');
+        });
+        ipcRenderer.send(RENAME_RESPONSE, request.requestId, true);
+      } catch {
+        ipcRenderer.send(RENAME_RESPONSE, request.requestId, false);
+      }
+    };
+    ipcRenderer.on(RENAME_REQUEST, receive);
+    return () => {
+      ipcRenderer.removeListener(RENAME_REQUEST, receive);
+    };
+  },
+  onScreenshot: (listener) => {
+    const receive = async (
+      event: Electron.IpcRendererEvent,
+      request: ScreenshotRequest,
+    ) => {
+      const [port] = event.ports;
+      const { requestId, command, payload } = request;
+      if (command !== 'screenshot' || !port) return;
+      try {
+        const result = await listener(payload);
+        port.postMessage({
+          requestId,
+          command,
+          result,
+        } satisfies ScreenshotResponse);
+      } catch {
+        port.postMessage({
+          requestId,
+          command,
+          error: 'RENDER_FAILED',
+        } satisfies ScreenshotResponse);
+      } finally {
+        port.close();
+      }
+    };
+    ipcRenderer.on(SCREENSHOT_REQUEST, receive);
+    return () => {
+      ipcRenderer.removeListener(SCREENSHOT_REQUEST, receive);
+    };
+  },
   onTaskRequest: (listener) => {
     const receive = async (
       _event: Electron.IpcRendererEvent,

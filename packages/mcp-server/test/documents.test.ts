@@ -16,11 +16,11 @@ import {
   StreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client';
 import { expect, it, onTestFinished } from 'vitest';
-import { McpAccess, startMcpServer } from '../src';
+import { McpAccess, startMcpServer, type McpHost } from '../src';
 
 const blank = '{"version":2,"children":[]}';
 
-async function fixture() {
+async function fixture(withRename?: McpHost['withRename']) {
   const root = await mkdtemp(path.join(tmpdir(), 'search-'));
   onTestFinished(() => rm(root, { force: true, recursive: true }));
   const project = path.join(root, '商城');
@@ -34,6 +34,7 @@ async function fixture() {
     preferredPort: 0,
     access,
     openDocumentPaths: () => open,
+    withRename,
   });
   onTestFinished(() => service.close());
   const client = new Client({ name: 'search', version: '1' });
@@ -65,6 +66,88 @@ async function fixture() {
   }
   return { project, root, open, access, id, search, create, client };
 }
+
+it('重命名未打开稿后，原 ID 和搜索结果都指向同目录的新名称', async () => {
+  const { project, search, client } = await fixture();
+  await mkdir(path.join(project, '首页'));
+  await writeFile(path.join(project, '首页', '原稿.json'), blank);
+  const { documentId } = (await search()).documents[0];
+  const result = await client.callTool({
+    name: 'rename_document',
+    arguments: { documentId, newName: '新稿' },
+  });
+  expect(result.structuredContent).toEqual({
+    documentId,
+    name: '新稿',
+    relativePath: '首页/新稿.json',
+  });
+  expect((await search()).documents).toMatchObject([result.structuredContent]);
+  const state = await client.callTool({
+    name: 'get_editor_state',
+    arguments: { documentId },
+  });
+  expect(state.structuredContent).toMatchObject({
+    name: '新稿',
+    isOpen: false,
+  });
+});
+
+it('改名时复查权限和实际文件，失败后原 ID、路径与同名文件不变', async () => {
+  const { project, search, client, access, id } = await fixture();
+  const source = path.join(project, '原稿.json');
+  await writeFile(source, blank);
+  await writeFile(path.join(project, '已有.json'), '保留');
+  const { documentId } = (await search()).documents[0];
+  async function rejected(newName: string) {
+    const result = await client.callTool({
+      name: 'rename_document',
+      arguments: { documentId, newName },
+    });
+    expect(result.isError, newName).toBe(true);
+    expect(JSON.stringify(result.content)).not.toContain(project);
+  }
+  for (const name of [
+    '已有',
+    '../改名',
+    '目录\\文件',
+    '交付.page.json',
+    'NUL',
+    ' ',
+  ])
+    await rejected(name);
+  const grant = access.settings().clients[0].directories[0];
+  access.setPermission(id, grant.id, 'read');
+  await rejected('只读');
+  expect((await search()).documents).toMatchObject([
+    { documentId, name: '原稿' },
+  ]);
+  expect(await readFile(source, 'utf8')).toBe(blank);
+  expect(await readFile(path.join(project, '已有.json'), 'utf8')).toBe('保留');
+  access.setPermission(id, grant.id, 'read-write');
+  await writeFile(source, '{}');
+  await rejected('已替换为普通 JSON');
+  expect(await readFile(source, 'utf8')).toBe('{}');
+});
+
+it('等待自动保存时撤销写权限，排队中的改名不会生效', async () => {
+  const { access, id, project, client, search } = await fixture(
+    async (_, __, commit) => {
+      const grant = access.settings().clients[0].directories[0];
+      access.setPermission(id, grant.id, 'read');
+      await commit();
+    },
+  );
+  await writeFile(path.join(project, '原稿.json'), blank);
+  const { documentId } = (await search()).documents[0];
+  const result = await client.callTool({
+    name: 'rename_document',
+    arguments: { documentId, newName: '新稿' },
+  });
+  expect(result.isError).toBe(true);
+  expect((await search()).documents).toMatchObject([
+    { documentId, name: '原稿' },
+  ]);
+});
 
 it('按授权读取未加载稿的概览，移除目录后旧 ID 不再可用', async () => {
   const { project, access, id, search, client } = await fixture();

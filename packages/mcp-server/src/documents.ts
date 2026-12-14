@@ -5,7 +5,8 @@ import path from 'node:path';
 import { parseDesignDocument } from '@design-ai/design-schema';
 import { createBlankDocument } from '@design-ai/editor-core';
 import type { McpAccess, McpIdentity } from './auth/access';
-import type { ReadSession } from './contracts/editor';
+import type { ReadSession, WithRename } from './contracts/editor';
+import { renameExclusively } from './rename';
 
 export function isNativeDesignPath(filePath: string) {
   return /\.json$/i.test(filePath) && !/\.page\.json$/i.test(filePath);
@@ -35,6 +36,7 @@ export class McpDocuments {
     private readonly access: McpAccess,
     private readonly openDocumentPaths: () => readonly string[] = () => [],
     private readonly readSession?: ReadSession,
+    private readonly withRename: WithRename = (_, __, commit) => commit(),
   ) {}
 
   /** An ID identifies a file for this run only. It never grants access. */
@@ -134,6 +136,57 @@ export class McpDocuments {
       documentId: target.documentId,
       name: target.name,
       relativePath: target.relativePath,
+    };
+  }
+
+  renamed(previousPath: string, filePath: string) {
+    const documentId = this.ids.get(previousPath);
+    if (!documentId) return;
+    this.ids.delete(previousPath);
+    const stale = this.ids.get(filePath);
+    if (stale) this.paths.delete(stale);
+    this.ids.set(filePath, documentId);
+    this.paths.set(documentId, filePath);
+  }
+
+  async rename(identity: McpIdentity, documentId: string, newName: string) {
+    const target = this.resolve(identity, documentId);
+    if (target?.permission !== 'read-write')
+      throw new Error('设计稿不存在或无权写入');
+    const previousPath = target.filePath;
+    const filePath = path.join(
+      path.dirname(previousPath),
+      designFileName(newName),
+    );
+    const authorize = () => {
+      const current = this.resolve(identity, documentId);
+      if (
+        current?.permission !== 'read-write' ||
+        current.filePath !== previousPath ||
+        this.access.directoryFor(identity, path.dirname(filePath))?.id !==
+          current.directoryId
+      )
+        throw new Error('设计稿不存在或无权写入');
+    };
+    try {
+      await this.withRename(previousPath, filePath, async () => {
+        authorize();
+        const raw = await readFile(previousPath, 'utf8');
+        if (!parseDesignDocument(raw).ok) throw new Error('无效的设计稿');
+        authorize();
+        await renameExclusively(previousPath, filePath);
+        this.renamed(previousPath, filePath);
+      });
+    } catch (error) {
+      throw new Error('无法重命名设计稿', { cause: error });
+    }
+    return {
+      documentId,
+      name: path.parse(filePath).name,
+      relativePath: path.posix.join(
+        path.posix.dirname(target.relativePath),
+        path.basename(filePath),
+      ),
     };
   }
 

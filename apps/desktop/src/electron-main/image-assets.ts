@@ -228,7 +228,7 @@ async function loadImage(
 
   let candidate: string;
   try {
-    const local = resolveLocalAssetPath(
+    const local = await resolveLocalAssetPath(
       scheme === 'file' ? fileURLToPath(trimmed) : trimmed,
       baseDirectory,
     );

@@ -3,6 +3,8 @@ import path from 'node:path';
 import { app, dialog, ipcMain } from 'electron';
 import { McpAccess, startMcpServer } from '@design-ai/mcp-server';
 import { McpEditor } from './editor';
+import type { DesignFileSaver } from '../save-design-file';
+import { screenshotRenderer } from './screenshot';
 import {
   TASK_CAN_PUBLISH,
   TASK_RESPONSE,
@@ -12,6 +14,8 @@ import {
 import {
   EDITOR_SYNC,
   EDITOR_RESPONSE,
+  RENAME_COMMIT,
+  RENAME_RESPONSE,
   type EditorResponse,
   type EditorWorkspace,
 } from '../../electron-preload/editor';
@@ -27,13 +31,24 @@ import {
 let service: Promise<Awaited<ReturnType<typeof startMcpServer>> | null>;
 
 const editor = new McpEditor();
+let screenshotWindow: Electron.WebContents | undefined;
+
+export async function documentRenamed(previousPath: string, filePath: string) {
+  (await service)?.documentRenamed(previousPath, filePath);
+}
 
 export function bindMcpEditor(contents: Electron.WebContents) {
-  const detach = () => editor.detach(contents);
+  const detach = () => {
+    if (contents === screenshotWindow) screenshotWindow = undefined;
+    editor.detach(contents);
+  };
   contents.on('did-start-navigation', (event) => {
     if (event.isMainFrame && !event.isSameDocument) detach();
   });
-  contents.on('did-navigate', () => editor.attach(contents));
+  contents.on('did-navigate', () => {
+    editor.attach(contents);
+    screenshotWindow = contents;
+  });
   contents.on('render-process-gone', detach);
   contents.once('destroyed', detach);
   contents.ipc.handle(
@@ -41,6 +56,19 @@ export function bindMcpEditor(contents: Electron.WebContents) {
     (event, binding: TaskBinding) =>
       event.senderFrame === contents.mainFrame &&
       editor.tasks.canPublish(event.sender, binding),
+  );
+  contents.ipc.handle(
+    RENAME_COMMIT,
+    (event, requestId: string) =>
+      event.senderFrame === contents.mainFrame &&
+      editor.renames.commit(event.sender, requestId),
+  );
+  contents.ipc.on(
+    RENAME_RESPONSE,
+    (event, requestId: string, applied: boolean) => {
+      if (event.senderFrame === contents.mainFrame)
+        editor.renames.receive(event.sender, requestId, applied);
+    },
   );
   contents.ipc.on(TASK_RESPONSE, (event, response: TaskResponse) => {
     if (event.senderFrame === contents.mainFrame)
@@ -56,13 +84,25 @@ export function bindMcpEditor(contents: Electron.WebContents) {
   });
 }
 
-export function startDesktopMcp(projectDirectory: string) {
+export function startDesktopMcp(
+  projectDirectory: string,
+  saver: DesignFileSaver,
+) {
   const file = path.join(app.getPath('userData'), 'mcp-settings.json');
   const access = new McpAccess(file, projectDirectory);
   service = startMcpServer({
     preferredPort: access.settings().preferredPort,
     openDocumentPaths: () => editor.paths(),
     readSession: (filePath) => editor.readSession(filePath),
+    withRename: (previousPath, filePath, commit) =>
+      editor.withRename(previousPath, filePath, async () => {
+        await commit();
+        saver.renamed(previousPath, filePath);
+      }),
+    renderScreenshot: (input) => {
+      if (!screenshotWindow) throw new Error('编辑器尚未就绪');
+      return screenshotRenderer(screenshotWindow)(input);
+    },
     beginTask: editor.tasks.begin,
     access,
   }).catch(() => null);
