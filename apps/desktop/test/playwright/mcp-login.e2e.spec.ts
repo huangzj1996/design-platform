@@ -2,9 +2,7 @@ import {
   Client,
   StreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
-import { readFile, readdir, rm } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './desktop';
@@ -26,68 +24,16 @@ async function grantAccess(page: Page) {
 
 test('登录卡片从后台创建到手动接手，重开保留样式和标题', async ({
   desktop,
-  playwright,
 }) => {
   test.setTimeout(60000);
-  const { app, projectDir } = desktop;
-  const profile = await app.evaluate(({ app }) => app.getPath('userData'));
-  const token = await grantAccess(desktop.page).finally(() => app.close());
-
-  // Only the still-empty shopping project was granted. Create A in a different folder.
-  const args = [`--user-data-dir=${profile}`, '--force-device-scale-factor=1'];
-  const env = {
-    ...process.env,
-    DESIGN_AI_PROJECT_DIR: path.join(projectDir, '..', 'other'),
-  };
-  const executable = process.env.DESIGN_AI_FORGE_EXECUTABLE;
-  if (!executable) {
-    const restarted = await playwright._electron.launch({
-      args: [
-        ...args,
-        path.resolve(__dirname, '../../out/playwright/build/main.cjs'),
-      ],
-      env,
-    });
-    try {
-      await loginCard(await restarted.firstWindow(), token, projectDir);
-    } finally {
-      await restarted.close();
-    }
-    return;
-  }
-
-  // Forge disables Node inspection. Attach Playwright only to the packaged renderer.
-  const endpoint = path.join(profile, 'DevToolsActivePort');
-  await rm(endpoint, { force: true });
-  const packaged = spawn(executable, [...args, '--remote-debugging-port=0'], {
-    env,
-    stdio: 'ignore',
+  const { projectDir } = desktop;
+  const token = await grantAccess(desktop.page);
+  // Only the shopping project was granted. Create A in a different folder.
+  const page = await desktop.restart({
+    projectDir: path.join(projectDir, '..', 'other'),
+    executable: process.env.DESIGN_AI_FORGE_EXECUTABLE,
   });
-  await once(packaged, 'spawn');
-  const exited = once(packaged, 'exit');
-  try {
-    await expect
-      .poll(async () => readFile(endpoint, 'utf8').catch(() => ''), {
-        timeout: 15000,
-      })
-      .toMatch(/^\d+\r?\n\/devtools\/browser\//);
-    const [port, socket] = (await readFile(endpoint, 'utf8')).split(/\r?\n/);
-    const browser = await playwright.chromium.connectOverCDP(
-      `ws://127.0.0.1:${port}${socket}`,
-    );
-    try {
-      const context = browser.contexts()[0];
-      const page = context.pages()[0] ?? (await context.waitForEvent('page'));
-      await loginCard(page, token, projectDir);
-      await page.close();
-      await expect.poll(() => packaged.exitCode).toBe(0);
-    } finally {
-      await browser.close();
-    }
-  } finally {
-    if (packaged.exitCode === null) packaged.kill();
-    await exited;
-  }
+  await loginCard(page, token, projectDir);
 });
 
 async function loginCard(page: Page, token: string, projectDir: string) {

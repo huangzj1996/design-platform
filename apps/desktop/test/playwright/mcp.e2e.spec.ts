@@ -4,8 +4,7 @@ import {
 } from '@modelcontextprotocol/client';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:net';
+import { createServer, type Server } from 'node:net';
 import path from 'node:path';
 import { expect, test } from './desktop';
 
@@ -73,8 +72,7 @@ test('外部访问默认关闭，仍可通过本机地址用内部凭据查询�
   }
 });
 
-test('再次启动时恢复已有窗口', async ({ desktop: { app, page } }) => {
-  const profile = await app.evaluate(({ app }) => app.getPath('userData'));
+test('再次启动时恢复已有窗口', async ({ desktop: { app, page, profile } }) => {
   const win = await app.browserWindow(page);
   await win.evaluate((win) => win.minimize());
   await expect.poll(() => win.evaluate((win) => win.isMinimized())).toBe(true);
@@ -97,62 +95,49 @@ test('再次启动时恢复已有窗口', async ({ desktop: { app, page } }) => 
   }
 });
 
-test('端口冲突时提示更新地址，重启后重新使用首选端口，退出释放端口', async ({
-  playwright,
-}, testInfo) => {
-  const profile = testInfo.outputPath('profile');
-  await mkdir(profile, { recursive: true });
-  const busy = createServer();
-  busy.listen(0, '127.0.0.1');
-  await once(busy, 'listening');
-  const bound = busy.address();
-  if (!bound || typeof bound === 'string') throw new Error('测试端口未就绪');
-  const preferredPort = bound.port;
-  const preferredAddress = `http://127.0.0.1:${preferredPort}/mcp`;
-  const launch = () =>
-    playwright._electron.launch({
-      args: [
-        `--user-data-dir=${profile}`,
-        path.resolve(__dirname, '../../out/playwright/build/main.cjs'),
-      ],
-      env: {
-        ...process.env,
-        DESIGN_AI_PROJECT_DIR: testInfo.outputPath('projects'),
-      },
-    });
-  try {
-    await writeFile(
-      path.join(profile, 'mcp-settings.json'),
-      JSON.stringify({ preferredPort }),
-    );
-    const app = await launch();
+const portTest = test.extend<{ busy: Server }>({
+  // Playwright requires destructuring even for a fixture with no dependencies.
+  // eslint-disable-next-line no-empty-pattern
+  busy: async ({}, use) => {
+    const busy = createServer();
     try {
-      const page = await app.firstWindow();
-      await expect(page.getByRole('alert')).toContainText('更新客户端地址');
-      await page.getByRole('button', { name: 'MCP 设置' }).click();
-      const address = await page
-        .getByRole('dialog')
-        .locator('code')
-        .first()
-        .innerText();
-      expect(address).not.toBe(preferredAddress);
-      expect((await fetch(address)).status).toBe(401);
+      busy.listen(0, '127.0.0.1');
+      await once(busy, 'listening');
+      await use(busy);
     } finally {
-      await app.close();
+      if (busy.listening) busy.close();
     }
-  } finally {
-    busy.close();
-  }
-  const restarted = await launch();
-  try {
-    const page = await restarted.firstWindow();
-    await page.getByRole('button', { name: 'MCP 设置' }).click();
-    await expect(page.getByRole('dialog')).toContainText(preferredAddress);
-    expect((await fetch(preferredAddress)).status).toBe(401);
-  } finally {
-    await restarted.close();
-  }
-  busy.listen(preferredPort, '127.0.0.1');
-  await once(busy, 'listening');
-  busy.close();
+  },
+  preferredPort: async ({ busy }, use) => {
+    const bound = busy.address();
+    if (!bound || typeof bound === 'string') throw new Error('测试端口未就绪');
+    await use(bound.port);
+  },
 });
+
+portTest(
+  '端口冲突时提示更新地址，重启后重新使用首选端口，退出释放端口',
+  async ({ desktop, busy, preferredPort }) => {
+    const preferredAddress = `http://127.0.0.1:${preferredPort}/mcp`;
+    const { page } = desktop;
+    await expect(page.getByRole('alert')).toContainText('更新客户端地址');
+    await page.getByRole('button', { name: 'MCP 设置' }).click();
+    const address = await page
+      .getByRole('dialog')
+      .locator('code')
+      .first()
+      .innerText();
+    expect(address).not.toBe(preferredAddress);
+    expect((await fetch(address)).status).toBe(401);
+
+    busy.close();
+    await once(busy, 'close');
+    const restarted = await desktop.restart();
+    await restarted.getByRole('button', { name: 'MCP 设置' }).click();
+    await expect(restarted.getByRole('dialog')).toContainText(preferredAddress);
+    expect((await fetch(preferredAddress)).status).toBe(401);
+    await desktop.close();
+    busy.listen(preferredPort, '127.0.0.1');
+    await once(busy, 'listening');
+  },
+);

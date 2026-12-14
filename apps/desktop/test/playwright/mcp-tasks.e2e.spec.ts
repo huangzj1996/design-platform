@@ -281,13 +281,12 @@ test('通过目录联接打开的设计稿与真实路径上的 MCP 任务共享
 });
 
 test('恢复旧会话时合并目录联接和真实路径的标签及最近记录，保留活动稿', async ({
-  desktop: { page, app, projectDir },
+  desktop: { page, profile, projectDir },
 }) => {
   const { owner, documentId, close } = await setup(page);
   try {
     const alias = path.join(projectDir, '..', '联接');
     await symlink(projectDir, alias, 'junction');
-    const profile = await app.evaluate(({ app }) => app.getPath('userData'));
     const projects = [alias, projectDir].map((directory) => ({
       filePath: path.join(directory, '登录.json'),
       openedAt: '2026-12-14T10:00:00.000Z',
