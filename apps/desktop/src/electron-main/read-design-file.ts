@@ -4,6 +4,7 @@ import {
   parseDesignDocument,
 } from '@design-ai/design-schema';
 import { importPencilDocument } from '@design-ai/editor-core';
+import { resolveDesignPath } from './design-path';
 import { errorMessage } from './error-message';
 import { upgradeImportedDocument } from './upgrade-imported-document';
 import {
@@ -28,6 +29,7 @@ export async function readDesignFile(
 ): Promise<OpenDesignFileResult> {
   let contents: string;
   try {
+    filePath = await resolveDesignPath(filePath);
     contents = await readFile(filePath, 'utf8');
   } catch (error) {
     return {

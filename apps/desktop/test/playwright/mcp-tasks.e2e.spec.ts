@@ -6,7 +6,14 @@ import { expect, test } from './desktop';
 import type { Page } from '@playwright/test';
 import fc from 'fast-check';
 import { TASK_CAN_PUBLISH } from '../../src/electron-preload/tasks';
-import { mkdir, readFile, rename, rmdir } from 'node:fs/promises';
+import {
+  mkdir,
+  readFile,
+  rename,
+  rmdir,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import path from 'node:path';
 
 async function setup(page: Page) {
@@ -198,6 +205,145 @@ test('删除后由 MCP 在同一路径重建设计稿，写入相同内容并关
     await expect(tab).toHaveAttribute('aria-selected', 'true');
     await page.getByTestId('sidebar-tab-layers').click();
     await expect(page.getByText('登录卡片', { exact: true })).toBeVisible();
+  } finally {
+    await close();
+  }
+});
+
+test('通过目录联接打开的设计稿与真实路径上的 MCP 任务共享会话和编辑锁', async ({
+  desktop: { page, app, projectDir },
+}) => {
+  const { owner, documentId, settings, close } = await setup(page);
+  try {
+    await settings.getByRole('button', { name: '关闭设置' }).click();
+    const alias = path.join(projectDir, '..', '联接');
+    await symlink(projectDir, alias, 'junction');
+    await app.evaluate(
+      ({ dialog }, file) => {
+        dialog.showOpenDialog = async () => ({
+          canceled: false,
+          filePaths: [file],
+        });
+      },
+      path.join(alias, '登录.json'),
+    );
+    await page.getByTestId('home-empty').getByTestId('home-open').click();
+    const tab = page.getByRole('tab', { name: /登录.json/ });
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await page.getByTestId('sidebar-tab-layers').click();
+    const frame = page.getByRole('button', { name: '画框', exact: true });
+    await frame.click();
+    await expect(
+      page.getByTestId('canvas-stage').locator('canvas').first(),
+    ).toBeVisible();
+    await page.mouse.move(500, 280);
+    await page.mouse.down();
+    await page.mouse.move(700, 420, { steps: 4 });
+    await page.mouse.up();
+    const id = await page
+      .locator('[data-layer-container="true"]')
+      .getAttribute('data-layer-id');
+    const state = await owner('get_editor_state', { documentId });
+    expect.soft(state.structuredContent).toMatchObject({
+      isOpen: true,
+      isActive: true,
+      revision: 1,
+      selection: [id],
+      topLevelElements: [{ id }],
+    });
+    expect
+      .soft((await owner('search_documents')).structuredContent)
+      .toMatchObject({
+        documents: [{ documentId, isOpen: true }],
+      });
+
+    const begin = () => owner('begin_task', { documentId, scope: 'document' });
+    const started = await begin();
+    await expect(tab).toHaveCount(1);
+    await expect(frame).toBeDisabled();
+    expect(started.structuredContent).toMatchObject({ revision: 1 });
+    expect((await begin()).isError).toBe(true);
+    const { taskId } = started.structuredContent as { taskId: string };
+    expect(
+      (await owner('batch_design', cardBatch(taskId, '登录卡片')))
+        .structuredContent,
+    ).toMatchObject({ success: true, revision: 2 });
+    await expect(page.getByText('登录卡片', { exact: true })).toBeVisible();
+    expect((await owner('end_task', { taskId })).isError).toBeFalsy();
+    await expect(frame).toBeEnabled();
+    await page.getByRole('button', { name: '关闭 登录.json' }).press('Enter');
+    await expect(tab).toHaveCount(0);
+    expect(
+      JSON.parse(await readFile(path.join(projectDir, '登录.json'), 'utf8')),
+    ).toMatchObject({ children: [{ id }, { name: '登录卡片' }] });
+  } finally {
+    await close();
+  }
+});
+
+test('恢复旧会话时合并目录联接和真实路径的标签及最近记录，保留活动稿', async ({
+  desktop: { page, app, projectDir },
+}) => {
+  const { owner, documentId, close } = await setup(page);
+  try {
+    const alias = path.join(projectDir, '..', '联接');
+    await symlink(projectDir, alias, 'junction');
+    const profile = await app.evaluate(({ app }) => app.getPath('userData'));
+    const projects = [alias, projectDir].map((directory) => ({
+      filePath: path.join(directory, '登录.json'),
+      openedAt: '2026-12-14T10:00:00.000Z',
+    }));
+    await writeFile(
+      path.join(profile, 'design-session.json'),
+      JSON.stringify({
+        activeTab: projects[0].filePath,
+        projects,
+        recent: projects,
+      }),
+    );
+    await page.reload();
+    await expect(page.getByRole('tab', { name: /登录.json/ })).toHaveCount(1);
+    await expect
+      .poll(
+        async () =>
+          (await owner('get_editor_state', { documentId })).structuredContent,
+      )
+      .toMatchObject({ isOpen: true, isActive: true });
+    await page.getByRole('tab', { name: '主页' }).click();
+    await expect(page.getByTestId('home-project')).toHaveCount(1);
+  } finally {
+    await close();
+  }
+});
+
+test('项目目录为目录联接时桌面新建的设计稿沿用同一个 MCP 编辑会话', async ({
+  desktop: { page, projectDir },
+}) => {
+  const target = path.join(projectDir, '..', '实际目录');
+  await mkdir(target);
+  await symlink(target, projectDir, 'junction');
+  const { owner, settings, close } = await setup(page);
+  try {
+    await settings.getByRole('button', { name: '关闭设置' }).click();
+    await page.getByTestId('home-create').click();
+    await expect(page.getByRole('tab', { name: '新建聊天' })).toBeVisible();
+    const search = await owner('search_documents', { query: '未命名' });
+    const { documents } = search.structuredContent as {
+      documents: { documentId: string }[];
+    };
+    const { documentId } = documents[0];
+    expect(
+      (await owner('get_editor_state', { documentId })).structuredContent,
+    ).toMatchObject({ isOpen: true, isActive: true });
+    const started = await owner('begin_task', {
+      documentId,
+      scope: 'document',
+    });
+    expect(started.isError).toBeFalsy();
+    await expect(
+      page.getByRole('button', { name: '画框', exact: true }),
+    ).toBeDisabled();
+    await expect(page.getByTestId('tab-bar').getByRole('tab')).toHaveCount(2);
   } finally {
     await close();
   }

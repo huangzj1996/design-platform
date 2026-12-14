@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createDiagnostic } from '@design-ai/design-schema';
 import { createBlankDocument } from '@design-ai/editor-core';
@@ -72,12 +72,10 @@ export async function createDesignFile(
   dependencies: CreateFileDependencies = {},
 ): Promise<CreateDesignFileResult> {
   const write = dependencies.writeFile ?? writeFile;
-  // The document snapshot stores its own file path, so resolve a relative
-  // project directory to keep that path absolute.
-  const targetDirectory = path.resolve(projectDirectory);
-
+  let targetDirectory: string;
   try {
-    await mkdir(targetDirectory, { recursive: true });
+    await mkdir(projectDirectory, { recursive: true });
+    targetDirectory = await realpath(projectDirectory);
   } catch (error) {
     return failure(errorMessage(error));
   }

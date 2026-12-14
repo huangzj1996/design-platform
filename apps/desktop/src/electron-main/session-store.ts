@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { resolveDesignPath } from './design-path';
 import {
   HOME_SESSION_TAB,
   type AppSession,
@@ -137,7 +138,23 @@ export class SessionStore {
     }
 
     try {
-      return parseSession(JSON.parse(contents));
+      const session = parseSession(JSON.parse(contents));
+      const active = session.projects.find(
+        (record) => record.filePath === session.activeTab,
+      );
+      // Older sessions may list the same file under a junction and its target.
+      // Keep unavailable paths so the user can still retry opening them.
+      await Promise.all(
+        [...session.projects, ...session.recent].map(async (record) => {
+          record.filePath = await resolveDesignPath(record.filePath).catch(
+            () => record.filePath,
+          );
+        }),
+      );
+      return parseSession({
+        ...session,
+        activeTab: active?.filePath ?? HOME_SESSION_TAB,
+      });
     } catch {
       return emptySession();
     }
