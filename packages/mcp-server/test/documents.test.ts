@@ -1,6 +1,16 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { parseDesignDocument } from '@design-ai/design-schema';
 import {
   Client,
   StreamableHTTPClientTransport,
@@ -46,8 +56,87 @@ async function fixture() {
       total: number;
     };
   }
-  return { project, root, open, access, id, search };
+  async function create(name: string, extra: Record<string, unknown> = {}) {
+    const directoryId = access.settings().clients[0].directories[0].id;
+    return client.callTool({
+      name: 'create_document',
+      arguments: { directoryId, name, ...extra },
+    });
+  }
+  return { project, root, open, access, id, search, create };
 }
+
+it('在空目录新建原生空白稿，搜索复用创建时的 ID', async () => {
+  const { project, search, create } = await fixture();
+  const result = await create('商城首页');
+  expect(result.structuredContent).toEqual({
+    documentId: expect.any(String),
+    name: '商城首页',
+    relativePath: '商城首页.json',
+  });
+  const json = await readFile(path.join(project, '商城首页.json'), 'utf8');
+  expect(parseDesignDocument(json).ok).toBe(true);
+  expect(JSON.parse(json)).toMatchObject({ version: 2, children: [] });
+  expect((await search()).documents).toMatchObject([result.structuredContent]);
+});
+
+it('并发同名创建只成功一次，保留已有文件内容和显式扩展名', async () => {
+  const { project, create, search } = await fixture();
+  const attempts = await Promise.all([create('登录.json'), create('登录')]);
+  expect(attempts.filter((attempt) => !attempt.isError)).toHaveLength(1);
+  expect((await search()).documents).toMatchObject([
+    { relativePath: '登录.json' },
+  ]);
+  const original = path.join(project, '原稿.JSON');
+  await writeFile(original, blank);
+  const collision = await create('原稿.JSON');
+  expect(collision.isError).toBe(true);
+  expect(JSON.stringify(collision)).not.toContain(
+    JSON.stringify(project).slice(1, -1),
+  );
+  expect(await readFile(original, 'utf8')).toBe(blank);
+});
+
+it('只接受原生设计稿名称，不允许传入路径或初始内容', async () => {
+  const { project, root, create } = await fixture();
+  for (const name of [
+    ' ',
+    '.',
+    '..',
+    '.json',
+    '导出.page',
+    '导出.PAGE.JSON',
+    '../越界',
+    '..\\越界',
+    '盘符:文件',
+    '末尾.',
+    '无效*',
+    'NUL',
+  ]) {
+    expect((await create(name)).isError, name).toBe(true);
+  }
+  expect(
+    (await create('非空', { children: [{ type: 'frame' }] })).isError,
+  ).toBe(true);
+  expect(await readdir(project)).toEqual([]);
+  expect(await readdir(root)).toEqual(['商城']);
+});
+
+it('按实际目录复核写权限，拒绝只读子目录和授权后被链接替换的目录', async () => {
+  const { root, project, access, id, create } = await fixture();
+  const nested = path.join(project, '只读');
+  await mkdir(nested);
+  access.grant(id, nested, 'read');
+  const directoryId = access.settings().clients[0].directories[1].id;
+  expect((await create('首页', { directoryId })).isError).toBe(true);
+  expect(await readdir(nested)).toEqual([]);
+  const other = path.join(root, '其他目录');
+  await mkdir(other);
+  await rename(project, path.join(root, '备份'));
+  await symlink(other, project, 'junction');
+  expect((await create('越界')).isError).toBe(true);
+  expect(await readdir(other)).toEqual([]);
+});
 
 it('递归列举同名稿，按最具体的授权区分目录和权限，保留打开状态和 ID', async () => {
   const { project, open, access, id, search } = await fixture();

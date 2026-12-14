@@ -1,12 +1,29 @@
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseDesignDocument } from '@design-ai/design-schema';
+import { createBlankDocument } from '@design-ai/editor-core';
 import type { McpAccess, McpIdentity } from './auth/access';
 
 export function isNativeDesignPath(filePath: string) {
   return /\.json$/i.test(filePath) && !/\.page\.json$/i.test(filePath);
+}
+
+function designFileName(name: string) {
+  const base = name.replace(/\.json$/i, '');
+  const file = base === name ? name + '.json' : name;
+  if (
+    !base ||
+    base !== base.trim() ||
+    base.endsWith('.') ||
+    /[<>:"/\\|?*\p{Cc}]/u.test(base) ||
+    /^(?:con|prn|aux|nul|(?:com|lpt)[1-9¹²³]) *(?:\.|$)/i.test(base) ||
+    !isNativeDesignPath(file)
+  ) {
+    throw new Error('无效的设计稿名称');
+  }
+  return file;
 }
 
 export class McpDocuments {
@@ -47,6 +64,37 @@ export class McpDocuments {
         .split(path.sep)
         .join('/'),
       permission: grant.permission,
+    };
+  }
+
+  async create(identity: McpIdentity, directoryId: string, name: string) {
+    const grant = this.access
+      .directories(identity)
+      .find((d) => d.id === directoryId);
+    if (
+      !grant ||
+      grant.permission !== 'read-write' ||
+      this.access.directoryFor(identity, grant.path)?.id !== directoryId
+    ) {
+      throw new Error('目录未授权写入');
+    }
+    const filePath = path.join(grant.path, designFileName(name));
+    const document = { ...createBlankDocument(), filePath };
+    try {
+      await writeFile(filePath, `${JSON.stringify(document, null, 2)}\n`, {
+        flag: 'wx',
+      });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST')
+        throw new Error('已存在同名文件', { cause: error });
+      throw new Error('无法创建设计稿', { cause: error });
+    }
+    const target = this.register(identity, filePath);
+    if (!target) throw new Error('无法访问新设计稿');
+    return {
+      documentId: target.documentId,
+      name: target.name,
+      relativePath: target.relativePath,
     };
   }
 
