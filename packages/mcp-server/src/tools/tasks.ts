@@ -32,6 +32,34 @@ export function registerTaskTools(
       result(await tasks.begin(identity, documentId, scope)),
   );
   server.registerTool(
+    'batch_design',
+    {
+      description:
+        '在当前任务的固定范围内提交一批设计操作。成功表示内存提交，保存状态由编辑器单独报告。',
+      inputSchema: z.strictObject({
+        taskId: z.string().trim().min(1),
+        batchId: z.string().trim().min(1),
+        operations: z.array(z.unknown()).min(1),
+      }),
+    },
+    async ({ taskId, operations }) => {
+      try {
+        const response = await tasks.submit(identity, taskId, operations);
+        return { ...result(response), isError: !response.success };
+      } catch (cause) {
+        const error =
+          cause instanceof Error &&
+          cause.message.startsWith('BATCH_RESULT_UNKNOWN')
+            ? {
+                code: 'BATCH_RESULT_UNKNOWN',
+                message: '批次提交结果未定，请重新读取设计稿',
+              }
+            : { code: 'TASK_INACTIVE', message: '设计稿会话或任务已失效' };
+        return { ...result({ success: false, error }), isError: true };
+      }
+    },
+  );
+  server.registerTool(
     'end_task',
     {
       description: '结束当前客户端的写入任务，保留已提交内容并释放编辑锁',

@@ -3,7 +3,12 @@ import path from 'node:path';
 import { app, dialog, ipcMain } from 'electron';
 import { McpAccess, startMcpServer } from '@design-ai/mcp-server';
 import { McpEditor } from './editor';
-import { TASK_RESPONSE, type TaskResponse } from '../../electron-preload/tasks';
+import {
+  TASK_CAN_PUBLISH,
+  TASK_RESPONSE,
+  type TaskBinding,
+  type TaskResponse,
+} from '../../electron-preload/tasks';
 import {
   EDITOR_SYNC,
   EDITOR_RESPONSE,
@@ -31,6 +36,12 @@ export function bindMcpEditor(contents: Electron.WebContents) {
   contents.on('did-navigate', () => editor.attach(contents));
   contents.on('render-process-gone', detach);
   contents.once('destroyed', detach);
+  contents.ipc.handle(
+    TASK_CAN_PUBLISH,
+    (event, binding: TaskBinding) =>
+      event.senderFrame === contents.mainFrame &&
+      editor.tasks.canPublish(event.sender, binding),
+  );
   contents.ipc.on(TASK_RESPONSE, (event, response: TaskResponse) => {
     if (event.senderFrame === contents.mainFrame)
       editor.tasks.receive(event.sender, response);

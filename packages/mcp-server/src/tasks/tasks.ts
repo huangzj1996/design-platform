@@ -53,6 +53,10 @@ export class McpTasks {
         finished = true;
         this.active.delete(taskId);
       },
+      () =>
+        !!this.owned(identity, taskId) &&
+        this.documents.resolve(identity, documentId)?.permission ===
+          'read-write',
     );
     if (finished) throw new Error('TASK_INACTIVE');
     if (
@@ -63,6 +67,24 @@ export class McpTasks {
     }
     this.active.set(taskId, { identity, documentId, session });
     return { taskId, revision: session.revision };
+  }
+
+  async submit(identity: McpIdentity, taskId: string, operations: unknown[]) {
+    const task = this.owned(identity, taskId);
+    if (!task) throw new Error('TASK_INACTIVE');
+    if (
+      this.documents.resolve(identity, task.documentId)?.permission !==
+      'read-write'
+    ) {
+      await this.end(identity, taskId);
+      throw new Error('TASK_INACTIVE');
+    }
+    try {
+      return await task.session.submit(operations);
+    } catch (error) {
+      if (this.active.delete(taskId)) await task.session.end().catch(() => {});
+      throw error;
+    }
   }
 
   async end(identity: McpIdentity, taskId: string) {

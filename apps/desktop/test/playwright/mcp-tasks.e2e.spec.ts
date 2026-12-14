@@ -4,6 +4,7 @@ import {
 } from '@modelcontextprotocol/client';
 import { expect, test } from './desktop';
 import type { Page } from '@playwright/test';
+import fc from 'fast-check';
 
 async function setup(page: Page) {
   await page.getByRole('button', { name: 'MCP 设置' }).click();
@@ -49,6 +50,238 @@ async function setup(page: Page) {
     throw error;
   }
 }
+
+test('批次发布后其他客户端立即读到已提交的设计稿', async ({
+  desktop: { page },
+}) => {
+  const { owner, documentId, connect, settings, close } = await setup(page);
+  try {
+    const other = await connect('校对工具', true);
+    const { taskId } = (
+      await owner('begin_task', { documentId, scope: 'document' })
+    ).structuredContent as { taskId: string };
+    const first = {
+      taskId,
+      batchId: 'card',
+      operations: [
+        {
+          type: 'insert',
+          ref: 'card',
+          parentId: null,
+          element: { type: 'frame', name: '登录卡片', width: 320, height: 180 },
+        },
+      ],
+    };
+    expect(await other('batch_design', first)).toMatchObject({
+      isError: true,
+      structuredContent: { success: false, error: { code: 'TASK_INACTIVE' } },
+    });
+    for (const extra of [
+      { documentId },
+      { expectedRevision: 0 },
+      { scope: 'document' },
+      { operations: [] },
+      { batchId: '' },
+    ]) {
+      expect(
+        (await owner('batch_design', { ...first, ...extra })).isError,
+      ).toBe(true);
+    }
+    const created = await owner('batch_design', first);
+    expect(created.structuredContent).toMatchObject({
+      success: true,
+      revision: 1,
+      references: { card: expect.any(String) },
+      summary: { created: 1, updated: 0, deleted: 0 },
+    });
+    const state = async () =>
+      (await other('get_editor_state', { documentId })).structuredContent;
+    expect(await state()).toMatchObject({
+      revision: 1,
+      topLevelElements: [{ name: '登录卡片' }],
+    });
+    const { card } = (
+      created.structuredContent as { references: { card: string } }
+    ).references;
+    const update = { type: 'update', id: card, properties: { width: 400 } };
+    const child = {
+      type: 'insert',
+      parentId: card,
+      element: { type: 'rectangle', name: '登录按钮', width: 120, height: 44 },
+    };
+    const rejected = await owner('batch_design', {
+      taskId,
+      batchId: 'broken',
+      operations: [
+        update,
+        { ...child, element: { ...child.element, width: '$missing' } },
+      ],
+    });
+    expect(rejected).toMatchObject({
+      isError: true,
+      structuredContent: {
+        success: false,
+        revision: 1,
+        error: {
+          code: 'INVALID_DOCUMENT',
+          message: expect.any(String),
+          operationIndex: 1,
+          path: '$.operations[1].element.width',
+          diagnostics: [{ code: 'missing_variable' }],
+        },
+      },
+    });
+    expect(await state()).toMatchObject({
+      revision: 1,
+      topLevelElements: [{ id: card, width: 320, childCount: 0 }],
+    });
+    await settings.getByRole('button', { name: '刷新调用记录' }).click();
+    await expect(
+      settings
+        .getByRole('listitem')
+        .filter({ hasText: 'batch_design' })
+        .filter({ hasText: '成功' }),
+    ).toContainText('登录');
+    await settings.getByRole('button', { name: '关闭设置' }).click();
+    const tab = page.getByRole('tab', { name: /登录.json/ });
+    await tab.click();
+    await page.getByTestId('sidebar-tab-layers').click();
+    const layer = page.locator(`[data-layer-id="${card}"]`);
+    await layer.click();
+    const width = page
+      .getByTestId('property-panel')
+      .locator('input[aria-label="宽度"]');
+    await expect(width).toHaveValue('320');
+    const fixed = await owner('batch_design', {
+      taskId,
+      batchId: 'fixed',
+      operations: [update, child],
+    });
+    expect(fixed.structuredContent).toMatchObject({
+      success: true,
+      revision: 2,
+    });
+    await expect(width).toHaveValue('400');
+    await expect(page.getByTestId('tab-unsaved')).toHaveCount(0);
+    expect((await owner('end_task', { taskId })).isError).toBeFalsy();
+    await page.keyboard.press('Control+z');
+    await expect(layer).toHaveCount(0);
+    await page.keyboard.press('Control+Shift+z');
+    await expect(layer).toBeVisible();
+    await tab.hover();
+    await page.getByRole('button', { name: '关闭 登录.json' }).click();
+    await expect(tab).toHaveCount(0);
+    const reopened = await owner('begin_task', {
+      documentId,
+      scope: 'document',
+    });
+    expect(reopened.isError).toBeFalsy();
+    expect(await state()).toMatchObject({
+      topLevelElements: [{ id: card, width: 400, childCount: 1 }],
+    });
+    await owner('end_task', {
+      taskId: (reopened.structuredContent as { taskId: string }).taskId,
+    });
+  } finally {
+    await close();
+  }
+});
+
+test('局部任务可复制范围外参考，随机越界批次不改变已提交设计稿', async ({
+  desktop: { page },
+}) => {
+  const { owner, documentId, close } = await setup(page);
+  try {
+    const begin = async (scope: 'document' | string[]) =>
+      (
+        (await owner('begin_task', { documentId, scope }))
+          .structuredContent as { taskId: string }
+      ).taskId;
+    const initial = await begin('document');
+    const frame = { type: 'frame', name: '卡片', width: 320, height: 180 };
+    const insert = { type: 'insert', element: frame, parentId: null };
+    const created = await owner('batch_design', {
+      taskId: initial,
+      batchId: 'setup',
+      operations: [
+        { ...insert, ref: 'reference' },
+        { ...insert, ref: 'target' },
+      ],
+    });
+    const { target, reference } = (
+      created.structuredContent as { references: Record<string, string> }
+    ).references;
+    await owner('end_task', { taskId: initial });
+    const taskId = await begin([target]);
+    let count = 0;
+    const submit = (operations: unknown[]) =>
+      owner('batch_design', {
+        taskId,
+        batchId: String(++count),
+        operations,
+      });
+    const state = async () =>
+      (await owner('get_editor_state', { documentId })).structuredContent;
+    const copy = {
+      type: 'copy',
+      ref: 'child',
+      id: reference,
+      parentId: target,
+    };
+    const copied = await submit([
+      copy,
+      { type: 'update', id: '@child', properties: { name: '副本' } },
+    ]);
+    expect(copied.structuredContent).toMatchObject({
+      success: true,
+      revision: 2,
+    });
+    const before = await state();
+    expect(before).toMatchObject({
+      topLevelElements: [
+        { id: reference, name: '卡片', childCount: 0 },
+        { id: target, childCount: 1 },
+      ],
+    });
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(fc.integer({ min: 1, max: 300 }), {
+          minLength: 1,
+          maxLength: 6,
+        }),
+        fc.constantFrom(
+          insert,
+          { ...copy, parentId: null },
+          { type: 'move', id: reference, parentId: target },
+          { type: 'delete', id: reference },
+          { type: 'replace', id: reference, element: frame },
+          { type: 'update', id: reference, properties: { name: '越界' } },
+        ),
+        async (widths, invalid) => {
+          const prefix = widths.map((width) => ({
+            type: 'update',
+            id: target,
+            properties: { width },
+          }));
+          expect(await submit([...prefix, invalid])).toMatchObject({
+            isError: true,
+            structuredContent: {
+              error: {
+                code: 'OUT_OF_EDIT_SCOPE',
+                operationIndex: widths.length,
+              },
+            },
+          });
+          expect(await state()).toEqual(before);
+        },
+      ),
+      { numRuns: 20 },
+    );
+    await owner('end_task', { taskId });
+  } finally {
+    await close();
+  }
+});
 
 test('后台写入任务独占指定稿，仅所属客户端可结束，调用记录可识别稿名', async ({
   desktop: { page },

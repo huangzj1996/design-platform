@@ -18,6 +18,75 @@ const snapshot = {
   task: { status: 'idle' as const },
 };
 
+it('发布前重新检查任务所属窗口、会话和当前授权', async () => {
+  const editor = new McpEditor();
+  const requests: TaskRequest[] = [];
+  const sender = {
+    send: (_channel: string, request: TaskRequest) => requests.push(request),
+  };
+  editor.attach(sender);
+  editor.sync(sender, workspace);
+  let writable = true;
+  const taskId = 'check';
+  const starting = editor.tasks.begin(
+    { filePath, taskId, scope: 'document', clientName: '设计工具' },
+    async () => snapshot.document,
+    () => {},
+    () => writable,
+  );
+  const binding = { ...tab, taskId, windowId: workspace.windowId };
+  editor.sync(sender, { ...workspace, tabs: [binding] });
+  editor.tasks.receive(sender, { ...requests[0], binding, revision: 0 });
+  await starting;
+  expect(editor.tasks.canPublish(sender, binding)).toBe(true);
+  expect(editor.tasks.canPublish({ ...sender }, binding)).toBe(false);
+  expect(
+    editor.tasks.canPublish(sender, { ...binding, sessionId: 'other' }),
+  ).toBe(false);
+  writable = false;
+  expect(editor.tasks.canPublish(sender, binding)).toBe(false);
+});
+
+it('批次响应超时后报告结果未定，取消原写入资格且不重放', async () => {
+  vi.useFakeTimers();
+  const editor = new McpEditor();
+  const requests: TaskRequest[] = [];
+  const sender = {
+    send: (_channel: string, request: TaskRequest) => requests.push(request),
+  };
+  editor.attach(sender);
+  editor.sync(sender, workspace);
+  let finished = false;
+  const taskId = 'batch-timeout';
+  const starting = editor.tasks.begin(
+    { filePath, taskId, scope: 'document', clientName: '设计工具' },
+    async () => snapshot.document,
+    () => {
+      finished = true;
+    },
+    () => true,
+  );
+  const binding = { ...tab, taskId, windowId: workspace.windowId };
+  editor.sync(sender, { ...workspace, tabs: [binding] });
+  editor.tasks.receive(sender, { ...requests[0], binding, revision: 0 });
+  const session = await starting;
+  const expired = expect(
+    session.submit([{ type: 'delete', id: 'a' }]),
+  ).rejects.toThrow('BATCH_RESULT_UNKNOWN');
+  await vi.advanceTimersByTimeAsync(30_000);
+  await expired;
+  expect(finished).toBe(true);
+  editor.tasks.receive(sender, { ...requests[1], binding, revision: 1 });
+  await expect(session.submit([{ type: 'delete', id: 'a' }])).rejects.toThrow(
+    'TASK_INACTIVE',
+  );
+  expect(requests.map(({ command }) => command)).toEqual([
+    'begin-task',
+    'batch-design',
+    'end-task',
+  ]);
+});
+
 it('会话被替换或窗口失效时立即拒绝等待中的读取', async () => {
   const editor = new McpEditor();
   const sender = { send: vi.fn() };
@@ -72,6 +141,7 @@ it('等待上锁时原会话失效即拒绝，迟到的成功响应不能绑定�
       { filePath, taskId, scope: 'document', clientName: '设计工具' },
       async () => snapshot.document,
       () => {},
+      () => true,
     );
   const previous = begin('old');
   const replacement = { ...tab, sessionId: 'replacement' };
