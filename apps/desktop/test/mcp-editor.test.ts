@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { McpEditor } from '../src/electron-main/mcp/editor';
 import type { EditorRequest } from '../src/electron-preload/editor';
+import type { TaskRequest } from '../src/electron-preload/tasks';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -55,4 +56,40 @@ it('独立请求超时后丢弃迟到响应、错误窗口和不同会话的响�
   });
   editor.receive(sender, { ...second, result: snapshot });
   expect(await next).toEqual(snapshot);
+});
+
+it('等待上锁时原会话失效即拒绝，迟到的成功响应不能绑定新会话', async () => {
+  vi.useFakeTimers();
+  const editor = new McpEditor();
+  const requests: TaskRequest[] = [];
+  const sender = {
+    send: (_channel: string, request: TaskRequest) => requests.push(request),
+  };
+  editor.attach(sender);
+  editor.sync(sender, workspace);
+  const begin = (taskId: string) =>
+    editor.tasks.begin(
+      { filePath, taskId, scope: 'document', clientName: '设计工具' },
+      async () => snapshot.document,
+      () => {},
+    );
+  const previous = begin('old');
+  const replacement = { ...tab, sessionId: 'replacement' };
+  editor.sync(sender, { ...workspace, tabs: [replacement] });
+  await expect(previous).rejects.toThrow('TASK_INACTIVE');
+  const next = begin('new');
+  const [first, second] = requests;
+  const binding = {
+    ...replacement,
+    taskId: 'new',
+    windowId: workspace.windowId,
+  };
+  editor.sync(sender, { ...workspace, tabs: [binding] });
+  editor.tasks.receive(sender, {
+    ...first,
+    binding: { ...binding, taskId: 'old', sessionId: tab.sessionId },
+    revision: 1,
+  });
+  editor.tasks.receive(sender, { ...second, binding, revision: 2 });
+  expect((await next).revision).toBe(2);
 });

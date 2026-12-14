@@ -4,6 +4,7 @@ import { app, dialog, ipcMain } from 'electron';
 import { McpAccess, startMcpServer } from '@design-ai/mcp-server';
 import { McpEditor } from './editor';
 import type { DesignFileSaver } from '../save-design-file';
+import { TASK_RESPONSE, type TaskResponse } from '../../electron-preload/tasks';
 import {
   EDITOR_SYNC,
   EDITOR_RESPONSE,
@@ -50,6 +51,10 @@ export function bindMcpEditor(contents: Electron.WebContents) {
         editor.renames.receive(event.sender, requestId, applied);
     },
   );
+  contents.ipc.on(TASK_RESPONSE, (event, response: TaskResponse) => {
+    if (event.senderFrame === contents.mainFrame)
+      editor.tasks.receive(event.sender, response);
+  });
   contents.ipc.on(EDITOR_SYNC, (event, workspace: EditorWorkspace) => {
     if (event.senderFrame === contents.mainFrame)
       editor.sync(event.sender, workspace);
@@ -75,6 +80,7 @@ export function startDesktopMcp(
         await commit();
         saver.renamed(previousPath, filePath);
       }),
+    beginTask: editor.tasks.begin,
     access,
   }).catch(() => null);
   ipcMain.handle(

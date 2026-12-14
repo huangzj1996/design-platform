@@ -24,6 +24,7 @@ import {
 import { drawFrame } from '@design-ai/editor-core/leafer';
 import { useMcpEditor } from './mcp/useMcpEditor';
 import type { RenameListener } from '../electron-preload/editor';
+import { useMcpTasks } from './mcp/useMcpTasks';
 import type { DesignTaskInput } from '@design-ai/design-tools';
 import { CircleUser, Play } from 'lucide-react';
 import {
@@ -471,9 +472,8 @@ function AppContent({
   workspaceRef.current = workspace;
   const [windowId] = useState(() => crypto.randomUUID());
   const [editorReady, setEditorReady] = useState(false);
-  useMcpEditor(windowId, workspace, editorReady);
   const [saves] = useState<ProjectSaves>(() => new Map());
-  useImperativeHandle(taskRef, () => {
+  const startTask = useMemo<StartLocalTask>(() => {
     const available = (id: string) =>
       saves.has(id) &&
       id !== closingProjectRef.current &&
@@ -548,7 +548,29 @@ function AppContent({
       );
     };
     return Object.assign(start, { targetFor });
-  });
+  }, [windowId, saves, draftRegistry]);
+  useImperativeHandle(taskRef, () => startTask, [startTask]);
+  const runningTasks = useMcpTasks(
+    windowId,
+    editorReady,
+    workspace,
+    startTask,
+    ({ filePath, document }) => {
+      if (!document || closingWindowRef.current) return;
+      flushSync(() =>
+        setWorkspace((current) => ({
+          ...applyOpenToWorkspace(current, {
+            status: 'opened',
+            filePath,
+            document,
+          }),
+          activeTabId: current.activeTabId,
+          homeDiagnostics: current.homeDiagnostics,
+        })),
+      );
+    },
+  );
+  useMcpEditor(windowId, workspace, editorReady, runningTasks);
   const loadSessionRef = useRef(loadSession);
   loadSessionRef.current = loadSession;
   const saveSessionRef = useRef(saveSession);
@@ -1465,6 +1487,7 @@ function AppContent({
     <TabBar
       activeTabId={workspace.activeTabId}
       projects={workspace.projects}
+      runningTasks={runningTasks}
       busy={busy}
       onSelectHome={handleSelectHome}
       onSelectProject={handleSelectProject}

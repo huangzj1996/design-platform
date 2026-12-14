@@ -9,7 +9,12 @@ export const RENAME_RESPONSE = 'design-ai:rename-response';
 
 export interface EditorWorkspace {
   windowId: string;
-  tabs: { filePath: string; documentId: string; sessionId: string | null }[];
+  tabs: {
+    filePath: string;
+    documentId: string;
+    sessionId: string | null;
+    taskId?: string;
+  }[];
 }
 
 export interface RenameTarget {

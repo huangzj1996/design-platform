@@ -1,0 +1,170 @@
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import type { BeginTask } from '@design-ai/mcp-server';
+import type { EditorWorkspace } from '../../electron-preload/editor';
+import {
+  TASK_REQUEST,
+  type TaskBinding,
+  type TaskRequest,
+  type TaskResponse,
+} from '../../electron-preload/tasks';
+
+type Sender = Pick<Electron.WebContents, 'send'>;
+type Pending = {
+  request: TaskRequest;
+  finish(response?: TaskResponse): void;
+};
+
+export class TaskBridge {
+  private sender?: Sender;
+  private workspace?: EditorWorkspace;
+  private pending = new Map<string, Pending>();
+  private active = new Map<
+    string,
+    { binding: TaskBinding; onFinish(): void }
+  >();
+
+  sync(sender?: Sender, workspace?: EditorWorkspace) {
+    this.sender = sender;
+    this.workspace = workspace;
+    for (const entry of this.pending.values()) {
+      const { windowId, documentId, sessionId } = entry.request;
+      if (
+        windowId !== workspace?.windowId ||
+        (documentId &&
+          !workspace.tabs.some(
+            (tab) =>
+              tab.documentId === documentId &&
+              (!sessionId || sessionId === tab.sessionId),
+          ))
+      )
+        entry.finish();
+    }
+    for (const [id, task] of this.active) {
+      if (!this.matches(task.binding)) {
+        this.active.delete(id);
+        task.onFinish();
+      }
+    }
+  }
+
+  private matches(binding: TaskBinding) {
+    return (
+      this.workspace?.windowId === binding.windowId &&
+      this.workspace.tabs.some(
+        (tab) =>
+          tab.taskId === binding.taskId &&
+          tab.sessionId === binding.sessionId &&
+          tab.documentId === binding.documentId,
+      )
+    );
+  }
+
+  private tab(filePath: string) {
+    return this.workspace?.tabs.find(
+      (tab) => path.relative(tab.filePath, filePath) === '',
+    );
+  }
+
+  begin: BeginTask = async (input, load, onFinish) => {
+    const { sender, workspace } = this;
+    if (!sender || !workspace) throw new Error('编辑器尚未就绪');
+    const { windowId } = workspace;
+    const { taskId } = input;
+    const tab = this.tab(input.filePath);
+    const document = tab?.sessionId ? undefined : await load();
+    const current = this.tab(input.filePath);
+    if (
+      this.sender !== sender ||
+      this.workspace?.windowId !== windowId ||
+      current?.documentId !== tab?.documentId ||
+      current?.sessionId !== tab?.sessionId
+    )
+      throw new Error('TASK_INACTIVE');
+    const request: TaskRequest = {
+      command: 'begin-task',
+      requestId: randomUUID(),
+      windowId,
+      ...input,
+      filePath: tab?.filePath ?? input.filePath,
+      documentId: tab?.documentId,
+      sessionId: tab?.sessionId ?? undefined,
+      document,
+    };
+    const { binding, revision } = await this.send(sender, request);
+    if (!this.matches(binding)) throw new Error('TASK_INACTIVE');
+    this.active.set(taskId, { binding, onFinish });
+    return {
+      revision,
+      end: async () => {
+        if (!this.matches(binding)) throw new Error('TASK_INACTIVE');
+        await this.send(sender, {
+          ...binding,
+          command: 'end-task',
+          requestId: randomUUID(),
+        });
+      },
+    };
+  };
+
+  private send(sender: Sender, request: TaskRequest) {
+    return new Promise<Extract<TaskResponse, { binding: TaskBinding }>>(
+      (resolve, reject) => {
+        const finish = (response?: TaskResponse) => {
+          clearTimeout(timer);
+          this.pending.delete(request.requestId);
+          if (response && 'binding' in response) resolve(response);
+          else reject(new Error(response?.error ?? 'TASK_INACTIVE'));
+        };
+        const timer = setTimeout(() => {
+          this.pending.delete(request.requestId);
+          reject(new Error('编辑器请求超时'));
+          // A delayed begin may still take the lock. Cancel only its unique writer.
+          if (request.command === 'begin-task' && sender === this.sender) {
+            const { windowId, taskId } = request;
+            try {
+              sender.send(TASK_REQUEST, {
+                command: 'end-task',
+                windowId,
+                taskId,
+                requestId: randomUUID(),
+              } satisfies TaskRequest);
+            } catch {
+              // A destroyed renderer no longer owns a live session.
+            }
+          }
+        }, 15000);
+        this.pending.set(request.requestId, { request, finish });
+        try {
+          sender.send(TASK_REQUEST, request);
+        } catch {
+          finish();
+        }
+      },
+    );
+  }
+
+  receive(sender: Sender, response: TaskResponse) {
+    if (sender !== this.sender) return;
+    const entry = this.pending.get(response?.requestId);
+    if (!entry) return;
+    const { request } = entry;
+    if (
+      response.command !== request.command ||
+      response.windowId !== request.windowId ||
+      response.taskId !== request.taskId
+    )
+      return;
+    if ('binding' in response) {
+      const { binding } = response;
+      if (
+        binding?.windowId !== request.windowId ||
+        binding.taskId !== request.taskId ||
+        (request.documentId && binding.documentId !== request.documentId) ||
+        (request.sessionId && binding.sessionId !== request.sessionId)
+      )
+        return;
+    }
+    entry.finish(response);
+  }
+}

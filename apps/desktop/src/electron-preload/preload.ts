@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import { TASK_REQUEST, TASK_RESPONSE, type TaskRequest } from './tasks';
 import {
   EDITOR_REQUEST,
   EDITOR_RESPONSE,
@@ -55,6 +56,25 @@ const api: DesignAiApi = {
     ipcRenderer.on(RENAME_REQUEST, receive);
     return () => {
       ipcRenderer.removeListener(RENAME_REQUEST, receive);
+    };
+  },
+  onTaskRequest: (listener) => {
+    const receive = (
+      _event: Electron.IpcRendererEvent,
+      request: TaskRequest,
+    ) => {
+      const { requestId, command, windowId, taskId } = request;
+      if (command !== 'begin-task' && command !== 'end-task') return;
+      const header = { requestId, command, windowId, taskId };
+      try {
+        ipcRenderer.send(TASK_RESPONSE, { ...header, ...listener(request) });
+      } catch {
+        ipcRenderer.send(TASK_RESPONSE, { ...header, error: 'TASK_INACTIVE' });
+      }
+    };
+    ipcRenderer.on(TASK_REQUEST, receive);
+    return () => {
+      ipcRenderer.removeListener(TASK_REQUEST, receive);
     };
   },
   syncEditor: (workspace) => ipcRenderer.send(EDITOR_SYNC, workspace),

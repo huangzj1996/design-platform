@@ -63,8 +63,14 @@ test('改名保留选区和待保存修改，关闭后通过最近记录重开�
     await page.mouse.down();
     await page.mouse.move(700, 420, { steps: 4 });
     await page.mouse.up();
+    const started = await client.callTool({
+      name: 'begin_task',
+      arguments: { documentId, scope: 'document' },
+    });
+    const { taskId } = started.structuredContent as { taskId: string };
     const before = (await state()) as Record<string, unknown>;
     expect(before).toMatchObject({
+      task: { status: 'running' },
       revision: 1,
       selection: [expect.any(String)],
     });
@@ -76,6 +82,11 @@ test('改名保留选区和待保存修改，关闭后通过最近记录重开�
     await expect(tab).toBeVisible();
     expect(await state()).toEqual({ ...before, name: '登录' });
     await expect(page.getByTestId('tab-unsaved')).toHaveCount(0);
+    const ended = await client.callTool({
+      name: 'end_task',
+      arguments: { taskId },
+    });
+    expect(ended.structuredContent).toMatchObject({ taskId, status: 'ended' });
     // Reusing the original name must not reuse its pre-rename save fingerprint.
     expect((await rename('未命名')).structuredContent).toMatchObject({
       documentId,
