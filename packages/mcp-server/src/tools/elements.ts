@@ -1,5 +1,14 @@
 import type { DesignElement } from '@design-ai/design-schema';
 
+export const elementTypes = [
+  'frame',
+  'rectangle',
+  'ellipse',
+  'polygon',
+  'icon',
+  'text',
+] as const;
+
 /** Visit binding candidates in nested fills, text styles, shader uniforms, etc. */
 export function mapProperty(
   value: unknown,

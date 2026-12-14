@@ -453,10 +453,10 @@ async function reference(
   children: unknown[],
 ) {
   const documentId = await referenceId(client, projectDir, children);
-  return async (elementIds: string[], options = {}) => {
+  async function read(name: string, options: Record<string, unknown>) {
     const response = await client.callTool({
-      name: 'batch_get',
-      arguments: { documentId, elementIds, ...options },
+      name,
+      arguments: { documentId, ...options },
     });
     expect(
       response.isError,
@@ -466,8 +466,121 @@ async function reference(
       Buffer.byteLength(JSON.stringify(response.structuredContent)),
     ).toBeLessThanOrEqual(256 * 1024);
     return response.structuredContent as Record<string, unknown>;
+  }
+  return {
+    get: (elementIds: string[], options = {}) =>
+      read('batch_get', { elementIds, ...options }),
+    search: (options = {}) => read('search_elements', options),
   };
 }
+
+test('search_elements 在隐藏祖先内按解析后的名称和文案定位同名元素', async ({
+  desktop: { page, projectDir },
+}) => {
+  const client = await connectReader(page);
+  try {
+    const label = {
+      type: 'text',
+      name: '$label',
+      textStyle: { content: '$label' },
+    };
+    const frame = { type: 'frame', width: 120, height: 80 };
+    const { search } = await reference(client, projectDir, [
+      {
+        ...frame,
+        id: 'page',
+        name: '$label',
+        enabled: false,
+        children: [
+          {
+            ...frame,
+            id: 'card',
+            name: '卡片',
+            children: [
+              { ...label, id: 'title' },
+              { ...label, id: 'action', textStyle: { content: '立即登录' } },
+              { ...label, id: 'other', name: '提示' },
+            ],
+          },
+        ],
+      },
+      { ...label, id: 'outside' },
+    ]);
+    const query = {
+      parentId: 'card',
+      name: '登录',
+      text: '登录',
+      match: 'exact',
+    };
+    expect(await search(query)).toMatchObject({
+      total: 1,
+      nextCursor: null,
+      results: [
+        {
+          id: 'title',
+          type: 'text',
+          name: '登录',
+          text: '登录',
+          parentId: 'card',
+          path: ['登录', '卡片'],
+          childCount: 0,
+          enabled: true,
+          isVisible: false,
+          hiddenBy: 'page',
+        },
+      ],
+    });
+    expect(await search({ ...query, includeHidden: false })).toMatchObject({
+      total: 0,
+      results: [],
+    });
+    expect(
+      await search({ ...query, match: 'fuzzy', types: ['text'] }),
+    ).toMatchObject({
+      total: 2,
+      results: [
+        { id: 'title', text: '登录' },
+        { id: 'action', text: '立即登录' },
+      ],
+    });
+  } finally {
+    await client.close();
+  }
+});
+
+test('search_elements 按条数和 UTF-8 字节数连续分页，无重复或遗漏', async ({
+  desktop: { page, projectDir },
+}) => {
+  const client = await connectReader(page);
+  try {
+    const labels = Array.from({ length: 251 }, (_, index) => ({
+      id: String(index),
+      type: 'text',
+      textStyle: { content: index < 249 ? '$label' : '登录'.repeat(22500) },
+    }));
+    const { search } = await reference(client, projectDir, labels);
+    async function read(options = {}) {
+      const result = await search({ text: '登录', ...options });
+      expect(result.total).toBe(251);
+      expect(result.results).not.toHaveLength(0);
+      expect(result.truncated).toBe(result.nextCursor !== null);
+      return result as { results: { id: string }[]; nextCursor: string | null };
+    }
+    expect((await read()).results).toHaveLength(50);
+    const ids: string[] = [];
+    let part = await read({ limit: 200 });
+    expect(part.results).toHaveLength(200);
+    for (;;) {
+      ids.push(...part.results.map(({ id }) => id));
+      if (part.nextCursor === null) break;
+      expect(ids.length).toBeLessThan(251);
+      part = await read({ limit: 200, cursor: part.nextCursor });
+    }
+    expect(ids).toEqual(labels.map(({ id }) => id));
+  } finally {
+    await client.close();
+  }
+});
 
 test('batch_get 在只读目录按请求顺序展开多个起点，区分自身显隐和祖先隐藏', async ({
   desktop: { page, projectDir },
@@ -482,7 +595,7 @@ test('batch_get 在只读目录按请求顺序展开多个起点，区分自身�
       height: 32,
       fill: [{ type: 'color', color: '$primary' }],
     };
-    const get = await reference(client, projectDir, [
+    const { get } = await reference(client, projectDir, [
       {
         id: 'page',
         type: 'frame',
@@ -560,7 +673,7 @@ test('batch_get 将起点和后代一并计入 500 个元素，续页保留父�
 }) => {
   const client = await connectReader(page);
   try {
-    const get = await reference(client, projectDir, [
+    const { get } = await reference(client, projectDir, [
       {
         id: 'root',
         type: 'frame',
@@ -604,7 +717,7 @@ test('batch_get 单个元素超出 256 KB 时无损拼接分片，再继续读�
   const client = await connectReader(page);
   try {
     const name = '画"🎨\n'.repeat(30000);
-    const get = await reference(client, projectDir, [
+    const { get } = await reference(client, projectDir, [
       { id: 'huge', type: 'frame', name, width: 1, height: 1 },
       { id: 'tail', type: 'frame', width: 1, height: 1 },
     ]);
