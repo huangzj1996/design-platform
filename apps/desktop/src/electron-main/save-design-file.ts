@@ -109,6 +109,12 @@ export class DesignFileSaver {
     );
   }
 
+  /** Neither path can reuse a fingerprint recorded before the rename. */
+  renamed(previousPath: string, filePath: string): void {
+    this.savedFingerprints.delete(previousPath);
+    this.savedFingerprints.delete(filePath);
+  }
+
   /**
    * Requests a save. Saves for the same design file are serialized and merged,
    * so concurrent requests never write in parallel.

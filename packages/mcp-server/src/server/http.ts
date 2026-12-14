@@ -8,7 +8,7 @@ import { McpAccess, type McpIdentity } from '../auth/access';
 import { registerDirectoryTool } from '../tools/directories';
 import { McpDocuments } from '../documents';
 import { registerDocumentTools } from '../tools/documents';
-import type { ReadSession } from '../contracts/editor';
+import type { ReadSession, WithRename } from '../contracts/editor';
 import { McpCallHistory } from './calls';
 
 export interface McpHost {
@@ -16,6 +16,7 @@ export interface McpHost {
   access?: McpAccess;
   openDocumentPaths?: () => readonly string[];
   readSession?: ReadSession;
+  withRename?: WithRename;
 }
 
 export async function startMcpServer({
@@ -23,8 +24,14 @@ export async function startMcpServer({
   access = new McpAccess(),
   openDocumentPaths,
   readSession,
+  withRename,
 }: McpHost = {}) {
-  const documents = new McpDocuments(access, openDocumentPaths, readSession);
+  const documents = new McpDocuments(
+    access,
+    openDocumentPaths,
+    readSession,
+    withRename,
+  );
   const internalToken = randomBytes(32).toString('base64url');
   const history = new McpCallHistory(documents);
   const http = createServer(async (request, response) => {
@@ -92,6 +99,8 @@ export async function startMcpServer({
     preferredPort,
     internalToken,
     recentCalls: () => history.recent(),
+    documentRenamed: (previousPath: string, filePath: string) =>
+      documents.renamed(previousPath, filePath),
     async close() {
       const closed = once(http, 'close');
       http.close();

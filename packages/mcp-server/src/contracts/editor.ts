@@ -12,3 +12,10 @@ export interface CommittedSnapshot {
 export type ReadSession = (
   filePath: string,
 ) => Promise<CommittedSnapshot | undefined>;
+
+/** The editor holds its autosave queue until the new path has been applied. */
+export type WithRename = (
+  previousPath: string,
+  filePath: string,
+  commit: () => Promise<void>,
+) => Promise<void>;

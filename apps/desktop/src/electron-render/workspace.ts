@@ -487,25 +487,32 @@ export function renameWorkspaceFile(
     ...workspace,
     homeDiagnostics: [],
     recent: renameRecentPath(workspace.recent, previousPath, filePath),
-    projects: workspace.projects.map((project) =>
-      projectPath(project) === previousPath
-        ? {
-            ...project,
-            label: documentName(filePath),
-            state: {
-              ...project.state,
-              filePath:
-                project.state.filePath === previousPath
-                  ? filePath
-                  : project.state.filePath,
-              sourcePath:
-                project.state.sourcePath === previousPath
-                  ? filePath
-                  : project.state.sourcePath,
-            },
-          }
-        : project,
-    ),
+    projects: workspace.projects.map((project) => {
+      if (projectPath(project) !== previousPath) return project;
+      const result =
+        project.state.filePath === previousPath
+          ? project.state.session?.dispatch({
+              type: 'set-document-path',
+              filePath,
+            })
+          : undefined;
+      return {
+        ...project,
+        label: documentName(filePath),
+        state: {
+          ...project.state,
+          snapshot: result?.ok ? result.snapshot : project.state.snapshot,
+          filePath:
+            project.state.filePath === previousPath
+              ? filePath
+              : project.state.filePath,
+          sourcePath:
+            project.state.sourcePath === previousPath
+              ? filePath
+              : project.state.sourcePath,
+        },
+      };
+    }),
   };
 }
 

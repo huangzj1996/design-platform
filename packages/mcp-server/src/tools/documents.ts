@@ -85,6 +85,23 @@ export function registerDocumentTools(
     },
   );
   server.registerTool(
+    'rename_document',
+    {
+      description: '在原目录重命名设计稿，保留设计稿 ID 和编辑会话',
+      inputSchema: z.strictObject({
+        documentId: z.string().min(1),
+        newName: z.string().min(1),
+      }),
+    },
+    async ({ documentId, newName }) => {
+      const result = await documents.rename(identity, documentId, newName);
+      return {
+        structuredContent: result,
+        content: [{ type: 'text', text: JSON.stringify(result) }],
+      };
+    },
+  );
+  server.registerTool(
     'search_documents',
     {
       description: '在授权目录中按名称搜索原生设计稿',

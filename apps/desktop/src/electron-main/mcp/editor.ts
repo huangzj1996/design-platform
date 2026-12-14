@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { EditorRenames } from './renames';
 import type { CommittedSnapshot } from '@design-ai/mcp-server';
 import {
   EDITOR_REQUEST,
@@ -16,6 +17,7 @@ interface Pending {
 }
 
 export class McpEditor {
+  readonly renames = new EditorRenames();
   private sender?: Sender;
   private workspace?: EditorWorkspace;
   private pending = new Map<string, Pending>();
@@ -29,12 +31,14 @@ export class McpEditor {
     if (sender !== this.sender) return;
     this.sender = undefined;
     this.workspace = undefined;
+    this.renames.sync();
     for (const entry of this.pending.values()) entry.finish();
   }
 
   sync(sender: Sender, workspace: EditorWorkspace) {
     if (sender !== this.sender) return;
     this.workspace = workspace;
+    this.renames.sync(workspace);
     for (const {
       request: { payload },
       finish,
@@ -54,6 +58,21 @@ export class McpEditor {
 
   paths() {
     return this.workspace?.tabs.map((tab) => tab.filePath) ?? [];
+  }
+
+  async withRename(
+    previousPath: string,
+    filePath: string,
+    commit: () => Promise<void>,
+  ) {
+    if (!this.sender || !this.workspace) throw new Error('编辑器尚未就绪');
+    return this.renames.request(
+      this.sender,
+      this.workspace,
+      previousPath,
+      filePath,
+      commit,
+    );
   }
 
   async readSession(filePath: string) {

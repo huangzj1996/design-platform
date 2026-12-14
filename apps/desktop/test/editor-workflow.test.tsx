@@ -12,6 +12,11 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { within } from '@testing-library/react';
+import { McpAccess, startMcpServer } from '@design-ai/mcp-server';
+import {
+  Client,
+  StreamableHTTPClientTransport,
+} from '@modelcontextprotocol/client';
 import { act, createRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
@@ -180,6 +185,7 @@ async function renderApp(
     | 'saveLayerExport'
     | 'loadImageAssets'
     | 'taskRef'
+    | 'subscribeRenameRequest'
   > = {},
 ): Promise<void> {
   root = createRoot(container);
@@ -586,6 +592,96 @@ describe('local JSON tasks in the desktop editor', () => {
       textStyle: { content: '欢迎回来', fontSize: 24 },
     },
   };
+
+  it('MCP 改名后保留选区和运行中的写入任务，整轮撤销、重做和保存重开仍使用新路径', async () => {
+    const source = await writeJson('login.json', frameWithText);
+    const destination = path.join(directory, '登录.json');
+    await setOpenFile(source);
+    const taskRef = createRef<StartLocalTask>();
+    let receive!: Parameters<
+      NonNullable<AppProps['subscribeRenameRequest']>
+    >[0];
+    await renderApp({
+      taskRef,
+      saveDelayMs: 60_000,
+      subscribeRenameRequest: (listener) => {
+        receive = listener;
+        return () => {};
+      },
+    });
+    await clickButton('打开设计稿');
+    await click(layerRow('title'));
+    const target = taskRef.current!.targetFor(source)!;
+    const task = await startLocalTask(taskRef, {
+      taskId: 'rename',
+      targets: 'document',
+    });
+    const update = (id: string, name: string) =>
+      act(async () =>
+        task.submit({
+          operations: [{ type: 'update', id, properties: { name } }],
+        }),
+      );
+    expect(await update('title', '新标题')).toMatchObject({
+      success: true,
+      revision: 1,
+    });
+    const service = await startMcpServer({
+      preferredPort: 0,
+      access: new McpAccess(undefined, directory),
+      withRename: (previousPath, filePath, commit) =>
+        receive({ ...target, previousPath, filePath }, commit),
+    });
+    const client = new Client({ name: 'rename', version: '1' });
+    try {
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(service.address), {
+          requestInit: {
+            headers: { Authorization: 'Bearer ' + service.internalToken },
+          },
+        }),
+      );
+      const search = await client.callTool({
+        name: 'search_documents',
+        arguments: {},
+      });
+      const [{ documentId }] = (
+        search.structuredContent as { documents: { documentId: string }[] }
+      ).documents;
+      const result = await act(async () =>
+        client.callTool({
+          name: 'rename_document',
+          arguments: { documentId, newName: '登录' },
+        }),
+      );
+      expect(result.structuredContent).toMatchObject({
+        documentId,
+        name: '登录',
+      });
+    } finally {
+      await client.close();
+      await service.close();
+    }
+    expect(taskRef.current!.targetFor(destination)).toEqual(target);
+    expect(canvas.engine?.selection?.id).toBe('title');
+    expect(await update('caption', '新说明')).toMatchObject({
+      success: true,
+      revision: 2,
+    });
+    await act(async () => task.complete());
+    await clickButton('撤销');
+    expect(layerRow('title').textContent).toContain('旧标题');
+    expect(layerRow('caption').textContent).toContain('说明文字');
+    await clickButton('重做');
+    await pressSaveShortcut();
+    expect(await readdir(directory)).toEqual(['登录.json']);
+    await act(async () => root.unmount());
+    await setOpenFile(destination);
+    await renderApp();
+    await clickButton('打开设计稿');
+    expect(layerRow('title').textContent).toContain('新标题');
+    expect(layerRow('caption').textContent).toContain('新说明');
+  });
 
   it('keeps identities and selection across edits, then limits the next task to the selected copy', async () => {
     await setOpenFile(await writeJson('login.json', frameWithText));

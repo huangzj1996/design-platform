@@ -1,4 +1,8 @@
-import { link, lstat, rename, unlink } from 'node:fs/promises';
+import { lstat } from 'node:fs/promises';
+import {
+  renameExclusively,
+  type RenameDependencies,
+} from '@design-ai/mcp-server';
 import path from 'node:path';
 import { createDiagnostic } from '@design-ai/design-schema';
 import type {
@@ -6,12 +10,6 @@ import type {
   RenameDesignFileResult,
 } from '../electron-preload/contract';
 import { errorMessage } from './error-message';
-
-interface RenameDependencies {
-  link?: typeof link;
-  unlink?: typeof unlink;
-  rename?: typeof rename;
-}
 
 function failure(filePath: unknown, operation: string, error: unknown) {
   return {
@@ -79,33 +77,7 @@ export async function renameDesignFile(
   try {
     const previousPath = await validateDesignFile(originalPath);
     const filePath = renameTarget(previousPath, request?.newName);
-    if (previousPath === filePath) {
-      return { status: 'renamed', previousPath, filePath };
-    }
-
-    if (
-      process.platform === 'win32' &&
-      previousPath.toLowerCase() === filePath.toLowerCase()
-    ) {
-      const [source, target] = await Promise.all([
-        lstat(previousPath),
-        lstat(filePath),
-      ]);
-      if (source.ino !== target.ino || source.dev !== target.dev) {
-        throw new Error('同名文件已存在');
-      }
-      await (dependencies.rename ?? rename)(previousPath, filePath);
-    } else {
-      // Creating the new name is exclusive, including when another process
-      // creates that name during the operation. The original survives errors.
-      await (dependencies.link ?? link)(previousPath, filePath);
-      try {
-        await (dependencies.unlink ?? unlink)(previousPath);
-      } catch (error) {
-        await unlink(filePath);
-        throw error;
-      }
-    }
+    await renameExclusively(previousPath, filePath, dependencies);
     return { status: 'renamed', previousPath, filePath };
   } catch (error) {
     return failure(originalPath, '重命名设计稿', error);

@@ -242,6 +242,7 @@ export type McpStatus =
   | { status: 'failed' };
 
 export interface DesignAiApi {
+  onDocumentRename(listener: import('./editor').RenameListener): () => void;
   syncEditor(workspace: EditorWorkspace): void;
   onEditorRequest(
     listener: (request: EditorRequest) => EditorResponse,

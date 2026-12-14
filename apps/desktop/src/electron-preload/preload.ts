@@ -4,6 +4,10 @@ import {
   EDITOR_RESPONSE,
   EDITOR_SYNC,
   type EditorRequest,
+  RENAME_REQUEST,
+  RENAME_COMMIT,
+  RENAME_RESPONSE,
+  type RenameRequest,
 } from './editor';
 import {
   CHOOSE_IMAGE_ASSET_CHANNEL,
@@ -32,6 +36,27 @@ import {
 } from './contract';
 
 const api: DesignAiApi = {
+  onDocumentRename: (listener) => {
+    const receive = async (
+      _event: Electron.IpcRendererEvent,
+      request: RenameRequest,
+    ) => {
+      if (request.command !== 'rename-document') return;
+      try {
+        await listener(request.payload, async () => {
+          if (!(await ipcRenderer.invoke(RENAME_COMMIT, request.requestId)))
+            throw new Error('无法重命名设计稿');
+        });
+        ipcRenderer.send(RENAME_RESPONSE, request.requestId, true);
+      } catch {
+        ipcRenderer.send(RENAME_RESPONSE, request.requestId, false);
+      }
+    };
+    ipcRenderer.on(RENAME_REQUEST, receive);
+    return () => {
+      ipcRenderer.removeListener(RENAME_REQUEST, receive);
+    };
+  },
   syncEditor: (workspace) => ipcRenderer.send(EDITOR_SYNC, workspace),
   onEditorRequest: (listener) => {
     const receive = (

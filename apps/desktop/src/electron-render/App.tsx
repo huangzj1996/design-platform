@@ -23,10 +23,13 @@ import {
 } from '@design-ai/editor-core';
 import { drawFrame } from '@design-ai/editor-core/leafer';
 import { useMcpEditor } from './mcp/useMcpEditor';
+import type { RenameListener } from '../electron-preload/editor';
 import type { DesignTaskInput } from '@design-ai/design-tools';
 import { CircleUser, Play } from 'lucide-react';
 import {
   useEffect,
+  useEffectEvent,
+  useLayoutEffect,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -204,6 +207,7 @@ export interface AppProps {
   loadSession?: () => Promise<AppSession>;
   saveSession?: (session: AppSession) => Promise<void>;
   subscribeCloseRequest?: (listener: () => void) => () => void;
+  subscribeRenameRequest?: (listener: RenameListener) => () => void;
   confirmClose?: () => void;
   saveDelayMs?: number;
   /** Canvas engine factory, injectable for tests. */
@@ -374,6 +378,7 @@ function AppContent({
   loadSession = loadSessionThroughBridge,
   saveSession = saveSessionThroughBridge,
   subscribeCloseRequest = subscribeThroughBridge,
+  subscribeRenameRequest = window.designAi?.onDocumentRename,
   confirmClose = confirmThroughBridge,
   saveDelayMs,
   createCanvasEngine,
@@ -1041,7 +1046,7 @@ function AppContent({
     }
   };
 
-  /** Home actions run one at a time while navigation and file opening wait. */
+  /** Serialize home and MCP file actions with autosave for this project. */
   const manageFile = async <
     Result extends RenameDesignFileResult | DeleteDesignFileResult,
   >(
@@ -1049,10 +1054,11 @@ function AppContent({
     title: string,
     operation: () => Promise<Result>,
     applyResult: (workspace: WorkspaceState, result: Result) => WorkspaceState,
+    source: 'home' | 'mcp' = 'home',
   ): Promise<boolean> => {
     if (
       managingRef.current ||
-      workspaceRef.current.activeTabId !== HOME_TAB_ID
+      (source === 'home' && workspaceRef.current.activeTabId !== HOME_TAB_ID)
     ) {
       return false;
     }
@@ -1072,6 +1078,7 @@ function AppContent({
       const result = await (queue ? queue.enqueue(apply) : apply());
       return result.status === 'renamed' || result.status === 'deleted';
     } catch (error) {
+      if (source === 'mcp') throw error;
       setWorkspace((latest) =>
         showHomeWithDiagnostics(
           latest,
@@ -1085,6 +1092,42 @@ function AppContent({
       setManaging(false);
     }
   };
+
+  const receiveRename = useEffectEvent<RenameListener>(
+    async (target, commit) => {
+      const { previousPath, filePath } = target;
+      const project = workspaceRef.current.projects.find(
+        (tab) => projectPath(tab) === previousPath,
+      );
+      if (
+        target.windowId !== windowId ||
+        target.documentId !== (project?.id ?? null) ||
+        target.sessionId !== (project?.state.sessionId ?? null) ||
+        closingWindowRef.current ||
+        closingProjectRef.current ||
+        opening ||
+        creating
+      )
+        throw new Error('编辑器会话已失效');
+      const renamed = await manageFile(
+        previousPath,
+        '无法重命名设计稿',
+        async () => {
+          await commit();
+          return { status: 'renamed' as const, previousPath, filePath };
+        },
+        applyRenameDesignFileResult,
+        'mcp',
+      );
+      if (!renamed) throw new Error('正在管理设计稿');
+    },
+  );
+  useLayoutEffect(() => {
+    if (editorReady)
+      return subscribeRenameRequest?.((target, commit) =>
+        receiveRename(target, commit),
+      );
+  }, [editorReady, subscribeRenameRequest]);
 
   const handleRenameRecord = (filePath: string, newName: string) =>
     manageFile(
