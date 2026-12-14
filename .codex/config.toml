@@ -1,0 +1,3 @@
+[mcp_servers.electron-driver]
+command = "node"
+args = ["apps/desktop/scripts/electron-driver.mjs"]

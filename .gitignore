@@ -144,3 +144,6 @@ vite.config.ts.timestamp-*
 
 # Electron-Forge
 out/
+
+# Local Electron MCP logs and screenshots
+.electron-driver/

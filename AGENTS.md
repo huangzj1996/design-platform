@@ -6,10 +6,6 @@
 - `packages/design-schema` ：
 - `packages/editor-core` ：
 
-## UI 原型
-
-必须明确提出使用 Pencil MCP，才会调用。如"使用 pen mcp、pencil等"。提出使用 Pencil MCP 后需要完全按照给你的节点进行修改，额外的样式在原型图基础上添加。
-
 ## Agent skills
 
 ### Issue tracker
@@ -26,4 +22,9 @@
 
 ## 测试
 
-实施之前删除原来功能的旧测试。不需要跑全量测试。只跑和功能相关测试。
+实施之前删除原来功能的旧测试。
+
+- 使用 Playwright 在真实 Electron 窗口中进行端到端测试和画布截图回归测试。
+- 使用 electron-driver 探查桌面交互时，先运行 `pnpm build:driver`，再调用 `start_app`，验证结束后调用 `stop_app`。
+- 使用 React Testing Library 测试 React 组件的交互行为。
+- 使用 fast-check 生成随机输入，验证编辑操作始终满足预期规则。
