@@ -4,6 +4,7 @@ import type {
   EditorResponse,
 } from '../../electron-preload/editor';
 import { projectPath, type WorkspaceState } from '../workspace';
+import { measureLayout } from './layout';
 
 export function useMcpEditor(
   windowId: string,
@@ -14,9 +15,12 @@ export function useMcpEditor(
   const lastSync = useRef('');
   useLayoutEffect(() => {
     if (ready)
-      return window.designAi?.onScreenshot?.(async (input) => {
-        const { renderScreenshot } = await import('../layer-export');
-        return renderScreenshot(input);
+      return window.designAi?.onRender?.({
+        layout: measureLayout,
+        async screenshot(input) {
+          const { renderScreenshot } = await import('../layer-export');
+          return renderScreenshot(input);
+        },
       });
   }, [ready]);
   const receive = useEffectEvent((request: EditorRequest): EditorResponse => {

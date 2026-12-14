@@ -6,10 +6,10 @@ import {
   type TaskRequest,
 } from './tasks';
 import {
-  SCREENSHOT_REQUEST,
-  type ScreenshotRequest,
-  type ScreenshotResponse,
-} from './screenshot';
+  RENDER_REQUEST,
+  type RenderRequest,
+  type RenderResponse,
+} from './render';
 import {
   EDITOR_REQUEST,
   EDITOR_RESPONSE,
@@ -69,34 +69,37 @@ const api: DesignAiApi = {
       ipcRenderer.removeListener(RENAME_REQUEST, receive);
     };
   },
-  onScreenshot: (listener) => {
+  onRender: (handlers) => {
     const receive = async (
       event: Electron.IpcRendererEvent,
-      request: ScreenshotRequest,
+      request: RenderRequest,
     ) => {
       const [port] = event.ports;
       const { requestId, command, payload } = request;
-      if (command !== 'screenshot' || !port) return;
+      if (!port || (command !== 'screenshot' && command !== 'layout')) return;
       try {
-        const result = await listener(payload);
+        const result =
+          command === 'screenshot'
+            ? await handlers.screenshot(payload)
+            : await handlers.layout(payload);
         port.postMessage({
           requestId,
           command,
           result,
-        } satisfies ScreenshotResponse);
+        } satisfies RenderResponse);
       } catch {
         port.postMessage({
           requestId,
           command,
           error: 'RENDER_FAILED',
-        } satisfies ScreenshotResponse);
+        } satisfies RenderResponse);
       } finally {
         port.close();
       }
     };
-    ipcRenderer.on(SCREENSHOT_REQUEST, receive);
+    ipcRenderer.on(RENDER_REQUEST, receive);
     return () => {
-      ipcRenderer.removeListener(SCREENSHOT_REQUEST, receive);
+      ipcRenderer.removeListener(RENDER_REQUEST, receive);
     };
   },
   onTaskRequest: (listener) => {

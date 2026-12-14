@@ -11,15 +11,8 @@ import {
   type DesignOperation,
 } from '@design-ai/design-tools';
 import { z } from 'zod';
+import { elementTypes } from './elements';
 
-const elementTypes = [
-  'frame',
-  'rectangle',
-  'ellipse',
-  'polygon',
-  'icon',
-  'text',
-] as const;
 const operations = [
   'insert',
   'update',
