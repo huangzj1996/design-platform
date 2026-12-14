@@ -7,18 +7,58 @@ interface ActiveTask {
   identity: McpIdentity;
   documentId: string;
   session: TaskSession;
+  inFlight: number;
+  timer?: NodeJS.Timeout;
+  expiresAt?: number;
 }
+
+const idleTimeout = 5 * 60_000;
 
 export class McpTasks {
   private readonly active = new Map<string, ActiveTask>();
+  private closed = false;
 
   constructor(
     private readonly documents: McpDocuments,
     private readonly beginTask?: BeginTask,
   ) {}
 
+  private remove(taskId: string) {
+    clearTimeout(this.active.get(taskId)?.timer);
+    this.active.delete(taskId);
+  }
+
+  private expire(taskId: string, task: ActiveTask) {
+    this.remove(taskId);
+    // The window may have closed before it can acknowledge the release.
+    void task.session.end().catch(() => {});
+  }
+
+  private renew(taskId: string, task: ActiveTask) {
+    if (task.inFlight > 0 || this.active.get(taskId) !== task) return;
+    clearTimeout(task.timer);
+    task.expiresAt = Date.now() + idleTimeout;
+    task.timer = setTimeout(() => this.expire(taskId, task), idleTimeout);
+  }
+
+  heartbeat(identity: McpIdentity, taskId: string) {
+    const task = this.owned(identity, taskId);
+    if (
+      !task ||
+      this.documents.resolve(identity, task.documentId)?.permission !==
+        'read-write'
+    )
+      throw new Error('TASK_INACTIVE');
+    this.renew(taskId, task);
+    return { taskId, status: 'running' };
+  }
+
   owned(identity: McpIdentity, taskId: string) {
     const task = this.active.get(taskId);
+    if (task?.expiresAt !== undefined && Date.now() >= task.expiresAt) {
+      this.expire(taskId, task);
+      return;
+    }
     if (
       task &&
       task.identity.id === identity.id &&
@@ -32,6 +72,7 @@ export class McpTasks {
     documentId: string,
     scope: TaskInput['scope'],
   ) {
+    if (this.closed) throw new Error('TASK_INACTIVE');
     const target = this.documents.resolve(identity, documentId);
     if (target?.permission !== 'read-write')
       throw new Error('设计稿不存在或无权写入');
@@ -51,7 +92,7 @@ export class McpTasks {
       },
       () => {
         finished = true;
-        this.active.delete(taskId);
+        this.remove(taskId);
       },
       () =>
         !!this.owned(identity, taskId) &&
@@ -59,13 +100,19 @@ export class McpTasks {
           'read-write',
     );
     if (finished) throw new Error('TASK_INACTIVE');
+    if (this.closed) {
+      await session.end();
+      throw new Error('TASK_INACTIVE');
+    }
     if (
       this.documents.resolve(identity, documentId)?.permission !== 'read-write'
     ) {
       await session.end();
       throw new Error('设计稿不存在或无权写入');
     }
-    this.active.set(taskId, { identity, documentId, session });
+    const task = { identity, documentId, session, inFlight: 0 };
+    this.active.set(taskId, task);
+    this.renew(taskId, task);
     return { taskId, revision: session.revision };
   }
 
@@ -79,19 +126,35 @@ export class McpTasks {
       await this.end(identity, taskId);
       throw new Error('TASK_INACTIVE');
     }
+    task.inFlight++;
+    clearTimeout(task.timer);
+    task.expiresAt = undefined;
     try {
       return await task.session.submit(operations);
     } catch (error) {
-      if (this.active.delete(taskId)) await task.session.end().catch(() => {});
+      if (this.active.has(taskId))
+        await this.end(identity, taskId).catch(() => {});
       throw error;
+    } finally {
+      task.inFlight--;
+      this.renew(taskId, task);
     }
   }
 
   async end(identity: McpIdentity, taskId: string) {
     const task = this.owned(identity, taskId);
     if (!task) throw new Error('TASK_INACTIVE');
-    this.active.delete(taskId);
+    this.remove(taskId);
     await task.session.end();
     return { taskId, status: 'ended' };
+  }
+
+  async close() {
+    this.closed = true;
+    await Promise.allSettled(
+      Array.from(this.active, ([taskId, task]) =>
+        this.end(task.identity, taskId),
+      ),
+    );
   }
 }

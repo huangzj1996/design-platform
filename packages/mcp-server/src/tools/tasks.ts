@@ -67,4 +67,12 @@ export function registerTaskTools(
     },
     async ({ taskId }) => result(await tasks.end(identity, taskId)),
   );
+  server.registerTool(
+    'heartbeat_task',
+    {
+      description: '续期当前客户端的写入任务，连续空闲 5 分钟后自动结束',
+      inputSchema: z.strictObject({ taskId: z.string().trim().min(1) }),
+    },
+    async ({ taskId }) => result(tasks.heartbeat(identity, taskId)),
+  );
 }
