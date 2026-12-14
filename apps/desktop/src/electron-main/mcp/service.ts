@@ -4,7 +4,7 @@ import { app, dialog, ipcMain } from 'electron';
 import { McpAccess, startMcpServer } from '@design-ai/mcp-server';
 import { McpEditor } from './editor';
 import type { DesignFileSaver } from '../save-design-file';
-import { screenshotRenderer } from './screenshot';
+import { requestRender } from './render';
 import {
   TASK_CAN_PUBLISH,
   TASK_RESPONSE,
@@ -31,7 +31,7 @@ import {
 let service: Promise<Awaited<ReturnType<typeof startMcpServer>> | null>;
 
 const editor = new McpEditor();
-let screenshotWindow: Electron.WebContents | undefined;
+let renderWindow: Electron.WebContents | undefined;
 
 export async function documentRenamed(previousPath: string, filePath: string) {
   (await service)?.documentRenamed(previousPath, filePath);
@@ -39,7 +39,7 @@ export async function documentRenamed(previousPath: string, filePath: string) {
 
 export function bindMcpEditor(contents: Electron.WebContents) {
   const detach = () => {
-    if (contents === screenshotWindow) screenshotWindow = undefined;
+    if (contents === renderWindow) renderWindow = undefined;
     editor.detach(contents);
   };
   contents.on('did-start-navigation', (event) => {
@@ -47,7 +47,7 @@ export function bindMcpEditor(contents: Electron.WebContents) {
   });
   contents.on('did-navigate', () => {
     editor.attach(contents);
-    screenshotWindow = contents;
+    renderWindow = contents;
   });
   contents.on('render-process-gone', detach);
   contents.once('destroyed', detach);
@@ -99,10 +99,9 @@ export function startDesktopMcp(
         await commit();
         saver.renamed(previousPath, filePath);
       }),
-    renderScreenshot: (input) => {
-      if (!screenshotWindow) throw new Error('编辑器尚未就绪');
-      return screenshotRenderer(screenshotWindow)(input);
-    },
+    renderScreenshot: (input) =>
+      requestRender(renderWindow, 'screenshot', input),
+    measureLayout: (input) => requestRender(renderWindow, 'layout', input),
     beginTask: editor.tasks.begin,
     access,
   }).catch(() => null);

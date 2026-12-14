@@ -94,6 +94,14 @@ test('搜索与读取已提交的设计稿状态，切换标签或输入草稿�
         revision: 1,
         elements: [{ id, type: 'frame', width: 200, height: 140 }],
       });
+      const snapshot = await client.callTool({
+        name: 'snapshot_layout',
+        arguments: { documentId: first.documentId, elementId: id },
+      });
+      expect(snapshot.structuredContent).toMatchObject({
+        revision: 1,
+        layout: { id, width: 200, height: 140 },
+      });
     }
     expect(active).toMatchObject({
       isOpen: true,
@@ -147,18 +155,21 @@ test('搜索与读取已提交的设计稿状态，切换标签或输入草稿�
   }
 });
 
-async function reference(
+async function referenceId(
   client: Client,
   projectDir: string,
   children: unknown[],
+  layoutFallbacks?: Record<string, { width: number }>,
 ) {
   await writeFile(
     path.join(projectDir, '参考.json'),
     JSON.stringify({
       version: 2,
+      layoutFallbacks,
       variables: {
         primary: { type: 'color', value: '#1677FF' },
         label: { type: 'string', value: '登录' },
+        inset: { type: 'number', value: 24 },
       },
       children,
     }),
@@ -171,7 +182,277 @@ async function reference(
     documents: { documentId: string }[];
   };
   expect(documents).toHaveLength(1);
-  const { documentId } = documents[0];
+  return documents[0].documentId;
+}
+
+test('snapshot_layout 从整稿可见自动布局提取按钮，保留画框内边距和画布坐标', async ({
+  desktop: { page, projectDir },
+}) => {
+  const client = await connectReader(page);
+  try {
+    const documentId = await referenceId(client, projectDir, [
+      {
+        id: 'card',
+        type: 'frame',
+        name: '登录卡片',
+        x: 100,
+        y: 50,
+        width: 360,
+        height: 240,
+        layout: 'vertical',
+        padding: '$inset',
+        children: [
+          { id: 'title', type: 'rectangle', width: 100, height: 144 },
+          {
+            id: 'hidden',
+            type: 'frame',
+            enabled: false,
+            width: 80,
+            height: 30,
+            children: [
+              { id: 'mark', type: 'rectangle', width: 10, height: 10 },
+            ],
+          },
+          {
+            id: 'btn',
+            name: '$label',
+            type: 'rectangle',
+            width: 'fill_container',
+            height: 48,
+          },
+        ],
+      },
+    ]);
+    const button = {
+      id: 'btn',
+      type: 'rectangle',
+      name: '登录',
+      rotation: 0,
+      x: 24,
+      y: 168,
+      absoluteX: 124,
+      absoluteY: 218,
+      width: 312,
+      height: 48,
+    };
+    const layout = (args = {}) =>
+      client.callTool({
+        name: 'snapshot_layout',
+        arguments: { documentId, ...args },
+      });
+    expect(
+      (await layout({ elementId: 'btn' })).structuredContent,
+    ).toMatchObject({
+      revision: 0,
+      layout: button,
+      issues: [],
+    });
+    expect((await layout()).structuredContent).toMatchObject({
+      layout: [{ id: 'card', children: [{ id: 'title' }, button] }],
+    });
+    expect((await layout({ elementId: 'mark' })).isError).toBe(true);
+    await expect(page.getByTestId('home-empty')).toBeVisible();
+  } finally {
+    await client.close();
+  }
+});
+
+test('snapshot_layout 子树的画布坐标计入负坐标、祖先中心旋转及水平翻转', async ({
+  desktop: { page, projectDir },
+}) => {
+  const client = await connectReader(page);
+  try {
+    const documentId = await referenceId(client, projectDir, [
+      {
+        type: 'frame',
+        id: 'page',
+        layout: 'none',
+        width: 200,
+        height: 100,
+        x: -500,
+        y: -300,
+        rotation: 90,
+        children: [
+          {
+            type: 'frame',
+            id: 'card',
+            layout: 'none',
+            x: 20,
+            y: 10,
+            width: 80,
+            height: 50,
+            flipHorizontal: true,
+            children: [
+              {
+                type: 'rectangle',
+                id: 'mark',
+                width: 12,
+                height: 8,
+                x: 10,
+                y: 5,
+                rotation: '$inset',
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+    const result = await client.callTool({
+      name: 'snapshot_layout',
+      arguments: { documentId, elementId: 'card' },
+    });
+    expect(result.structuredContent).toMatchObject({
+      layout: {
+        id: 'card',
+        x: 20,
+        y: 10,
+        absoluteX: -360,
+        absoluteY: -330,
+        children: [
+          {
+            id: 'mark',
+            x: 10,
+            y: 5,
+            absoluteX: -365,
+            absoluteY: -260,
+            rotation: 24,
+          },
+        ],
+      },
+    });
+  } finally {
+    await client.close();
+  }
+});
+
+test('snapshot_layout 默认展开两层，支持改变起点和深度，重叠与隐藏不破坏回退尺寸', async ({
+  desktop: { page, projectDir },
+}) => {
+  const client = await connectReader(page);
+  try {
+    const frame = (id: string, children: unknown[]) => ({
+      id,
+      type: 'frame',
+      width: 100,
+      height: 100,
+      children,
+    });
+    const documentId = await referenceId(
+      client,
+      projectDir,
+      [
+        frame('root', [
+          frame('container', [frame('child', [frame('leaf', [])])]),
+        ]),
+        {
+          ...frame('fallback', [{ ...frame('hidden', []), enabled: false }]),
+          width: 'fit_content',
+        },
+      ],
+      { fallback: { width: 96 } },
+    );
+    const query = (args = {}) =>
+      client.callTool({
+        name: 'snapshot_layout',
+        arguments: { documentId, ...args },
+      });
+    const response = await query();
+    expect(response.structuredContent).toMatchObject({
+      issues: [],
+      layout: [
+        {
+          id: 'root',
+          children: [{ id: 'container', children: [{ id: 'child' }] }],
+        },
+        { id: 'fallback', width: 96 },
+      ],
+    });
+    expect(JSON.stringify(response.structuredContent)).not.toContain('leaf');
+    const self = await query({ elementId: 'container', depth: 0 });
+    expect(self.structuredContent).toMatchObject({
+      layout: { id: 'container' },
+    });
+    expect(self.structuredContent).not.toHaveProperty('layout.children');
+    expect((await query({ depth: -1 })).structuredContent).toMatchObject({
+      layout: [
+        { children: [{ children: [{ children: [{ id: 'leaf' }] }] }] },
+        { id: 'fallback' },
+      ],
+    });
+    expect((await query({ depth: -2 })).isError).toBe(true);
+  } finally {
+    await client.close();
+  }
+});
+
+test('snapshot_layout 截断超过 256 KB 的子树，续读保留父级和画布坐标', async ({
+  desktop: { page, projectDir },
+}) => {
+  const client = await connectReader(page);
+  try {
+    const documentId = await referenceId(client, projectDir, [
+      {
+        id: 'root',
+        type: 'frame',
+        x: 100,
+        width: 120,
+        height: 50,
+        layout: 'horizontal',
+        children: ['a', 'b', 'c'].map((id) => ({
+          id,
+          type: 'frame',
+          children:
+            id === 'b'
+              ? [{ id: 'nested', type: 'rectangle', width: 10, height: 10 }]
+              : [],
+          width: 40,
+          height: 50,
+          name: '字'.repeat(30000),
+        })),
+      },
+    ]);
+    async function read(cursor?: unknown) {
+      const response = await client.callTool({
+        name: 'snapshot_layout',
+        arguments: { documentId, elementId: 'root', cursor },
+      });
+      expect(response.isError).toBeFalsy();
+      expect(
+        Buffer.byteLength(JSON.stringify(response.structuredContent)),
+      ).toBeLessThanOrEqual(256 * 1024);
+      return response.structuredContent as Record<string, unknown>;
+    }
+    const first = await read();
+    expect(first).toMatchObject({
+      layout: { id: 'root', children: [{ id: 'a' }] },
+      total: 5,
+      truncated: true,
+      nextCursor: expect.any(String),
+    });
+    expect(await read(first.nextCursor)).toMatchObject({
+      layout: [
+        {
+          id: 'b',
+          parentId: 'root',
+          absoluteX: 140,
+          children: [{ id: 'nested' }],
+        },
+        { id: 'c', parentId: 'root', absoluteX: 180 },
+      ],
+      truncated: false,
+      nextCursor: null,
+    });
+  } finally {
+    await client.close();
+  }
+});
+
+async function reference(
+  client: Client,
+  projectDir: string,
+  children: unknown[],
+) {
+  const documentId = await referenceId(client, projectDir, children);
   return async (elementIds: string[], options = {}) => {
     const response = await client.callTool({
       name: 'batch_get',

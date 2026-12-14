@@ -7,6 +7,7 @@ import {
   type LayoutNode,
 } from '@design-ai/design-schema';
 import { Bounds, Matrix } from '@leafer-ui/draw';
+import { elementTransform } from './canvas-layout';
 import { resolvedPadding } from '../document/alignment';
 import {
   addElement,
@@ -38,28 +39,6 @@ const EDGE_TOLERANCE = 1e-8;
 
 function boxCenter({ x, y, width, height }: LayoutBox) {
   return { x: x + width / 2, y: y + height / 2 };
-}
-
-function elementTransform(
-  { x, y, width, height }: LayoutBox,
-  orientation: ElementOrientation,
-  parent: Matrix,
-): Matrix {
-  const transform = new Matrix();
-  // Match the Leafer scene's center origin and compose with its parent.
-  transform.setLayout(
-    {
-      x,
-      y,
-      ...orientation,
-      rotation: orientation.rotation % 360,
-      skewX: 0,
-      skewY: 0,
-    },
-    { x: width / 2, y: height / 2 },
-  );
-  transform.multiplyParent(parent);
-  return transform;
 }
 
 function findScope(

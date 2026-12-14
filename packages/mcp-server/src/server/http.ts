@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
 import { McpServer } from '@modelcontextprotocol/server';
 import { registerSchemaTool } from '../tools/schema';
+import { registerLayoutTool, type MeasureLayout } from '../tools/layout';
 import {
   registerScreenshotTool,
   type RenderScreenshot,
@@ -25,6 +26,7 @@ export interface McpHost {
   readSession?: ReadSession;
   withRename?: WithRename;
   renderScreenshot?: RenderScreenshot;
+  measureLayout?: MeasureLayout;
   beginTask?: BeginTask;
 }
 
@@ -35,6 +37,7 @@ export async function startMcpServer({
   readSession,
   withRename,
   renderScreenshot,
+  measureLayout,
   beginTask,
 }: McpHost = {}) {
   const documents = new McpDocuments(
@@ -85,6 +88,7 @@ export async function startMcpServer({
       registerDirectoryTool(server, access, identity);
       registerDocumentTools(server, documents, identity);
       registerScreenshotTool(server, documents, identity, renderScreenshot);
+      registerLayoutTool(server, documents, identity, measureLayout);
       registerTaskTools(server, tasks, identity);
       const transport = new NodeStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
