@@ -4,7 +4,7 @@ import type {
   EditorRequest,
   RenameRequest,
 } from '../src/electron-preload/editor';
-import type { TaskRequest } from '../src/electron-preload/tasks';
+import type { TaskBinding, TaskRequest } from '../src/electron-preload/tasks';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -65,6 +65,15 @@ it('磁盘提交后，同一会话同步的新路径可确认已改名，即使�
   await result;
 });
 
+function taskReply(
+  { requestId, command }: TaskRequest,
+  binding: TaskBinding,
+  revision: number,
+) {
+  const { windowId, taskId } = binding;
+  return { requestId, command, windowId, taskId, binding, revision };
+}
+
 it('发布前重新检查任务所属窗口、会话和当前授权', async () => {
   const editor = new McpEditor();
   const requests: TaskRequest[] = [];
@@ -83,7 +92,7 @@ it('发布前重新检查任务所属窗口、会话和当前授权', async () =
   );
   const binding = { ...tab, taskId, windowId: workspace.windowId };
   editor.sync(sender, { ...workspace, tabs: [binding] });
-  editor.tasks.receive(sender, { ...requests[0], binding, revision: 0 });
+  editor.tasks.receive(sender, taskReply(requests[0], binding, 0));
   await starting;
   expect(editor.tasks.canPublish(sender, binding)).toBe(true);
   expect(editor.tasks.canPublish({ ...sender }, binding)).toBe(false);
@@ -94,7 +103,7 @@ it('发布前重新检查任务所属窗口、会话和当前授权', async () =
   expect(editor.tasks.canPublish(sender, binding)).toBe(false);
 });
 
-it('批次响应超时后报告结果未定，取消原写入资格且不重放', async () => {
+it('任务请求以 payload 传参，批次超时后报告结果未定并发送结束请求，不重放', async () => {
   vi.useFakeTimers();
   const editor = new McpEditor();
   const requests: TaskRequest[] = [];
@@ -113,9 +122,11 @@ it('批次响应超时后报告结果未定，取消原写入资格且不重放'
     },
     () => true,
   );
-  const binding = { ...tab, taskId, windowId: workspace.windowId };
-  editor.sync(sender, { ...workspace, tabs: [binding] });
-  editor.tasks.receive(sender, { ...requests[0], binding, revision: 0 });
+  const { windowId } = workspace;
+  const { documentId, sessionId } = tab;
+  const binding = { documentId, sessionId, taskId, windowId };
+  editor.sync(sender, { windowId, tabs: [{ ...tab, taskId }] });
+  editor.tasks.receive(sender, taskReply(requests[0], binding, 0));
   const session = await starting;
   const expired = expect(
     session.submit([{ type: 'delete', id: 'a' }]),
@@ -123,15 +134,33 @@ it('批次响应超时后报告结果未定，取消原写入资格且不重放'
   await vi.advanceTimersByTimeAsync(30_000);
   await expired;
   expect(finished).toBe(true);
-  editor.tasks.receive(sender, { ...requests[1], binding, revision: 1 });
+  editor.tasks.receive(sender, taskReply(requests[1], binding, 1));
   await expect(session.submit([{ type: 'delete', id: 'a' }])).rejects.toThrow(
     'TASK_INACTIVE',
   );
-  expect(requests.map(({ command }) => command)).toEqual([
-    'begin-task',
-    'batch-design',
-    'end-task',
+  expect(requests).toEqual([
+    {
+      requestId: expect.any(String),
+      command: 'begin-task',
+      payload: {
+        ...binding,
+        filePath,
+        scope: 'document',
+        clientName: '设计工具',
+      },
+    },
+    {
+      requestId: expect.any(String),
+      command: 'batch-design',
+      payload: { ...binding, operations: [{ type: 'delete', id: 'a' }] },
+    },
+    {
+      requestId: expect.any(String),
+      command: 'end-task',
+      payload: { windowId, taskId },
+    },
   ]);
+  expect(new Set(requests.map((request) => request.requestId)).size).toBe(3);
 });
 
 it('会话被替换或窗口失效时立即拒绝等待中的读取', async () => {
@@ -202,11 +231,18 @@ it('等待上锁时原会话失效即拒绝，迟到的成功响应不能绑定�
     windowId: workspace.windowId,
   };
   editor.sync(sender, { ...workspace, tabs: [binding] });
-  editor.tasks.receive(sender, {
-    ...first,
-    binding: { ...binding, taskId: 'old', sessionId: tab.sessionId },
-    revision: 1,
-  });
-  editor.tasks.receive(sender, { ...second, binding, revision: 2 });
+  editor.tasks.receive(
+    sender,
+    taskReply(
+      first,
+      {
+        ...binding,
+        taskId: 'old',
+        sessionId: tab.sessionId,
+      },
+      1,
+    ),
+  );
+  editor.tasks.receive(sender, taskReply(second, binding, 2));
   expect((await next).revision).toBe(2);
 });

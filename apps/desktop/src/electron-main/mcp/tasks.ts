@@ -28,7 +28,7 @@ export class TaskBridge {
     this.sender = sender;
     this.workspace = workspace;
     for (const entry of this.pending.values()) {
-      const { windowId, documentId, sessionId } = entry.request;
+      const { windowId, documentId, sessionId } = entry.request.payload;
       if (
         windowId !== workspace?.windowId ||
         (documentId &&
@@ -97,12 +97,14 @@ export class TaskBridge {
     const request: TaskRequest = {
       command: 'begin-task',
       requestId: randomUUID(),
-      windowId,
-      ...input,
-      filePath: tab?.filePath ?? input.filePath,
-      documentId: tab?.documentId,
-      sessionId: tab?.sessionId ?? undefined,
-      document,
+      payload: {
+        windowId,
+        ...input,
+        filePath: tab?.filePath ?? input.filePath,
+        documentId: tab?.documentId,
+        sessionId: tab?.sessionId ?? undefined,
+        document,
+      },
     };
     const { binding, revision } = await this.send(sender, request);
     if (!this.matches(binding)) throw new Error('TASK_INACTIVE');
@@ -113,10 +115,9 @@ export class TaskBridge {
         if (!this.active.has(taskId) || !this.matches(binding))
           throw new Error('TASK_INACTIVE');
         const { batch } = await this.send(sender, {
-          ...binding,
           command: 'batch-design',
           requestId: randomUUID(),
-          operations,
+          payload: { ...binding, operations },
         });
         if (!batch) throw new Error('TASK_INACTIVE');
         return batch;
@@ -124,9 +125,9 @@ export class TaskBridge {
       end: async () => {
         if (!this.matches(binding)) throw new Error('TASK_INACTIVE');
         await this.send(sender, {
-          ...binding,
           command: 'end-task',
           requestId: randomUUID(),
+          payload: binding,
         });
       },
     };
@@ -143,6 +144,7 @@ export class TaskBridge {
         };
         const timer = setTimeout(() => {
           this.pending.delete(request.requestId);
+          const { windowId, taskId } = request.payload;
           const batch = request.command === 'batch-design';
           reject(
             batch
@@ -150,22 +152,20 @@ export class TaskBridge {
               : new Error('编辑器请求超时'),
           );
           if (batch) {
-            const task = this.active.get(request.taskId);
-            this.active.delete(request.taskId);
+            const task = this.active.get(taskId);
+            this.active.delete(taskId);
             task?.onFinish();
             for (const entry of this.pending.values()) {
-              if (entry.request.taskId === request.taskId) entry.finish();
+              if (entry.request.payload.taskId === taskId) entry.finish();
             }
           }
           // Both a delayed begin and an unacknowledged batch may hold the lock.
           if (request.command !== 'end-task' && sender === this.sender) {
-            const { windowId, taskId } = request;
             try {
               sender.send(TASK_REQUEST, {
                 command: 'end-task',
-                windowId,
-                taskId,
                 requestId: randomUUID(),
+                payload: { windowId, taskId },
               } satisfies TaskRequest);
             } catch {
               // A destroyed renderer no longer owns a live session.
@@ -186,20 +186,20 @@ export class TaskBridge {
     if (sender !== this.sender) return;
     const entry = this.pending.get(response?.requestId);
     if (!entry) return;
-    const { request } = entry;
+    const { command, payload } = entry.request;
     if (
-      response.command !== request.command ||
-      response.windowId !== request.windowId ||
-      response.taskId !== request.taskId
+      response.command !== command ||
+      response.windowId !== payload.windowId ||
+      response.taskId !== payload.taskId
     )
       return;
     if ('binding' in response) {
       const { binding } = response;
       if (
-        binding?.windowId !== request.windowId ||
-        binding.taskId !== request.taskId ||
-        (request.documentId && binding.documentId !== request.documentId) ||
-        (request.sessionId && binding.sessionId !== request.sessionId)
+        binding?.windowId !== payload.windowId ||
+        binding.taskId !== payload.taskId ||
+        (payload.documentId && binding.documentId !== payload.documentId) ||
+        (payload.sessionId && binding.sessionId !== payload.sessionId)
       )
         return;
     }

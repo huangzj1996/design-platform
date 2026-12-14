@@ -107,13 +107,14 @@ const api: DesignAiApi = {
       _event: Electron.IpcRendererEvent,
       request: TaskRequest,
     ) => {
-      const { requestId, command, windowId, taskId } = request;
+      const { requestId, command, payload } = request;
       if (
         command !== 'begin-task' &&
         command !== 'end-task' &&
         command !== 'batch-design'
       )
         return;
+      const { windowId, taskId } = payload;
       const header = { requestId, command, windowId, taskId };
       try {
         ipcRenderer.send(TASK_RESPONSE, {

@@ -15,23 +15,25 @@ export interface TaskBinding extends EditorSessionTarget {
 type UnboundTask = Pick<TaskBinding, 'windowId' | 'taskId'> &
   Partial<Pick<EditorSessionTarget, 'documentId' | 'sessionId'>>;
 
+export type BeginTaskPayload = TaskInput &
+  UnboundTask & {
+    document?: DesignDocument;
+  };
+
 export type TaskRequest = {
   requestId: string;
 } & (
-  | ({
-      command: 'begin-task';
-      document?: DesignDocument;
-    } & TaskInput &
-      UnboundTask)
-  | ({ command: 'batch-design'; operations: unknown[] } & TaskBinding)
-  | ({ command: 'end-task' } & UnboundTask)
+  | { command: 'begin-task'; payload: BeginTaskPayload }
+  | {
+      command: 'batch-design';
+      payload: TaskBinding & { operations: unknown[] };
+    }
+  | { command: 'end-task'; payload: UnboundTask }
 );
 
 export type TaskResult =
   | { error: string }
   | { binding: TaskBinding; revision: number; batch?: DesignOperationResponse };
-export type TaskResponse = Pick<
-  TaskRequest,
-  'requestId' | 'command' | 'windowId' | 'taskId'
-> &
+export type TaskResponse = Pick<TaskRequest, 'requestId' | 'command'> &
+  Pick<TaskBinding, 'windowId' | 'taskId'> &
   TaskResult;

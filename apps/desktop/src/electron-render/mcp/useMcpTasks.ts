@@ -1,6 +1,7 @@
 import { useEffectEvent, useLayoutEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type {
+  BeginTaskPayload,
   TaskBinding,
   TaskRequest,
   TaskResult,
@@ -19,15 +20,15 @@ export function useMcpTasks(
   ready: boolean,
   workspace: WorkspaceState,
   start: StartLocalTask,
-  open: (request: Extract<TaskRequest, { command: 'begin-task' }>) => void,
+  open: (payload: BeginTaskPayload) => void,
 ) {
   const [running, setRunning] = useState(new Map<string, RunningTask>());
   const receive = useEffectEvent(
-    async (request: TaskRequest): Promise<TaskResult> => {
+    async ({ command, payload }: TaskRequest): Promise<TaskResult> => {
       const inactive = { error: 'TASK_INACTIVE' };
-      if (windowId !== request.windowId) return inactive;
-      const { taskId, documentId, sessionId } = request;
-      if (request.command !== 'begin-task') {
+      if (windowId !== payload.windowId) return inactive;
+      const { taskId, documentId, sessionId } = payload;
+      if (command !== 'begin-task') {
         const entry = Array.from(running.values()).find(
           (item) => item.binding.taskId === taskId,
         );
@@ -37,16 +38,16 @@ export function useMcpTasks(
           (sessionId && sessionId !== entry.binding.sessionId)
         )
           return inactive;
-        if (request.command === 'batch-design') {
+        if (command === 'batch-design') {
           const batch = await entry.task.submit({
-            operations: request.operations,
+            operations: payload.operations,
           });
           return { binding: entry.binding, revision: batch.revision, batch };
         }
         entry.task.complete();
         return { binding: entry.binding, revision: entry.task.startRevision };
       }
-      const { filePath, scope, clientName } = request;
+      const { filePath, scope, clientName } = payload;
       const project = workspace.projects.find(
         (tab) => projectPath(tab) === filePath,
       );
@@ -55,7 +56,7 @@ export function useMcpTasks(
         (project?.state.sessionId ?? undefined) !== sessionId
       )
         return inactive;
-      if (!sessionId) open(request);
+      if (!sessionId) open(payload);
       const target = start.targetFor(filePath);
       if (!target || (sessionId && sessionId !== target.sessionId))
         return inactive;
