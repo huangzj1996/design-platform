@@ -1,0 +1,102 @@
+import {
+  Client,
+  StreamableHTTPClientTransport,
+} from '@modelcontextprotocol/client';
+import { expect, it } from 'vitest';
+import { McpAccess, startMcpServer } from '../src';
+
+async function connect(name = '校对工具') {
+  const access = new McpAccess();
+  access.setEnabled(true);
+  const { token } = access.createClient(name);
+  const service = await startMcpServer({ preferredPort: 0, access });
+  const client = new Client({ name: 'untrusted', version: '1' });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(service.address), {
+      requestInit: { headers: { authorization: 'Bearer ' + token } },
+    }),
+  );
+  return {
+    client,
+    service,
+    token,
+    async close() {
+      await client.close();
+      await service.close();
+    },
+  };
+}
+
+it('只记录已认证客户端的工具调用，省略无关设计稿和返回内容', async ({
+  onTestFinished,
+}) => {
+  const { client, service, close } = await connect();
+  onTestFinished(close);
+  await client.listTools();
+  const start = Date.now();
+  await client.callTool({ name: 'list_directories', arguments: {} });
+  const calls = service.recentCalls();
+  expect(calls).toEqual([
+    {
+      client: '校对工具',
+      tool: 'list_directories',
+      result: 'success',
+      timestamp: expect.any(Number),
+      durationMs: expect.any(Number),
+    },
+  ]);
+  expect(calls[0].timestamp).toBeGreaterThanOrEqual(start);
+  expect(calls[0].durationMs).toBeGreaterThanOrEqual(0);
+});
+
+it('拒绝非法参数时只记录脱敏原因，排除请求、令牌和原始诊断', async ({
+  onTestFinished,
+}) => {
+  const { client, service, token, close } = await connect();
+  onTestFinished(close);
+  const result = await client.callTool({
+    name: 'list_directories',
+    arguments: { [token]: '私密设计稿内容', screenshot: 'base64-private' },
+  });
+  expect(result.isError).toBe(true);
+  const calls = service.recentCalls();
+  expect(calls).toMatchObject([
+    {
+      client: '校对工具',
+      tool: 'list_directories',
+      result: 'failure',
+      error: '工具参数不符合要求',
+    },
+  ]);
+  expect(JSON.stringify(calls)).not.toContain(token);
+  expect(JSON.stringify(calls)).not.toMatch(
+    /私密设计稿内容|screenshot|base64-private/,
+  );
+});
+
+it('未知工具的协议错误不会把任意工具名称写入记录', async ({
+  onTestFinished,
+}) => {
+  const { client, service, token, close } = await connect();
+  onTestFinished(close);
+  await expect(
+    client.callTool({ name: token, arguments: {} }),
+  ).rejects.toThrow();
+  const calls = service.recentCalls();
+  expect(calls).toMatchObject([
+    {
+      tool: '未知工具',
+      result: 'failure',
+      error: '工具不存在或不可用',
+    },
+  ]);
+  expect(JSON.stringify(calls)).not.toContain(token);
+});
+
+it('显示名称中误粘贴的凭据也不能进入调用记录', async ({ onTestFinished }) => {
+  const { token } = new McpAccess().createClient('其他客户端');
+  const { client, service, close } = await connect('校对工具 Bearer ' + token);
+  onTestFinished(close);
+  await client.callTool({ name: 'list_directories', arguments: {} });
+  expect(service.recentCalls()[0].client).toBe('校对工具 [已隐藏]');
+});

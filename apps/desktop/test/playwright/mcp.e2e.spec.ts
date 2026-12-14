@@ -55,6 +55,19 @@ test('外部访问默认关闭，仍可通过本机地址用内部凭据查询�
         },
       },
     });
+    const rejected = await client.callTool({
+      name: 'list_directories',
+      arguments: { privateArgument: '不可展示' },
+    });
+    expect(rejected.isError).toBe(true);
+    const history = settings.getByRole('region', { name: '调用记录' });
+    await history.getByRole('button', { name: '刷新调用记录' }).click();
+    await expect(history.getByText('成功')).toHaveCount(2);
+    await expect(history.getByText('内置 Agent')).toHaveCount(3);
+    await history.getByText('失败').click();
+    await expect(history).toContainText('工具参数不符合要求');
+    await expect(history).not.toContainText('privateArgument');
+    await expect(history).not.toContainText('不可展示');
   } finally {
     await client.close();
   }

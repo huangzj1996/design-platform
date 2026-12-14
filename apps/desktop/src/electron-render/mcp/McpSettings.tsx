@@ -8,6 +8,7 @@ import {
 } from '@/components/ui/popover';
 import type { McpStatus } from '../../electron-preload/contract';
 import { AccessSettings } from './McpAccessSettings';
+import { CallHistory } from './McpCallHistory';
 
 export function McpSettings() {
   const [status, setStatus] = useState<McpStatus>();
@@ -114,6 +115,7 @@ export function McpSettings() {
                   onChange={(settings) => setStatus({ ...status, settings })}
                 />
               )}
+              {open && <CallHistory />}
             </>
           ) : (
             <p>{status ? '本机服务启动失败' : '正在启动本机服务…'}</p>
