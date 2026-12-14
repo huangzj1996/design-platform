@@ -108,6 +108,7 @@ export async function startMcpServer({
   const bound = http.address();
   if (!bound || typeof bound === 'string')
     throw new Error('MCP 未监听 TCP 端口');
+  const unsubscribe = access.onChange((id) => tasks.recheckAccess(id));
   return {
     address: `http://127.0.0.1:${bound.port}/mcp`,
     preferredPort,
@@ -116,6 +117,7 @@ export async function startMcpServer({
     documentRenamed: (previousPath: string, filePath: string) =>
       documents.renamed(previousPath, filePath),
     async close() {
+      unsubscribe();
       const closed = once(http, 'close');
       http.close();
       http.closeAllConnections();

@@ -4,9 +4,12 @@ import type { BeginTask, TaskInput, TaskSession } from '../contracts/tasks';
 import type { McpDocuments } from '../documents';
 import { TaskBatches, type Batch } from './batches';
 
-interface ActiveTask {
+interface TaskOwner {
   identity: McpIdentity;
   documentId: string;
+}
+
+interface ActiveTask extends TaskOwner {
   session: TaskSession;
   batches: TaskBatches;
   inFlight: number;
@@ -18,6 +21,7 @@ const idleTimeout = 5 * 60_000;
 
 export class McpTasks {
   private readonly active = new Map<string, ActiveTask>();
+  private readonly starting = new Set<TaskOwner>();
   private closed = false;
 
   constructor(
@@ -34,6 +38,20 @@ export class McpTasks {
     this.remove(taskId);
     // The window may have closed before it can acknowledge the release.
     void task.session.end().catch(() => {});
+  }
+
+  recheckAccess(clientId?: string) {
+    const lostAccess = ({ identity, documentId }: TaskOwner) =>
+      identity.kind === 'external' &&
+      (!clientId || identity.id === clientId) &&
+      this.documents.resolve(identity, documentId)?.permission !== 'read-write';
+    // Regranting access cannot revive a begin request still awaiting the editor.
+    for (const pending of this.starting) {
+      if (lostAccess(pending)) this.starting.delete(pending);
+    }
+    for (const [taskId, task] of this.active) {
+      if (lostAccess(task)) this.expire(taskId, task);
+    }
   }
 
   private renew(taskId: string, task: ActiveTask) {
@@ -81,28 +99,39 @@ export class McpTasks {
     if (!this.beginTask) throw new Error('编辑器尚未就绪');
     const taskId = randomUUID();
     let finished = false;
-    const session = await this.beginTask(
-      { taskId, filePath: target.filePath, clientName: identity.name, scope },
-      async () => {
-        const current = await this.documents.read(identity, documentId);
-        if (
-          current.permission !== 'read-write' ||
-          current.filePath !== target.filePath
-        )
-          throw new Error('设计稿已移动或无权写入');
-        return current.document;
-      },
-      () => {
-        finished = true;
-        this.remove(taskId);
-      },
-      () =>
-        !!this.owned(identity, taskId) &&
-        this.documents.resolve(identity, documentId)?.permission ===
-          'read-write',
-    );
+    const pending = { identity, documentId };
+    this.starting.add(pending);
+    let session: TaskSession;
+    try {
+      session = await this.beginTask(
+        { taskId, filePath: target.filePath, clientName: identity.name, scope },
+        async () => {
+          const current = await this.documents.read(identity, documentId);
+          if (this.closed || !this.starting.has(pending))
+            throw new Error('TASK_INACTIVE');
+          if (
+            current.permission !== 'read-write' ||
+            current.filePath !== target.filePath
+          )
+            throw new Error('设计稿已移动或无权写入');
+          return current.document;
+        },
+        () => {
+          finished = true;
+          this.remove(taskId);
+        },
+        () =>
+          !!this.owned(identity, taskId) &&
+          this.documents.resolve(identity, documentId)?.permission ===
+            'read-write',
+      );
+    } catch (error) {
+      this.starting.delete(pending);
+      throw error;
+    }
+    const authorized = this.starting.delete(pending);
     if (finished) throw new Error('TASK_INACTIVE');
-    if (this.closed) {
+    if (this.closed || !authorized) {
       await session.end();
       throw new Error('TASK_INACTIVE');
     }
