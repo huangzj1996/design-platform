@@ -92,6 +92,10 @@ function pointsPath(points: string, close: boolean): string | null {
   ].join(' ');
 }
 
+// SVG allows adjacent arc flags and coordinates. Leafer reads "016" as one number.
+const compactArcFlags =
+  /([Aa]\s*[\d.]+[ ,]+[\d.]+[ ,]+[-\d.]+[ ,]+)([01])([01])/g;
+
 function shapePath(node: IconNode): IconPath | null {
   const [tag, attributes] = node;
   const filled = attributes.fill === 'currentColor';
@@ -99,7 +103,9 @@ function shapePath(node: IconNode): IconPath | null {
   switch (tag) {
     case 'path': {
       const path = attributes.d;
-      return typeof path === 'string' ? { path, filled } : null;
+      return typeof path === 'string'
+        ? { path: path.replace(compactArcFlags, '$1$2 $3 '), filled }
+        : null;
     }
     case 'circle':
       return {

@@ -1,4 +1,5 @@
 import { toIconKey } from '@design-ai/editor-core/leafer';
+import { Bounds, PathBounds, PathConvert } from '@leafer-ui/draw';
 import { describe, expect, it } from 'vitest';
 import { loadLucideIconPaths } from '../src/electron-render/lucide-icon';
 
@@ -26,6 +27,19 @@ describe('Lucide icon paths', () => {
 
     const tag = await loadLucideIconPaths('lucide', 'tag');
     expect(tag?.some((shape) => shape.filled)).toBe(true);
+  });
+
+  it('keeps compact SVG arcs inside the help icon view box', async () => {
+    const paints = await loadLucideIconPaths('lucide', 'circle-help');
+    expect(paints).not.toBeNull();
+    for (const { path } of paints!) {
+      const bounds = new Bounds();
+      PathBounds.toBounds(PathConvert.parse(path), bounds);
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      expect(bounds.y).toBeGreaterThanOrEqual(0);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(24);
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(24);
+    }
   });
 
   it('returns null for unknown icons and other libraries', async () => {
