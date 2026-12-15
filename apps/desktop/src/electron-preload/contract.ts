@@ -1,3 +1,10 @@
+import type {
+  HistoryCommand,
+  HistoryPage,
+  HistoryWrite,
+  ToolDetail,
+  TurnEvent,
+} from './conversations';
 import type { DesignDocument, Diagnostic } from '@design-ai/design-schema';
 import type { EditorWorkspace, EditorRequest, EditorResponse } from './editor';
 import type { TaskBinding, TaskRequest, TaskResult } from './tasks';
@@ -30,7 +37,8 @@ export interface AgentInput {
   binding: TaskBinding;
   revision: number;
   prompt: string;
-  selection: readonly string[];
+  conversationId: string;
+  document: DesignDocument;
 }
 
 export type AgentResult =
@@ -38,11 +46,10 @@ export type AgentResult =
   | { status: 'stopped' }
   | { status: 'failed' | 'timeout'; error: string };
 
-export interface AgentProgress {
-  binding: TaskBinding;
-  type: 'tool' | 'message' | 'error' | 'phase';
-  text: string;
-}
+export type AgentProgress = { binding: TaskBinding } & (
+  | TurnEvent
+  | { type: 'phase'; text: string }
+);
 
 /** Tab id of the home page in a persisted app session. */
 export const HOME_SESSION_TAB = 'home';
@@ -60,7 +67,12 @@ export type DesktopDiagnosticCode =
   (typeof DesktopDiagnosticCodes)[keyof typeof DesktopDiagnosticCodes];
 
 export type OpenDesignFileResult =
-  | { status: 'opened'; filePath: string; document: DesignDocument }
+  | {
+      status: 'opened';
+      filePath: string;
+      document: DesignDocument;
+      linkIdentity?: string;
+    }
   | {
       status: 'imported';
       sourcePath: string;
@@ -71,7 +83,12 @@ export type OpenDesignFileResult =
   | { status: 'failed'; filePath: string; errors: Diagnostic[] };
 
 export type CreateDesignFileResult =
-  | { status: 'created'; filePath: string; document: DesignDocument }
+  | {
+      status: 'created';
+      filePath: string;
+      document: DesignDocument;
+      linkIdentity?: string;
+    }
   | { status: 'failed'; errors: Diagnostic[] };
 
 export interface SaveDesignFileInput {
@@ -83,7 +100,12 @@ export interface SaveDesignFileInput {
 }
 
 export type SaveDesignFileResult =
-  | { status: 'saved'; filePath: string; fingerprint: string }
+  | {
+      status: 'saved';
+      filePath: string;
+      fingerprint: string;
+      linkIdentity?: string;
+    }
   | { status: 'skipped'; filePath: string; fingerprint: string }
   | { status: 'failed'; filePath: string | null; errors: Diagnostic[] };
 
@@ -234,12 +256,21 @@ export interface DesignAiApi {
     listener: (request: TaskRequest) => TaskResult | Promise<TaskResult>,
   ): () => void;
   canPublishTask(binding: TaskBinding): Promise<boolean>;
+  confirmExternalWrite(binding: TaskBinding): boolean;
   onEditorRequest(
     listener: (request: EditorRequest) => EditorResponse,
   ): () => void;
   getMcpStatus(): Promise<McpStatus>;
   getMcpCalls(): Promise<import('@design-ai/mcp-server').McpCall[]>;
   updateMcpAccess(action: McpAccessAction): Promise<McpAccessResult>;
+  history(command: HistoryCommand): Promise<HistoryPage>;
+  writeHistory(write: HistoryWrite): void;
+  toolDetail(
+    sessionId: string,
+    id: string,
+    toolId: string,
+  ): Promise<ToolDetail | undefined>;
+  publicPrompt(text: string): { text: string; title: string };
   runAgent(input: AgentInput): Promise<AgentResult>;
   stopAgent(binding: TaskBinding): Promise<void>;
   onAgentProgress(listener: (progress: AgentProgress) => void): () => void;

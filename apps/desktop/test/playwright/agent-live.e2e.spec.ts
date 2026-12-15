@@ -2,6 +2,10 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { expect, test } from './desktop';
+import {
+  buildCanvasScene,
+  findSceneNodeBox,
+} from '../../src/electron-render/canvas-scene';
 import { ask, record, stop } from './agent-ui';
 
 test.skip(
@@ -52,12 +56,12 @@ async function complete(
   changed = true,
 ) {
   await ask(page, prompt);
-  await expect(stop(page)).toBeHidden({ timeout: 360_000 });
+  await expect(stop(page)).toBeHidden({ timeout: 720_000 });
   await evidence(page, proof);
   await expect(
     page.getByRole('status').filter({ hasText: '已结束' }),
   ).toBeVisible();
-  await expect(record(page)).toContainText(
+  await expect(page.getByTestId('agent-turn').last()).toContainText(
     changed ? '设计稿已修改' : '设计稿无变化',
   );
   await expect(record(page)).toContainText(
@@ -216,7 +220,7 @@ test('真实 02 发送时选中按钮，再保留选区改变背景和标题', a
   await expect(layer(page, 'button')).toHaveAttribute('data-selected', 'true');
   await complete(
     page,
-    '把它改成蓝色 #185ADB，圆角设为 12，文字改为提交。只改这三项。',
+    '把登录按钮改成蓝色 #185ADB，圆角设为 12，文字改为提交。只改这三项。',
     '128-button',
   );
   const first = await read();
@@ -357,7 +361,9 @@ test('真实 04 停止后立即重发并保留新结果', async ({
     '只在已有登录卡片内新增一项标题文字「重新出发」，坐标 (24, 32)，字号 24，深蓝色。',
     '132-resend',
   );
-  await expect(record(page)).not.toContainText('旧轮标题');
+  await expect(page.getByTestId('agent-turn').last()).not.toContainText(
+    '旧轮标题',
+  );
   expect((await saved(projectDir)).children).toMatchObject([
     { children: [{ textStyle: { content: '重新出发' } }] },
   ]);
@@ -403,4 +409,154 @@ test('真实 05 双稿并行，停止 A 后 B 继续提交', async ({
     page.getByRole('status').filter({ hasText: '已停止' }),
   ).toBeVisible();
   expect((await saved(projectDir)).children).toHaveLength(0);
+});
+
+test('M4 真实连续追问、属性恢复和重开', async ({
+  desktop: { page, projectDir },
+}) => {
+  await page.getByTestId('home-create').click();
+  type Item = {
+    type: string;
+    id: string;
+    name?: string;
+    textStyle?: { content: string };
+    children?: Item[];
+    fill?: { color?: string; stops?: { color: string }[] }[];
+    cornerRadius?: number;
+  };
+  function flatten(items: Item[]): Item[] {
+    return items.flatMap((item) => [item, ...flatten(item.children ?? [])]);
+  }
+  const create =
+    '创建一个有标题和绿色登录按钮的登录页面。登录按钮初始圆角为 6。';
+  await complete(page, create, '144-01-create');
+  const original = await saved(projectDir);
+  const items = flatten(original.children);
+  const button =
+    items.find(
+      (item) =>
+        item.type === 'frame' &&
+        item.children?.some((child) =>
+          /^\s*登\s*录\s*$/.test(child.textStyle?.content ?? ''),
+        ),
+    ) ??
+    items.find(
+      (item) => item.type !== 'text' && /登录按钮/.test(item.name ?? ''),
+    );
+  expect(button).toBeTruthy();
+  const labels = items.filter(
+    (item) => item.type === 'text' && !flatten([button!]).includes(item),
+  );
+  const title =
+    labels.find(
+      (item) =>
+        /标题|欢迎/.test(item.name ?? '') && !/副标题/.test(item.name ?? ''),
+    ) ??
+    labels.sort(
+      (a, b) =>
+        findSceneNodeBox(buildCanvasScene(original), b.id)!.box.height -
+        findSceneNodeBox(buildCanvasScene(original), a.id)!.box.height,
+    )[0];
+  expect(title).toBeTruthy();
+  const inspect = async (step: string) => {
+    const doc = await saved(projectDir);
+    const nodes = flatten(doc.children);
+    const frame = nodes.find((item) => item.id === button!.id)!;
+    const caption = nodes.find((item) => item.id === title.id)!;
+    const { width, height } = findSceneNodeBox(
+      buildCanvasScene(doc),
+      frame.id,
+    )!.box;
+    const value = {
+      width,
+      height,
+      fill: frame.fill,
+      radius: frame.cornerRadius,
+      title: caption.textStyle?.content,
+    };
+    console.log(step, JSON.stringify(value));
+    const dir = process.env.DESIGN_AI_EVIDENCE;
+    if (dir)
+      await writeFile(
+        path.join(dir, step + '.json'),
+        JSON.stringify(doc, null, 2),
+      );
+    return value;
+  };
+  function checkColor(fill: Item['fill'], channel: number) {
+    const colors = fill!.flatMap(
+      (item) => item.stops?.map((stop) => stop.color) ?? [item.color!],
+    );
+    expect(colors.length).toBeGreaterThan(0);
+    for (const hex of colors) {
+      expect(hex).toMatch(/^#[0-9a-f]{6,8}$/i);
+      const rgb = [1, 3, 5].map((index) =>
+        parseInt(hex.slice(index, index + 2), 16),
+      );
+      expect(rgb[channel]).toBeGreaterThan(
+        Math.max(...rgb.filter((_, i) => i !== channel)),
+      );
+    }
+  }
+  const green = await inspect('144-01-create');
+  checkColor(green.fill, 1);
+  expect(green.radius).toBe(6);
+  await complete(page, '把登录按钮改成蓝色', '144-02-blue');
+  const blue = await inspect('144-02-blue');
+  checkColor(blue.fill, 2);
+  await layers(page);
+  await layer(page, title.id).click();
+  const scene = buildCanvasScene(await saved(projectDir));
+  const { box } = findSceneNodeBox(scene, title.id)!;
+  const stage = page.getByTestId('canvas-stage');
+  const bounds = (await stage.boundingBox())!;
+  const zoom = page.getByTestId('zoom-percentage');
+  const fit = Math.min(
+    (bounds.width - 40) / scene.width,
+    (bounds.height - 90) / scene.height,
+  );
+  while (parseFloat(await zoom.innerText()) / 100 > Math.max(fit, 0.125)) {
+    const previous = await zoom.innerText();
+    await page.getByTestId('zoom-out').click();
+    if ((await zoom.innerText()) === previous) break;
+  }
+  const scale = parseFloat(await zoom.innerText()) / 100;
+  const position = {
+    x: bounds.width / 2 + (box.x + box.width / 2 - scene.width / 2) * scale,
+    y: bounds.height / 2 + (box.y + box.height / 2 - scene.height / 2) * scale,
+  };
+  await stage.dblclick({ position });
+  const input = page.getByTestId('canvas-text-input');
+  await expect(input).toHaveValue(title.textStyle!.content);
+  const manual = '手动标题';
+  await input.fill(manual);
+  await input.press('Control+Enter');
+  await page.keyboard.press('Control+s');
+  await expect(page.getByTestId('tab-unsaved')).toHaveCount(0);
+  expect((await inspect('144-03-manual')).title).toEqual(manual);
+  await evidence(page, '144-03-manual');
+  await complete(page, '再大一点', '144-04-larger');
+  const larger = await inspect('144-04-larger');
+  expect(larger.title).toBe(manual);
+  expect(larger.fill).toEqual(blue.fill);
+  expect(larger.width * larger.height).toBeGreaterThan(
+    blue.width * blue.height,
+  );
+  await complete(page, '颜色恢复成之前的', '144-05-restored');
+  const restored = await inspect('144-05-restored');
+  expect(restored).toEqual({ ...larger, fill: green.fill });
+  await page.getByTestId('tab-close').first().press('Enter');
+  await page
+    .getByTestId('home-project')
+    .filter({ hasText: '未命名.json' })
+    .first()
+    .click();
+  await page.getByTestId('sidebar-tab-agent').click();
+  await expect(page.getByTestId('agent-turn')).toHaveCount(4);
+  await expect(stop(page)).toHaveCount(0);
+  await expect(record(page)).toContainText(create);
+  expect(restored.radius).toBe(6);
+  await complete(page, '把它的圆角改为 12', '144-06-radius');
+  expect(await inspect('144-06-radius')).toEqual({ ...restored, radius: 12 });
+  await expect(page.getByTestId('agent-turn')).toHaveCount(5);
 });

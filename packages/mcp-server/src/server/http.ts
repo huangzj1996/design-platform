@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
@@ -23,7 +24,7 @@ import { registerAgentBatch, registerTaskTools } from '../tools/tasks';
 export interface McpHost {
   preferredPort?: number;
   access?: McpAccess;
-  openDocumentPaths?: () => readonly string[];
+  openDocumentState?: (filePath: string) => 'idle' | 'running' | undefined;
   readSession?: ReadSession;
   withRename?: WithRename;
   renderScreenshot?: RenderScreenshot;
@@ -34,7 +35,7 @@ export interface McpHost {
 export async function startMcpServer({
   preferredPort = 17890,
   access = new McpAccess(),
-  openDocumentPaths,
+  openDocumentState,
   readSession,
   withRename,
   renderScreenshot,
@@ -43,7 +44,7 @@ export async function startMcpServer({
 }: McpHost = {}) {
   const documents = new McpDocuments(
     access,
-    openDocumentPaths,
+    openDocumentState,
     readSession,
     withRename,
   );
@@ -84,7 +85,41 @@ export async function startMcpServer({
         server.server.use('tools/call', async (call, context, next) => {
           if (!agent.isActive()) throw new Error('TASK_INACTIVE');
           agent.task.onActivity();
-          return next(call, context);
+          const { onTool } = agent.task;
+          if (!onTool) return next(call, context);
+          const started = performance.now();
+          const entry = {
+            id: randomUUID(),
+            name: String(call.params?.name),
+            args: call.params?.arguments ?? {},
+          };
+          onTool({ ...entry, status: 'running' });
+          let response;
+          try {
+            response = await next(call, context);
+            return response;
+          } finally {
+            if (agent.isActive()) {
+              const failed = !response || response.isError;
+              const content = Array.isArray(response?.content)
+                ? response.content
+                : [];
+              onTool({
+                ...entry,
+                status: failed ? 'failed' : 'completed',
+                durationMs: Math.round(performance.now() - started),
+                result: response?.structuredContent,
+                error: failed
+                  ? (content.find((item) => item.type === 'text')?.text ??
+                    '工具不存在或不可用')
+                  : undefined,
+                png:
+                  !failed && entry.name === 'get_screenshot'
+                    ? content.find((item) => item.type === 'image')?.data
+                    : undefined,
+              });
+            }
+          }
         });
         registerAgentBatch(server, agent);
       } else {

@@ -425,6 +425,37 @@ describe('session.selectors', () => {
 });
 
 describe('session history', () => {
+  it('retires reused ids when undo or redo crosses a grouped delete and insert', () => {
+    const page = (x: number) => ({
+      version: 2 as const,
+      variables: {},
+      children: [
+        { id: 'rect', type: 'rectangle' as const, x, width: 200, height: 50 },
+      ],
+    });
+    const session = createEditorSession(page(20));
+    const task = session.beginWriteTask()!;
+    const removed: string[] = [];
+    session.onElementsRemoved((ids) => removed.push(...ids));
+    for (const document of [{ ...page(20), children: [] }, page(400)]) {
+      expect(
+        session.dispatch({
+          type: 'replace-document',
+          document,
+          writer: task.writer,
+        }).ok,
+      ).toBe(true);
+    }
+    task.finish();
+    expect(removed).toEqual(['rect']);
+    const replacement = session.elementIdentity('rect');
+    session.dispatch({ type: 'set-document-path', filePath: '/saved.json' });
+    expect(session.dispatch({ type: 'undo' }).ok).toBe(true);
+    expect(session.elementIdentity('rect')).not.toBe(replacement);
+    expect(session.dispatch({ type: 'redo' }).ok).toBe(true);
+    expect(removed).toEqual(['rect', 'rect', 'rect']);
+  });
+
   it('reserves writes for one task while allowing inspection and save paths', () => {
     const session = createEditorSession(boundDocument);
     move(session, 'chip', { x: 40 });

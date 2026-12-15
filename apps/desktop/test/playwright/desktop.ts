@@ -119,7 +119,11 @@ export const test = base.extend<{
         env,
       });
       app = launched;
-      stop = () => launched.close();
+      stop = async () => {
+        const child = launched.process();
+        if (child.exitCode === null && child.signalCode === null)
+          await launched.close();
+      };
       page = await launched.firstWindow({ timeout: 10000 });
       expect(
         await launched.evaluate(({ app }) => app.getPath('userData')),

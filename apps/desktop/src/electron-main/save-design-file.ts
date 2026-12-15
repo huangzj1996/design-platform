@@ -13,6 +13,7 @@ import {
 } from '../electron-preload/contract';
 import { createDesignFile, type WriteTextOptions } from './create-design-file';
 import { canonicalizeJson, fingerprintSnapshot } from './fingerprint';
+import type { ConversationStore } from './conversation-store';
 
 export interface SaveFileDependencies {
   writeFile?: (
@@ -29,6 +30,7 @@ export interface SaveFileDependencies {
 export interface DesignFileSaverOptions {
   /** Directory where unsaved drafts receive a default file name. */
   projectDirectory: string;
+  conversations?: ConversationStore;
   dependencies?: SaveFileDependencies;
 }
 
@@ -74,6 +76,7 @@ function withTargetPath(
  */
 export class DesignFileSaver {
   private readonly projectDirectory: string;
+  private readonly conversations?: ConversationStore;
   private readonly write: NonNullable<SaveFileDependencies['writeFile']>;
   private readonly move: NonNullable<SaveFileDependencies['rename']>;
   private readonly remove: NonNullable<SaveFileDependencies['unlink']>;
@@ -84,6 +87,7 @@ export class DesignFileSaver {
 
   constructor(options: DesignFileSaverOptions) {
     this.projectDirectory = options.projectDirectory;
+    this.conversations = options.conversations;
     this.write = options.dependencies?.writeFile ?? writeFile;
     this.move = options.dependencies?.rename ?? rename;
     this.remove = options.dependencies?.unlink ?? unlink;
@@ -110,14 +114,16 @@ export class DesignFileSaver {
   }
 
   /** A new file at the same path must not inherit the old saved snapshot. */
-  deleted(filePath: string): void {
+  deleted(filePath: string, documentId?: string): void {
     this.savedFingerprints.delete(filePath);
+    if (documentId) this.conversations?.deleted(documentId);
   }
 
   /** Neither path can reuse a fingerprint recorded before the rename. */
   renamed(previousPath: string, filePath: string): void {
     this.savedFingerprints.delete(previousPath);
     this.savedFingerprints.delete(filePath);
+    this.conversations?.renamed(previousPath, filePath);
   }
 
   /**
@@ -224,7 +230,9 @@ export class DesignFileSaver {
 
     try {
       await this.write(tempPath, contents, { encoding: 'utf8' });
+      const saved = this.conversations?.prepareSave(filePath, tempPath);
       await this.move(tempPath, filePath);
+      saved?.();
     } catch (error) {
       try {
         await this.remove(tempPath);

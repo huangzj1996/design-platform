@@ -36,7 +36,7 @@ async function fixture(
   const service = await startMcpServer({
     preferredPort: 0,
     access,
-    openDocumentPaths: () => open,
+    openDocumentState: (file) => (open.includes(file) ? 'idle' : undefined),
     withRename,
     renderScreenshot,
   });

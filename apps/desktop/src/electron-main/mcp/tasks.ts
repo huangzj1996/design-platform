@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { fileIdentity } from '../design-path';
+import { writeDeniedError } from '@design-ai/editor-core';
 import { WriteResultUnknown, type BeginTask } from '@design-ai/mcp-server';
 import type { EditorWorkspace } from '../../electron-preload/editor';
 import {
@@ -65,10 +67,20 @@ export class TaskBridge {
     );
   }
 
-  private tab(filePath: string) {
+  tab(filePath: string) {
     return this.workspace?.tabs.find(
       (tab) => tab.filePath && path.relative(tab.filePath, filePath) === '',
     );
+  }
+
+  openState(filePath: string, identity?: string) {
+    const tabs = this.workspace?.tabs;
+    if (!tabs?.length) return;
+    const exact = this.tab(filePath);
+    const key = identity ?? exact?.linkIdentity ?? fileIdentity(filePath);
+    const linked = key ? tabs.filter((tab) => tab.linkIdentity === key) : [];
+    if (exact?.taskId || linked.some((tab) => tab.taskId)) return 'running';
+    if (exact || linked.length) return 'idle';
   }
 
   canPublish(sender: Sender, binding: TaskBinding) {
@@ -91,6 +103,7 @@ export class TaskBridge {
 
     const tab = this.tab(input.filePath);
     const document = tab?.sessionId ? undefined : await load();
+    const linkIdentity = tab?.linkIdentity ?? fileIdentity(input.filePath);
     const current = this.tab(input.filePath);
     if (
       this.sender !== sender ||
@@ -99,6 +112,10 @@ export class TaskBridge {
       current?.sessionId !== tab?.sessionId
     )
       throw new Error('TASK_INACTIVE');
+    if (this.openState(input.filePath, linkIdentity) === 'running') {
+      const { code, message } = writeDeniedError();
+      throw new Error(code + ' ' + message);
+    }
     const request: TaskRequest = {
       command: 'begin-task',
       requestId: randomUUID(),
@@ -106,6 +123,7 @@ export class TaskBridge {
         windowId,
         ...input,
         filePath: tab?.filePath ?? input.filePath,
+        linkIdentity,
         documentId: tab?.documentId,
         sessionId: tab?.sessionId ?? undefined,
         document,

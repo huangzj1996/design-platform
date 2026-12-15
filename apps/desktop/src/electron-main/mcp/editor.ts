@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import path from 'node:path';
 import { EditorRenames } from './renames';
 import { TaskBridge } from './tasks';
 import type { TaskBinding } from '../../electron-preload/tasks';
@@ -63,9 +62,9 @@ export class McpEditor {
     }
   }
 
-  paths() {
-    return (
-      this.workspace?.tabs.map((tab) => tab.filePath).filter(Boolean) ?? []
+  hasSession(sessionId: string, filePath: string) {
+    return this.workspace?.tabs.some(
+      (tab) => tab.sessionId === sessionId && tab.filePath === filePath,
     );
   }
 
@@ -87,9 +86,7 @@ export class McpEditor {
   async readSession(filePath: string) {
     const { sender, workspace } = this;
     if (!sender || !workspace) throw new Error('编辑器尚未就绪');
-    const tab = workspace.tabs.find(
-      (tab) => tab.filePath && path.relative(tab.filePath, filePath) === '',
-    );
+    const tab = this.tasks.tab(filePath);
     if (!tab?.sessionId) return;
     return this.read(sender, {
       windowId: workspace.windowId,
@@ -109,7 +106,8 @@ export class McpEditor {
     );
     if (!tab?.agent || !this.tasks.canPublish(sender, binding))
       throw new Error('TASK_INACTIVE');
-    return { ...snapshot, filePath: tab.filePath };
+    const { document, revision, isActive, task } = snapshot;
+    return { document, revision, isActive, task, filePath: tab.filePath };
   }
 
   private read(sender: Sender, payload: EditorRequest['payload']) {

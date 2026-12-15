@@ -16,8 +16,10 @@ import {
   resolveProjectDirectory,
 } from './create-design-file';
 import { readDesignFile } from './read-design-file';
+import { fileIdentity } from './design-path';
 import { exportPageDescription } from './export-page-description';
 import { DesignFileSaver } from './save-design-file';
+import { ConversationStore } from './conversation-store';
 import { saveLayerExport } from './save-layer-export';
 import {
   bindMcpEditor,
@@ -85,7 +87,7 @@ function assetLoadRequest(input: unknown): AssetLoadRequest | null {
   return { filePath, urls };
 }
 
-const createWindow = () => {
+const createWindow = (conversations: ConversationStore) => {
   const mainWindow = new BrowserWindow({
     show: false,
     backgroundColor: '#f6f6f6',
@@ -98,7 +100,7 @@ const createWindow = () => {
     },
   });
 
-  bindMcpEditor(mainWindow.webContents);
+  bindMcpEditor(mainWindow.webContents, conversations);
   // Chromium can paint the loading screen before React restores the workspace.
   const workspaceReady = once(mainWindow.webContents.ipc, EDITOR_SYNC);
   mainWindow.once('ready-to-show', async () => {
@@ -133,8 +135,11 @@ const createWindow = () => {
   }
 };
 
-const registerDesignFileHandlers = (projectDirectory: string) => {
-  const saver = new DesignFileSaver({ projectDirectory });
+const registerDesignFileHandlers = (
+  projectDirectory: string,
+  conversations: ConversationStore,
+) => {
+  const saver = new DesignFileSaver({ projectDirectory, conversations });
   startDesktopMcp(projectDirectory, saver);
 
   /** The validated snapshot read from disk becomes the saved baseline. */
@@ -199,6 +204,7 @@ const registerDesignFileHandlers = (projectDirectory: string) => {
       const result = await createDesignFile(projectDirectory);
       if (result.status === 'created') {
         saver.rememberSaved(result.filePath, result.document);
+        result.linkIdentity = fileIdentity(result.filePath);
       }
       return result;
     },
@@ -227,7 +233,10 @@ const registerDesignFileHandlers = (projectDirectory: string) => {
           ],
         };
       }
-      return saver.save(input);
+      const result = await saver.save(input);
+      if (result.status === 'saved')
+        result.linkIdentity = fileIdentity(result.filePath);
+      return result;
     },
   );
 
@@ -338,15 +347,20 @@ const registerDesignFileHandlers = (projectDirectory: string) => {
         };
       }
       const browserWindow = BrowserWindow.fromWebContents(event.sender);
+      let documentId: string | undefined;
       const result = await trashDesignFile(
         filePath,
-        (target) => shell.trashItem(target),
+        (target) => {
+          documentId = conversations.identify(target);
+          return shell.trashItem(target);
+        },
         async (target) => {
           const options = {
             type: 'warning' as const,
             title: '删除设计稿',
             message: `将“${path.basename(target)}”移到回收站？`,
-            detail: '文件将移到系统回收站，并从首页和已打开的标签中移除。',
+            detail:
+              '设计稿将移到系统回收站。此稿的对话记录和草稿将永久删除，恢复文件也无法找回。',
             buttons: ['取消', '移到回收站'],
             defaultId: 0,
             cancelId: 0,
@@ -359,7 +373,7 @@ const registerDesignFileHandlers = (projectDirectory: string) => {
         },
       );
       if (result.status === 'deleted') {
-        saver.deleted(result.filePath);
+        saver.deleted(result.filePath, documentId);
         await documentDeleted(result.filePath);
       }
       return result;
@@ -380,10 +394,14 @@ const registerSessionHandlers = (sessionFilePath: string) => {
 if (started || !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  const conversations = new ConversationStore(
+    path.join(app.getPath('userData'), 'conversations.sqlite'),
+  );
+  app.once('will-quit', () => conversations.close());
   app.on('second-instance', () => {
     const current = BrowserWindow.getAllWindows()[0];
     if (!current) {
-      if (app.isReady()) createWindow();
+      if (app.isReady()) createWindow(conversations);
       return;
     }
     if (current.isMinimized()) current.restore();
@@ -398,17 +416,17 @@ if (started || !app.requestSingleInstanceLock()) {
       process.env.DESIGN_AI_PROJECT_DIR,
       app.getPath('documents'),
     );
-    registerDesignFileHandlers(projectDirectory);
+    registerDesignFileHandlers(projectDirectory, conversations);
     registerSessionHandlers(
       path.join(app.getPath('userData'), 'design-session.json'),
     );
-    createWindow();
+    createWindow(conversations);
 
     // On OS X it's common to re-create a window in the app when the
     // dock icon is clicked and there are no other windows open.
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {
-        createWindow();
+        createWindow(conversations);
       }
     });
   });

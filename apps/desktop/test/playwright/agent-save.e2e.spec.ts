@@ -1,4 +1,5 @@
 import {
+  link,
   mkdir,
   readFile,
   readdir,
@@ -11,6 +12,7 @@ import type { ElectronApplication, Page } from '@playwright/test';
 import { test } from './agent-client';
 import { evidence, record, send, stop } from './agent-ui';
 import { expect } from './desktop';
+import { connectClient, enableAccess, grantDirectory } from './mcp-client';
 
 async function openFile(
   app: ElectronApplication,
@@ -45,6 +47,114 @@ const frame = (name: string) => ({
 });
 const saved = async (filePath: string) =>
   JSON.parse(await readFile(filePath, 'utf8'));
+
+test('导入稿手动保存后才首次发送，重开 JSON 能恢复对话和设计变量草稿', async ({
+  desktop: { app, page, projectDir },
+  agent,
+}) => {
+  const source = path.join(projectDir, '..', '源.pen');
+  await writeFile(
+    source,
+    JSON.stringify({
+      version: '2.25',
+      children: [{ id: 'title', type: 'text', content: '标题' }],
+    }),
+  );
+  await openFile(app, page, source);
+  await page.getByTestId('sidebar-tab-layers').click();
+  await page.getByTestId('tool-frame').click();
+  await expect(
+    page.getByTestId('canvas-stage').locator('canvas').first(),
+  ).toBeVisible();
+  await page.mouse.move(755, 180);
+  await page.mouse.down();
+  await page.mouse.move(850, 285, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.locator('[data-layer-id]')).toHaveCount(2);
+  await page.getByTestId('sidebar-tab-agent').click();
+  await page.keyboard.press('Control+s');
+  const target = path.join(projectDir, '未命名.json');
+  await expect(
+    page.getByRole('tab', { name: '未命名.json', selected: true }),
+  ).toBeVisible();
+  expect((await saved(target)).children).toHaveLength(2);
+
+  const run = await agent.start(page, '核对原生稿');
+  await run.read();
+  run.finish('已核对两个元素');
+  await expect(record(page)).toContainText('已核对两个元素');
+  await expect(stop(page)).toBeHidden();
+  const input = page.getByRole('textbox', { name: '设计提示词' });
+  const draft = '将主要按钮填充改为 design token: brand.primary，标题不变';
+  await input.fill(draft);
+  await page.getByRole('button', { name: '关闭 未命名.json' }).press('Enter');
+  await page
+    .getByTestId('home-project')
+    .filter({ hasText: '未命名.json' })
+    .click();
+  await expect(record(page)).toContainText('核对原生稿');
+  await expect(record(page)).toContainText('已核对两个元素');
+  await expect(input).toHaveValue(draft);
+});
+
+test('外部客户端通过后建硬链接写入时与内置 Agent 互斥，授权目录外原稿保持不变', async ({
+  desktop: { app, page, projectDir },
+  agent,
+}) => {
+  const { settings, address } = await enableAccess(page);
+  const token = await grantDirectory(settings, '项目写入', 'read-write');
+  await settings.getByRole('button', { name: '关闭设置' }).click();
+  const original = path.join(projectDir, '..', '原稿.json');
+  const alias = path.join(projectDir, '别名.json');
+  const before = JSON.stringify({ version: 2, variables: {}, children: [] });
+  await writeFile(original, before);
+  await openFile(app, page, original);
+  await link(original, alias);
+  const client = await connectClient(address, token);
+  const call = (name: string, args: Record<string, unknown> = {}) =>
+    client.callTool({ name, arguments: args });
+  try {
+    const run = await agent.start(page, '检查原稿');
+    expect(await run.read()).toMatchObject({ task: { status: 'running' } });
+    const search = await call('search_documents');
+    expect(search.structuredContent).toMatchObject({
+      documents: [{ relativePath: '别名.json', isOpen: true }],
+    });
+    const { documents } = search.structuredContent as {
+      documents: { documentId: string }[];
+    };
+    const { documentId } = documents[0];
+    const begin = () => call('begin_task', { documentId, scope: 'document' });
+    expect((await begin()).isError).toBe(true);
+    await stop(page).click();
+    await expect.poll(run.status).toBe(401);
+
+    const started = await begin();
+    expect(started.isError).toBeFalsy();
+    const { taskId } = started.structuredContent as { taskId: string };
+    const batch = await call('batch_design', {
+      taskId,
+      batchId: 'card',
+      operations: [frame('项目卡片')],
+    });
+    expect(batch.structuredContent).toMatchObject({
+      success: true,
+      revision: 1,
+    });
+    expect((await call('end_task', { taskId })).isError).toBeFalsy();
+    await page.getByRole('button', { name: '关闭 原稿.json' }).press('Enter');
+    await expect(page.getByRole('tab', { name: /原稿.json/ })).toHaveCount(0);
+    expect(await readFile(original, 'utf8')).toBe(before);
+    expect(await saved(alias)).toMatchObject({
+      children: [{ name: '项目卡片' }],
+    });
+    expect(
+      (await call('get_editor_state', { documentId })).structuredContent,
+    ).toMatchObject({ topLevelElements: [{ name: '项目卡片' }] });
+  } finally {
+    await client.close();
+  }
+});
 
 test('导入稿首次保存与改名沿用原任务，关闭重开只保留已提交的内容', async ({
   desktop: { app, page, projectDir },

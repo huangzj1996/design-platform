@@ -4,6 +4,14 @@ import { app, dialog, ipcMain } from 'electron';
 import { McpAccess, startMcpServer } from '@design-ai/mcp-server';
 import { runDesignCodex } from '../codex-provider';
 import { McpEditor } from './editor';
+import type { ConversationStore } from '../conversation-store';
+import {
+  HISTORY,
+  HISTORY_WRITE,
+  TOOL_DETAIL,
+  type HistoryCommand,
+  type HistoryWrite,
+} from '../../electron-preload/conversations';
 import { AgentRuns } from './agent';
 import type { DesignFileSaver } from '../save-design-file';
 import { requestRender } from './render';
@@ -51,14 +59,52 @@ export async function documentRenamed(previousPath: string, filePath: string) {
   (await service)?.documentRenamed(previousPath, filePath);
 }
 
-export function bindMcpEditor(contents: Electron.WebContents) {
-  const agents = new AgentRuns(editor, contents, service, (request) =>
-    runDesignCodex({
-      ...request,
-      resolveProxy: (url) => contents.session.resolveProxy(url),
-    }),
+export function bindMcpEditor(
+  contents: Electron.WebContents,
+  store: ConversationStore,
+) {
+  const agents = new AgentRuns(
+    editor,
+    contents,
+    service,
+    (request) =>
+      runDesignCodex({
+        ...request,
+        resolveProxy: (url) => contents.session.resolveProxy(url),
+      }),
+    store,
   );
   agentsByWindow.set(contents, agents);
+  const sessions = new Set<string>();
+  contents.ipc.handle(HISTORY, (event, command: HistoryCommand) => {
+    if (
+      event.senderFrame !== contents.mainFrame ||
+      (command.type === 'open' &&
+        !editor.hasSession(command.sessionId, command.filePath))
+    )
+      throw new Error('设计稿会话已失效');
+    const page = store.history(command);
+    if (command.type === 'open') sessions.add(command.sessionId);
+    return page;
+  });
+  contents.ipc.on(HISTORY_WRITE, (event, write: HistoryWrite) => {
+    if (event.senderFrame !== contents.mainFrame) return;
+    if (write.type === 'finish') agents.record(write);
+    else if (write.type === 'retire') store.retire(write.sessionId, write.ids);
+    else if (write.type === 'draft')
+      store.draft(write.sessionId, write.id, write.text);
+    else if (write.type === 'release') {
+      sessions.delete(write.sessionId);
+      agents.release(write.sessionId, 'stopped');
+    }
+  });
+  contents.ipc.handle(
+    TOOL_DETAIL,
+    (event, sessionId: string, id: string, toolId: string) =>
+      event.senderFrame === contents.mainFrame
+        ? store.detail(sessionId, id, toolId)
+        : undefined,
+  );
   contents.ipc.handle(RUN_AGENT, (event, input: AgentInput) =>
     event.senderFrame === contents.mainFrame
       ? agents.run(input)
@@ -70,6 +116,8 @@ export function bindMcpEditor(contents: Electron.WebContents) {
   const detach = () => {
     if (contents === renderWindow) renderWindow = undefined;
     editor.detach(contents);
+    for (const id of sessions) agents.release(id, 'interrupted');
+    sessions.clear();
   };
   contents.on('did-start-navigation', (event) => {
     if (event.isMainFrame && !event.isSameDocument) detach();
@@ -80,6 +128,11 @@ export function bindMcpEditor(contents: Electron.WebContents) {
   });
   contents.on('render-process-gone', detach);
   contents.once('destroyed', detach);
+  contents.ipc.on(TASK_CAN_PUBLISH, (event, binding: TaskBinding) => {
+    event.returnValue =
+      event.senderFrame === contents.mainFrame &&
+      editor.tasks.canPublish(event.sender, binding);
+  });
   contents.ipc.handle(
     TASK_CAN_PUBLISH,
     (event, binding: TaskBinding) =>
@@ -121,7 +174,7 @@ export function startDesktopMcp(
   const access = new McpAccess(file);
   service = startMcpServer({
     preferredPort: access.settings().preferredPort,
-    openDocumentPaths: () => editor.paths(),
+    openDocumentState: (filePath) => editor.tasks.openState(filePath),
     readSession: (filePath) => editor.readSession(filePath),
     withRename: (previousPath, filePath, commit) =>
       editor.withRename(previousPath, filePath, async () => {

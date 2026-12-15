@@ -315,13 +315,19 @@ function applyOpenToTab(
   filePath: string,
 ): WorkspaceState {
   const openedAt = openedNow();
+  const identity = result.status === 'opened' && result.linkIdentity;
+  const owner =
+    identity &&
+    workspace.projects.find(
+      ({ state }) => state.linkIdentity === identity && state.writeSignal,
+    );
   return {
-    ...replaceProject(workspace, projectId, (project) => ({
-      ...project,
-      label: documentName(filePath),
-      openedAt,
-      state: applyOpenResult(project.state, result),
-    })),
+    ...replaceProject(workspace, projectId, (project) => {
+      const state = applyOpenResult(project.state, result);
+      if (owner && owner.state.writeSignal)
+        state.session?.blockWritesUntil(owner.state.writeSignal);
+      return { ...project, label: documentName(filePath), openedAt, state };
+    }),
     activeTabId: projectId,
     recent: recordRecent(workspace.recent, filePath, openedAt),
     homeDiagnostics: [],
@@ -335,6 +341,7 @@ function applyOpenToTab(
 export function applyOpenToWorkspace(
   workspace: WorkspaceState,
   result: OpenDesignFileResult,
+  mode: 'activate' | 'write-path' = 'activate',
 ): WorkspaceState {
   if (result.status === 'cancelled') {
     return workspace;
@@ -361,6 +368,17 @@ export function applyOpenToWorkspace(
       });
     }
     return applyOpenToTab(workspace, existing.id, result, filePath);
+  }
+
+  if (
+    mode === 'activate' &&
+    result.status === 'opened' &&
+    result.linkIdentity
+  ) {
+    const same = workspace.projects.find(
+      (tab) => tab.state.linkIdentity === result.linkIdentity,
+    );
+    if (same) return activateProjectTab(workspace, same.id);
   }
 
   return addProject(

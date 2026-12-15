@@ -37,7 +37,7 @@ async function setup(
   const service = await startMcpServer({
     preferredPort: 0,
     access,
-    openDocumentPaths: () => [...sessions.keys()],
+    openDocumentState: (file) => (sessions.has(file) ? 'idle' : undefined),
     async readSession(filePath) {
       const session = sessions.get(filePath);
       if (!session) return;

@@ -1,3 +1,9 @@
+import {
+  HISTORY,
+  HISTORY_WRITE,
+  publicPrompt,
+  TOOL_DETAIL,
+} from './conversations';
 import { contextBridge, ipcRenderer } from 'electron';
 import {
   TASK_CAN_PUBLISH,
@@ -48,6 +54,8 @@ import {
 
 const api: DesignAiApi = {
   canPublishTask: (binding) => ipcRenderer.invoke(TASK_CAN_PUBLISH, binding),
+  confirmExternalWrite: (binding) =>
+    ipcRenderer.sendSync(TASK_CAN_PUBLISH, binding),
   onDocumentRename: (listener) => {
     const receive = async (
       _event: Electron.IpcRendererEvent,
@@ -155,6 +163,11 @@ const api: DesignAiApi = {
   getMcpCalls: () => ipcRenderer.invoke(GET_MCP_CALLS_CHANNEL),
   updateMcpAccess: (action) =>
     ipcRenderer.invoke(UPDATE_MCP_ACCESS_CHANNEL, action),
+  history: (command) => ipcRenderer.invoke(HISTORY, command),
+  writeHistory: (write) => ipcRenderer.send(HISTORY_WRITE, write),
+  toolDetail: (sessionId, id, toolId) =>
+    ipcRenderer.invoke(TOOL_DETAIL, sessionId, id, toolId),
+  publicPrompt,
   runAgent: (input) => ipcRenderer.invoke(RUN_AGENT, input),
   stopAgent: (input) => ipcRenderer.invoke(STOP_AGENT, input),
   onAgentProgress: (listener) => {

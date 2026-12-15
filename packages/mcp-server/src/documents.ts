@@ -35,7 +35,9 @@ export class McpDocuments {
 
   constructor(
     private readonly access: McpAccess,
-    private readonly openDocumentPaths: () => readonly string[] = () => [],
+    private readonly openDocumentState?: (
+      filePath: string,
+    ) => 'idle' | 'running' | undefined,
     private readonly readSession?: ReadSession,
     private readonly withRename: WithRename = (_, __, commit) => commit(),
   ) {}
@@ -55,12 +57,15 @@ export class McpDocuments {
     };
     const { filePath } = authorize();
     let snapshot = await this.readSession?.(filePath);
+    let isOpen = true;
     if (!snapshot) {
       authorize(filePath);
       const raw = await readFile(filePath, 'utf8').catch(() => '');
       // The editor might have loaded the tab while I/O was pending.
       snapshot = await this.readSession?.(filePath);
       if (!snapshot) {
+        const status = this.openDocumentState?.(filePath);
+        isOpen = status !== undefined;
         const parsed = parseDesignDocument(raw);
         if (!parsed.ok) throw new Error('无法读取设计稿');
         snapshot = {
@@ -68,13 +73,10 @@ export class McpDocuments {
           revision: 0,
           selection: [],
           isActive: false,
-          task: { status: 'idle' },
+          task: { status: status ?? 'idle' },
         };
       }
     }
-    const isOpen = this.openDocumentPaths().some(
-      (p) => path.relative(p, filePath) === '',
-    );
     return {
       ...snapshot,
       ...authorize(filePath),
@@ -238,7 +240,6 @@ export class McpDocuments {
     for (const grant of this.access.directories(identity)) {
       await walk(grant.path, grant.id);
     }
-    const open = this.openDocumentPaths();
     return files.sort().flatMap((filePath) => {
       const target = this.register(identity, filePath);
       if (!target) return [];
@@ -251,7 +252,7 @@ export class McpDocuments {
           directoryId,
           relativePath,
           permission,
-          isOpen: open.some((p) => path.relative(p, filePath) === ''),
+          isOpen: this.openDocumentState?.(filePath) !== undefined,
         },
       ];
     });

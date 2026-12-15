@@ -1,7 +1,10 @@
 import { execSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { parseArgs } from 'node:util';
 
+const { values } = parseArgs({ options: { pr: { type: 'boolean' } } });
+const mode = values.pr ? 'pr' : 'full';
 const out = path.resolve('apps/desktop/out');
 const folder = path.join(out, `design-ai-${process.platform}-${process.arch}`);
 const executable = path.join(
@@ -13,6 +16,7 @@ const executable = path.join(
       : 'design-ai',
 );
 const report = {
+  mode,
   commit: execSync('git rev-parse HEAD', { encoding: 'utf8' }).trim(),
   dirty: Boolean(
     execSync('git status --porcelain', { encoding: 'utf8' }).trim(),
@@ -26,6 +30,7 @@ const report = {
 };
 const env = { ...process.env };
 delete env.DESIGN_AI_FORGE_EXECUTABLE;
+delete env.DESIGN_AI_LIVE_CODEX;
 
 function run(command, extraEnv = {}) {
   console.log(`\n>>> ${command}`);
@@ -40,14 +45,7 @@ function run(command, extraEnv = {}) {
   }
 }
 
-try {
-  run('pnpm lint');
-  run('pnpm format:check');
-  run('pnpm spellcheck');
-  run('pnpm typecheck');
-  // The complete Vitest suite includes the property tests checked by lint.
-  run('pnpm test --maxWorkers=2 --testTimeout=30000');
-  run('pnpm --dir apps/desktop run test:desktop --workers=1');
+function verifyPackage() {
   run('pnpm test:driver');
   run('pnpm package', { DESIGN_AI_VERIFY_PACKAGE: '1' });
   if (!existsSync(executable))
@@ -58,6 +56,16 @@ try {
       DESIGN_AI_FORGE_EXECUTABLE: executable,
     },
   );
+}
+
+try {
+  run('pnpm lint');
+  run('pnpm format:check');
+  run('pnpm spellcheck');
+  run('pnpm typecheck');
+  run('pnpm test --maxWorkers=2 --testTimeout=30000 --allowOnly=false');
+  run('pnpm --dir apps/desktop run test:desktop --workers=1 --forbid-only');
+  if (mode === 'full') verifyPackage();
   report.passed = true;
 } catch (error) {
   report.failure = error.message;
@@ -65,7 +73,10 @@ try {
   process.exitCode = error.status || 1;
 } finally {
   mkdirSync(out, { recursive: true });
-  const file = path.join(out, 'verification.json');
+  const file = path.join(
+    out,
+    mode === 'pr' ? 'verification-pr.json' : 'verification.json',
+  );
   writeFileSync(file, JSON.stringify(report, null, 2) + '\n');
   console.log(`验收${report.passed ? '通过' : '失败'}，记录见 ${file}`);
 }

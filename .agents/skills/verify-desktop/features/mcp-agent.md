@@ -1,0 +1,49 @@
+# MCP 与内置 Agent 编辑
+
+设计者可给外部客户端授予目录权限，也可在设计稿中直接发送需求。两种入口共享同一稿的编辑锁。停止、失败或重试后，要能解释哪些修改保留、哪一方还能写入。
+
+## Sub-features
+
+- `mcp-access` 授权、只读和读写、撤权、内部与外部访问。
+- `mcp-batch` 外部客户端分批创建、失败回滚、重试和桌面接手。
+- `mcp-lock` 同稿互斥、不同路径和不同稿件、停止与旧任务迟到。
+- `agent-edit` 发送提示词、查看运行记录、停止、失败后重发。
+- `agent-conversation` 输入与复制、切换和管理对话、独立草稿、跨稿运行与阅读位置。
+- `agent-history` 分页与重启恢复、异常中断、实际属性前值与连续追问。
+- `agent-tools` 查看调用参数和结果、放大截图、关稿释放图片。
+- `mcp-read` 分页、截图、资源警告与日志脱敏。
+
+## How to get to it (user POV)
+
+- 从主页或编辑区标签栏打开「MCP 设置」，开启外部访问，填写客户端名称，添加客户端，保存一次性令牌，点「我已保存」后添加项目目录并选择权限。外部客户端使用设置页给出的本机地址连接。
+- 在已打开的可编辑设计稿中，从「设计提示词」输入需求，点「发送提示词」。左侧「Agent」显示 Codex 运行记录，可在提示词面板点「停止」。外部任务则可从对应标签的「停止 … 的写入」按钮终止。
+
+- 点 Agent 顶部的对话标题管理历史，点「＋」新建。也可以从「图层」底部向显示的对话发送。运行时切到另一对话预写需求，点提示返回运行中的对话。
+- 在消息中展开工具名称查看详情，点击预览图放大。上滚阅读旧消息，点「回到最新」恢复跟随。
+
+## Driving it with Playwright
+
+Preconditions:
+
+- 使用隔离项目、动态端口和仅本轮有效的测试凭据。下列命令由夹具从空项目准备各自数据，互不依赖。外部客户端用本机 HTTP，内置 Agent 用[可控 Codex 进程](../../../../apps/desktop/test/playwright/agent-client.ts)替代模型，保留真实窗口、写入任务与 MCP 调用。
+
+- **授权。** `node .agents/skills/verify-desktop/scripts/run.mjs mcp-access.e2e.spec.ts mcp.e2e.spec.ts`。外部关闭时内部仍能查规范。开启后重启，分别用两个客户端读目录，确认一个读写、一个只读。撤销前者后只有后者能继续读。端口冲突应提示新地址，重启和退出后验证端口使用和释放。
+- **外部编辑。** `node .agents/skills/verify-desktop/scripts/run.mjs mcp-login.e2e.spec.ts`。检查错误令牌返回 401。用 `create_document` 和 `begin_task` 在后台建稿，`batch_design` 先建卡片再填内容。重发首批应返回原 ID 与版本。失败批次不改变版本 2 或按钮圆角 4，用新批次修正后版本为 3。`end_task` 后手动修改标题、保存重开，再用 `batch_get` 核对标题和样式。
+- **互斥。** `node .agents/skills/verify-desktop/scripts/run.mjs mcp-tasks.e2e.spec.ts agent.e2e.spec.ts -g '硬链接|共享会话和编辑锁|旧任务不能影响下一轮|双方不能抢占'`。通过目录联接和真实路径访问同一稿，确认看到相同元素。外部持锁时发送按钮禁用，内部持锁时外部开始任务失败。另一稿仍可编辑。停止后立即开始下一轮，旧任务请求结束应失败，新锁仍生效。
+- **硬链接写入。** `node .agents/skills/verify-desktop/scripts/run.mjs mcp-tasks.e2e.spec.ts agent-save.e2e.spec.ts -g '硬链接'`。分别在打开原稿前、后创建硬链接。对照 `search_documents` 和 `get_editor_state` 的打开状态，确认任一路径持锁时另一路径不能开始任务。仅授权别名所在目录并写入，结束后检查别名文件中的卡片，目录外原稿应逐字节不变。
+- **对话恢复。** 在首条进度到达前用标签栏停止，检查原对话和新对话都能发送。保存一批修改再重载窗口，应显示「已中断」，新任务还能读到已保存的元素。后台任务结束后打开历史，核对排序与重启后一致，当前草稿不丢字。
+- **属性前值。** 在另一对话中分批删除并重建相同 ID 的矩形，再回原对话追问。检查发给模型的上下文中已去掉旧矩形的宽度变化，同时保留未删除按钮的宽度变化。补测整轮撤销与重做，运行 `pnpm exec vitest run apps/desktop/test/agent.test.tsx apps/desktop/test/conversation-store.test.ts packages/editor-core/test/editor-session.test.ts`。
+- **长对话。** 连发超过 20 轮，回到第一轮，再新建对话并切回。第一轮仍在视口中。用 `design token: brand.primary，标题不变` 作为草稿，重启后核对原文。
+- **内置编辑。** `node .agents/skills/verify-desktop/scripts/run.mjs agent.e2e.spec.ts agent-save.e2e.spec.ts`。用 `page.getByRole('textbox', { name: '设计提示词' })` 和「发送提示词」发起一轮。在「Codex 运行记录」对照失败批次与修正操作。停止并重发后旧凭据返回 401，已提交的卡片保留，失败后再编辑可保存新标题。对照 `screenshots/130-rejected.png`、`130-fixed.png`、`133-failed.png` 和 `133-retry.png`。
+- **对话与任务。** `node .agents/skills/verify-desktop/scripts/run.mjs agent-conversations.e2e.spec.ts mcp-tasks.e2e.spec.ts`。多选子元素，对照内部和外部实时读稿、撤销与恢复颜色。由图层发送，切换对话与稿件，核对计数从 2 到 1 再隐藏。检查目录联接、硬链接和撤权。异常退出重开后只保留确认保存的批次，原轮显示「已中断」，新一轮使用手动修改后的稿件。查看 `138-selection.png`、`146-interrupted.png`、`147-history.png`、`148-draft.png`、`149-parallel.png`。
+- **输入与阅读。** `node .agents/skills/verify-desktop/scripts/run.mjs agent-reading.e2e.spec.ts`。输入中文、换行、预写下轮需求。将不透明度填成 130 后发送应留在图层面板，改成 80 再发送。核对八行高度、复制原文、外部图片请求、回到最新、重开后分页及上下文边界。查看 `139-reading.png`、`140-input.png`、`148-refused.png`、`141-markdown.png`、`143-history.png`。
+- **工具记录与截图。** `node .agents/skills/verify-desktop/scripts/run.mjs agent-tools.e2e.spec.ts mcp-screenshot.visual.spec.ts`。对照拒绝、修正和重试时各自的参数与结果。切稿后检查截图归属，重开后只留尺寸、警告和「截图未保留」。检查迟到结果、数据库与设置页。查看 `150-rejected.png`、`151-preview.png`、`151-reopened.png`。
+- **真实连续追问。** 按下方真实模型说明单独设置 `DESIGN_AI_LIVE_CODEX=1` 和新的 `DESIGN_AI_EVIDENCE` 目录，执行 `pnpm exec playwright test -c apps/desktop/playwright.config.ts agent-live.e2e.spec.ts -g M4`。依次核对绿色按钮、改蓝、手改标题、增大、恢复原色和重开改圆角的六张截图及实际属性。
+- **读取与资源。** `node .agents/skills/verify-desktop/scripts/run.mjs mcp-search.e2e.spec.ts mcp-screenshot.visual.spec.ts`。核对读回已提交值、连续分页无重复或遗漏、截图尺寸及资源缺失和损坏时的警告。打开「MCP 设置」的「调用记录」复核无令牌、正文或图片数据。
+- **补测重试。** `pnpm exec vitest run packages/mcp-server/test/batches.test.ts` 验证丢失响应后只创建一次、失败后换批次成功、重发原失败批次仍返回原诊断和版本。改动分页时，另在取到游标后修改设计稿再续读，记录续读版本、失败原因与有无额外写入，不能用连续翻页代替。
+
+## Gotchas
+
+- 不把默认端口当成本次实例。使用[客户端辅助函数](../../../../apps/desktop/test/playwright/mcp-client.ts)在测试进程内传递凭据，新建客户端前后都不要抓取含令牌的快照、截图或追踪。
+- 外部客户端的目录权限与内置 Agent 的单轮权限分开验证。模型进程替身只能证明集成路径。`run.mjs` 不运行 `agent-live.e2e.spec.ts`。需要真实模型时，按[桌面测试指南](../../../../docs/desktop-testing.md)确认已登录和外发范围，该流程会发送临时设计稿相关内容并消耗额度。
+- 新写的客户端流程在 `finally` 中关闭自己的连接。不要用实际项目目录作为授权或删除测试数据。

@@ -1,6 +1,13 @@
-import { CodeXml, LoaderCircle } from 'lucide-react';
-import { ScrollArea } from './ScrollArea';
-import type { AgentRun } from './use-agent';
+import { ArrowDown, LoaderCircle } from 'lucide-react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Trace } from '@/components/ui/trace';
+import type { Turn, ToolEvent } from '../electron-preload/conversations';
+import { AgentMessage } from './AgentMessage';
+import { AgentTool } from './AgentTool';
+import { ConversationMenu } from './ConversationMenu';
+import { MessageScroller } from '@shadcn/react/message-scroller';
+import type { AgentControls } from './use-agent';
 
 const statuses = {
   running: '执行中',
@@ -8,83 +15,207 @@ const statuses = {
   stopped: '已停止',
   failed: '执行失败',
   timeout: '已超时',
+  interrupted: '已中断',
 };
 
-export function AgentPanel({ run }: { run?: AgentRun }) {
+function groupTools(events: Turn['events']) {
+  const groups: (ToolEvent[] | Exclude<Turn['events'][number], ToolEvent>)[] =
+    [];
+  for (const event of events) {
+    const previous = groups.at(-1);
+    if (event.type !== 'tool') groups.push(event);
+    else if (Array.isArray(previous)) previous.push(event);
+    else groups.push([event]);
+  }
+  return groups;
+}
+
+function AgentTurn({
+  turn,
+  latest,
+  detail,
+}: {
+  turn: Turn;
+  latest: boolean;
+  detail: AgentControls['detail'];
+}) {
+  const lastMessage = turn.events.findLastIndex(
+    (event) => event.type === 'message',
+  );
+  const showReply =
+    turn.status === 'completed' &&
+    turn.events[lastMessage]?.text !== turn.reply;
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-9 shrink-0 items-center justify-between gap-2 px-2.5 text-xs text-[#5F6068]">
-        <span role="status" className="flex items-center gap-1.5">
-          {run?.status === 'running' && (
+    <article
+      data-testid="agent-turn"
+      data-task={turn.taskId}
+      className="flex min-w-0 flex-col gap-2"
+    >
+      <AgentMessage text={turn.prompt} user />
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-semibold">Codex</span>
+        <span
+          role={latest ? 'status' : undefined}
+          className="flex items-center gap-1.5 text-[11px] text-muted-foreground"
+        >
+          {turn.status === 'running' && (
             <LoaderCircle
-              size={13}
-              className="animate-spin"
-              aria-hidden="true"
+              size={12}
+              className="shrink-0 animate-spin"
+              aria-hidden
             />
           )}
-          {run?.status === 'running' && run.phase
-            ? run.phase
-            : run
-              ? statuses[run.status]
-              : '尚未执行'}
+          {turn.status === 'running' && turn.phase
+            ? turn.phase
+            : statuses[turn.status]}
         </span>
-        <span>Codex</span>
       </div>
-      <ScrollArea key={run?.taskId} label="Codex 运行记录" followLatest>
-        <div className="flex flex-col gap-2.5 px-2.5 pb-2 text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap text-[#23272F]">
-          {!run ? (
-            <p className="py-2 text-[#828282]">
-              输入需求，Codex 会直接编辑当前设计稿。每轮修改可一次撤销。
+      {groupTools(turn.events).map((event, index) => {
+        if (Array.isArray(event))
+          return (
+            <Trace key={event[0].id}>
+              {event.map((tool) => (
+                <AgentTool key={tool.id} event={tool} load={detail} />
+              ))}
+            </Trace>
+          );
+        if (event.type === 'error')
+          return (
+            <p key={index} role="alert" className="text-destructive">
+              {event.text}
             </p>
-          ) : (
-            <>
-              <p className="self-end rounded-xl bg-[#23272F] px-3 py-1.5 text-white">
-                {run.prompt}
-              </p>
-              {run.events.map(({ type, text }, index) => {
-                if (type === 'tool')
-                  return (
-                    <div
-                      key={index}
-                      className="flex items-center gap-1.5 rounded-lg bg-[#F6F7F9] px-2 py-1 font-mono text-[11px] text-[#596273]"
-                    >
-                      <CodeXml
-                        size={13}
-                        className="shrink-0"
-                        aria-hidden="true"
-                      />
-                      {text}
-                    </div>
-                  );
-                if (type === 'error')
-                  return (
-                    <p key={index} role="alert" className="text-red-600">
-                      {text}
-                    </p>
-                  );
-                if (run.status === 'completed' && text === run.reply)
-                  return null;
-                return <p key={index}>{text}</p>;
-              })}
-              {run.status === 'completed' && <p>{run.reply}</p>}
-              {'error' in run && (
-                <p role="alert" className="text-red-600">
-                  {run.error}
-                </p>
-              )}
-              {run.status !== 'running' && (
-                <p className="border-t border-[#ECECEE] pt-2 text-[#596273]">
-                  {!run.changed
-                    ? '设计稿无变化'
-                    : run.status === 'completed'
-                      ? '设计稿已修改'
-                      : '已保留本轮已提交的修改'}
-                </p>
-              )}
-            </>
+          );
+        return <AgentMessage key={index} text={event.text} />;
+      })}
+      {showReply && <AgentMessage text={turn.reply} />}
+      {'error' in turn && (
+        <p role="alert" className="text-destructive">
+          {turn.error}
+        </p>
+      )}
+      {turn.status !== 'running' && (
+        <p className="border-t border-border pt-2 text-[11px] text-muted-foreground">
+          {turn.status === 'interrupted'
+            ? '请核对已保存的设计稿'
+            : !turn.changed
+              ? '设计稿无变化'
+              : turn.status === 'completed'
+                ? '设计稿已修改'
+                : '已保留本轮已提交的修改'}
+        </p>
+      )}
+    </article>
+  );
+}
+
+export type ReadingPositions = Map<string, number>;
+
+type PanelProps = {
+  agent: AgentControls;
+  positions: ReadingPositions;
+};
+
+function Transcript({ agent, positions }: PanelProps) {
+  const {
+    current: { id },
+    turns,
+  } = agent;
+  const viewport = useRef<HTMLDivElement>(null);
+  const [initialTop] = useState(() => positions.get(id));
+
+  useLayoutEffect(() => {
+    if (viewport.current && initialTop !== undefined)
+      viewport.current.scrollTop = initialTop;
+  }, [initialTop]);
+
+  function remember(node: HTMLDivElement) {
+    if (!node.clientHeight) return;
+    if (node.scrollHeight - node.clientHeight - node.scrollTop < 2)
+      positions.delete(id);
+    else positions.set(id, node.scrollTop);
+  }
+
+  return (
+    <MessageScroller.Provider
+      autoScroll
+      defaultScrollPosition={initialTop === undefined ? 'end' : 'start'}
+      scrollEdgeThreshold={1}
+    >
+      <MessageScroller.Root className="relative min-h-0 flex-1">
+        <MessageScroller.Viewport
+          aria-label="Codex 运行记录"
+          ref={viewport}
+          onScroll={(event) => remember(event.currentTarget)}
+          className="h-full overflow-x-hidden overflow-y-auto overscroll-contain [overflow-anchor:none] [scrollbar-width:thin]"
+        >
+          {agent.moreTurns && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className="w-full"
+              onClick={agent.loadTurns}
+            >
+              加载更早的消息
+            </Button>
           )}
-        </div>
-      </ScrollArea>
+          <MessageScroller.Content className="flex min-w-0 flex-col gap-5 px-2 py-2.5 text-xs leading-5 wrap-anywhere text-foreground">
+            {turns.length === 0 && (
+              <MessageScroller.Item className="py-2 text-muted-foreground">
+                输入需求，Codex 会直接编辑当前设计稿。每轮修改可一次撤销。
+              </MessageScroller.Item>
+            )}
+            {turns.map((turn) => (
+              <MessageScroller.Item key={turn.taskId} messageId={turn.taskId}>
+                <AgentTurn
+                  turn={turn}
+                  latest={turn === turns.at(-1)}
+                  detail={agent.detail}
+                />
+              </MessageScroller.Item>
+            ))}
+          </MessageScroller.Content>
+        </MessageScroller.Viewport>
+        <MessageScroller.Button
+          behavior="auto"
+          render={(props, { active }) =>
+            active ? (
+              <Button
+                {...props}
+                size="xs"
+                className="absolute bottom-1 left-1/2 -translate-x-1/2 cursor-pointer rounded-full shadow"
+              />
+            ) : null
+          }
+        >
+          <ArrowDown data-icon="inline-start" /> 回到最新
+        </MessageScroller.Button>
+      </MessageScroller.Root>
+    </MessageScroller.Provider>
+  );
+}
+
+export function AgentPanel({ agent, positions }: PanelProps) {
+  const {
+    current: { id },
+    runningId,
+  } = agent;
+  return (
+    <div className="relative flex h-full min-h-0 flex-col">
+      <ConversationMenu agent={agent} />
+      {runningId && runningId !== id && (
+        <Button
+          type="button"
+          size="xs"
+          variant="secondary"
+          className="mt-2 cursor-pointer"
+          onClick={() => agent.select(runningId)}
+        >
+          <LoaderCircle className="size-3 animate-spin" aria-hidden />
+          返回运行中的对话
+        </Button>
+      )}
+      <Transcript key={id} agent={agent} positions={positions} />
     </div>
   );
 }
