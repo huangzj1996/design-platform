@@ -1,0 +1,82 @@
+审查后回归
+只读及授权边界修正前，以下操作与原设计约束不符
+   × 只读意图不会被对象描述中的编辑动词覆盖 检查一下布局，不要修改任何元素 12ms
+   × 只读意图不会被对象描述中的编辑动词覆盖 请只做一次视觉检查，不要修改布局 9ms
+   × 同时请求编辑和检查时允许普通编辑 检查页面并把按钮加宽 7ms
+   × 限定分句按完整目标名称和所属画框消歧，拒绝同名对象和父框 只允许修复 45ms
+   × 限定分句按完整目标名称和所属画框消歧，拒绝同名对象和父框 仅限修复 30ms
+修正后，同组实际 MCP 检查流程全部通过
+ Test Files  1 passed (1)
+      Tests  23 passed (23)
+导入稿首次保存前后分别添加一个对象，最初得到空集
+    -   "pendingIds": Array [
+    -     "frame-1",
+    -     "frame-2",
+    +   "pendingIds": Array [],
+首轮完整回归有三项未通过。两项提示词不应提及选区，另一项工具数量预期仍为 15。
+  x   2 [e2e] › test/playwright/agent-conversations.e2e.spec.ts:183:1 › 多选超过顶层数量，内外部查询、前值、手动编辑与整轮撤销 (3.4s)
+  x  51 [e2e] › test/playwright/agent.e2e.spec.ts:423:1 › 按文字指定元素，单选和多选均不进入内置 Agent 查询 (2.5s)
+  x  59 [e2e] › test/playwright/mcp-login.e2e.spec.ts:7:1 › 登录卡片从后台创建到手动接手，重开保留样式和标题 (2.6s)
+修正后逐一调用 16 个外部工具，另检查内部工具不暴露。导入稿按创建身份核对首次保存和重开。
+  ok  1 [e2e] › apps/desktop/test/playwright/agent-conversations.e2e.spec.ts:66:1 › 对话复用、图层发送、改名删除、双稿并行、关稿重启 (7.4s)
+  ok  2 [e2e] › apps/desktop/test/playwright/agent-conversations.e2e.spec.ts:183:1 › 多选超过顶层数量，内外部查询、前值、手动编辑与整轮撤销 (4.0s)
+  ok  3 [e2e] › apps/desktop/test/playwright/agent-conversations.e2e.spec.ts:333:1 › 渲染页重载后显示已中断，保留已落盘的批次 (2.1s)
+  ok  4 [e2e] › apps/desktop/test/playwright/agent-conversations.e2e.spec.ts:358:1 › 异常退出后保留已保存批次，未确认批次不重放，手改后继续 (3.8s)
+  ok  5 [e2e] › apps/desktop/test/playwright/agent-origins.e2e.spec.ts:37:1 › 停止保留已提交的同 ID 新元素，按整轮撤销和重做时归属切换 (3.8s)
+  ok  6 [e2e] › apps/desktop/test/playwright/agent-origins.e2e.spec.ts:83:1 › 按创建对话检查混合来源画框，跨十轮、停止、复制、替换、撤销重做和改名重开 (10.1s)
+  ok  7 [e2e] › apps/desktop/test/playwright/agent-review-handoff.e2e.spec.ts:246:3 › 手改标题后切换对话，给客户列表增加一列负责人 (4.1s)
+  ok  8 [e2e] › apps/desktop/test/playwright/agent-review-handoff.e2e.spec.ts:246:3 › 手改标题后切换对话，只给客户列表加列，其他地方不要动 (2.8s)
+  ok  9 [e2e] › apps/desktop/test/playwright/agent-review-handoff.e2e.spec.ts:443:1 › 新增页面遮住旧页按钮，只移动新页面并复查露出区域 (3.3s)
+  ok 10 [e2e] › apps/desktop/test/playwright/agent-review.e2e.spec.ts:83:1 › 指定按钮只读检查不受选区影响，保留整稿与重做历史，歧义或证据不足不会改稿 (3.7s)
+  ok 11 [e2e] › apps/desktop/test/playwright/agent-review.e2e.spec.ts:162:1 › 三轮多批修复均需复查，第四次申请和迟到批次被拒，整轮可撤销 (4.4s)
+  ok 12 [e2e] › apps/desktop/test/playwright/agent-review.e2e.spec.ts:238:1 › 三页一处资源缺失，独立修复两页，跳过第三页和依赖该页的问题 (2.7s)
+  ok 13 [e2e] › apps/desktop/test/playwright/agent-review.e2e.spec.ts:312:1 › 十页只重查变动的卡片、被推移的分页和上次缺图的页面，完整重查覆盖全部十页 (2.8s)
+  ok 14 [e2e] › apps/desktop/test/playwright/agent-save.e2e.spec.ts:51:1 › 导入稿手动保存后才首次发送，重开 JSON 能恢复对话和设计变量草稿 (2.9s)
+  ok 15 [e2e] › apps/desktop/test/playwright/agent-save.e2e.spec.ts:100:1 › 外部客户端通过后建硬链接写入时与内置 Agent 互斥，授权目录外原稿保持不变 (3.8s)
+  ok 16 [e2e] › apps/desktop/test/playwright/agent-save.e2e.spec.ts:159:1 › 首轮保存导入稿时，保存前后新增的元素随对话重开，导入的标题不归该对话 (2.9s)
+  ok 17 [e2e] › apps/desktop/test/playwright/agent-save.e2e.spec.ts:190:1 › 导入稿首次保存与改名沿用原任务，关闭重开只保留已提交的内容 (3.5s)
+  ok 18 [e2e] › apps/desktop/test/playwright/agent-save.e2e.spec.ts:274:1 › 关闭项目外后台稿后重试保存，旧凭据失效，前台稿继续写入 (3.8s)
+  ok 19 [e2e] › apps/desktop/test/playwright/agent-save.e2e.spec.ts:321:1 › 双稿并行退出前撤销所有访问权，恢复保存后两稿均写入磁盘 (3.5s)
+  ok 20 [e2e] › apps/desktop/test/playwright/agent.e2e.spec.ts:83:1 › 按轮授权，后台查询不串稿，停止 A 后 B 继续提交，重开拒绝旧凭据 (3.4s)
+  ok 21 [e2e] › apps/desktop/test/playwright/agent.e2e.spec.ts:172:1 › 外部任务与内置 Agent 共用写入权，双方不能抢占 (2.2s)
+  ok 22 [e2e] › apps/desktop/test/playwright/agent.e2e.spec.ts:216:1 › 分批创建登录卡片，失败整批拒绝，重试去重，读取后台布局与实际截图 (2.9s)
+  ok 23 [e2e] › apps/desktop/test/playwright/agent.e2e.spec.ts:310:1 › 中途停止与异常退出均保留已提交的卡片，下一轮可立即接手 (2.1s)
+  ok 24 [e2e] › apps/desktop/test/playwright/agent.e2e.spec.ts:366:1 › 只读查询和无净变化轮次保留手动编辑前后的撤销与重做 (2.8s)
+  ok 25 [e2e] › apps/desktop/test/playwright/agent.e2e.spec.ts:423:1 › 按文字指定元素，单选和多选均不进入内置 Agent 查询 (2.5s)
+  ok 26 [e2e] › apps/desktop/test/playwright/inspect-layout.e2e.spec.ts:156:3 › 只读检查和真实画布截图核实 crm，缩放、选择与原稿保持独立 (3.6s)
+  ok 27 [e2e] › apps/desktop/test/playwright/inspect-layout.e2e.spec.ts:156:3 › 只读检查和真实画布截图核实 mobile，缩放、选择与原稿保持独立 (3.5s)
+  ok 28 [e2e] › apps/desktop/test/playwright/inspect-layout.e2e.spec.ts:156:3 › 只读检查和真实画布截图核实 logo，缩放、选择与原稿保持独立 (2.0s)
+  ok 29 [e2e] › apps/desktop/test/playwright/mcp-login.e2e.spec.ts:7:1 › 登录卡片从后台创建到手动接手，重开保留样式和标题 (4.3s)
+  29 passed (1.8m)
+开发及 Forge 成品回环，含真实 PNG 校验与登录卡片接手
+  ok 1 [e2e] › apps/desktop/test/playwright/agent-skill.e2e.spec.ts:127:1 › 真实 Codex 在创建、查询和局部修改时向模型提供设计与检查指南、限定工具和截图像素 (8.2s)
+  1 passed (8.8s)
+  ok 1 [e2e] › test/playwright/agent-skill.e2e.spec.ts:127:1 › 真实 Codex 在创建、查询和局部修改时向模型提供设计与检查指南、限定工具和截图像素 (8.1s)
+  ok 2 [e2e] › test/playwright/mcp-login.e2e.spec.ts:7:1 › 登录卡片从后台创建到手动接手，重开保留样式和标题 (4.3s)
+  2 passed (13.3s)
+写入与编辑锁模型复验
+Progress(35) at 2026-12-15 23:52:33: 12,738 states generated, 6,408 distinct states found, 0 states left on queue.
+Model checking completed. No error has been found.
+12738 states generated, 6408 distinct states found, 0 states left on queue.
+      Tests  4 passed (4)
+shared 6613 个不同状态 通过
+same 共享会话 第二个任务被拒绝
+junction 共享会话 第二个任务被拒绝
+junctionWithoutIdentity 共享会话 第二个任务被拒绝
+case 共享会话 第二个任务被拒绝
+hardlink 共享会话 第二个任务被拒绝
+revoke 1579 个不同状态 通过
+完整验证
+>>> pnpm lint
+ Test Files  2 passed (2)
+      Tests  8 passed (8)
+>>> pnpm format:check
+>>> pnpm spellcheck
+>>> pnpm typecheck
+>>> pnpm test --maxWorkers=2 --testTimeout=30000 --allowOnly=false
+ Test Files  95 passed (95)
+      Tests  1350 passed (1350)
+>>> pnpm --dir apps/desktop run test:desktop --workers=1 --forbid-only
+Running 100 tests using 1 worker
+  19 skipped
+  81 passed (3.5m)
