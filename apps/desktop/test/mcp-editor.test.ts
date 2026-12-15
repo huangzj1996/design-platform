@@ -246,3 +246,45 @@ it('等待上锁时原会话失效即拒绝，迟到的成功响应不能绑定�
   editor.tasks.receive(sender, taskReply(second, binding, 2));
   expect((await next).revision).toBe(2);
 });
+
+it('首次保存或改名与 Agent 读取重叠时，仍从同一个会话返回最新路径', async () => {
+  const requests: EditorRequest[] = [];
+  const sender = {
+    send: (_: string, request: EditorRequest) => requests.push(request),
+  };
+  const editor = new McpEditor();
+  editor.attach(sender);
+  const binding = {
+    windowId: 'window',
+    documentId: 'tab',
+    sessionId: 'session',
+    taskId: 'agent',
+  };
+  const sync = (filePath: string) =>
+    editor.sync(sender, {
+      windowId: binding.windowId,
+      activeTabId: binding.documentId,
+      tabs: [{ ...binding, agent: true, filePath }],
+    });
+  sync('');
+  editor.tasks.adoptAgent(
+    sender,
+    binding,
+    2,
+    () => {},
+    () => true,
+  );
+  for (const file of ['first.json', 'renamed.json']) {
+    const pending = editor.readAgent(binding);
+    sync(file);
+    editor.receive(sender, { ...requests.at(-1)!, result: snapshot });
+    await expect(pending).resolves.toMatchObject({
+      revision: 2,
+      filePath: file,
+    });
+  }
+  const revoked = editor.readAgent(binding);
+  editor.sync(sender, workspace);
+  editor.receive(sender, { ...requests.at(-1)!, result: snapshot });
+  await expect(revoked).rejects.toThrow();
+});

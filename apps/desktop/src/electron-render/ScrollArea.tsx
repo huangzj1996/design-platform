@@ -10,14 +10,17 @@ import {
 export function ScrollArea({
   id,
   label,
+  followLatest = false,
   children,
 }: {
   id?: string;
   label: string;
+  followLatest?: boolean;
   children: ReactNode;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  const atEnd = useRef(true);
   const drag = useRef<{ pointerId: number; offset: number } | null>(null);
   const [{ height, offset }, setThumb] = useState({ height: 0, offset: 0 });
 
@@ -44,11 +47,16 @@ export function ScrollArea({
     syncThumb();
     if (typeof ResizeObserver === 'undefined') return;
 
-    const observer = new ResizeObserver(syncThumb);
+    const observer = new ResizeObserver(() => {
+      const node = viewport.current;
+      if (node && followLatest && atEnd.current)
+        node.scrollTop = node.scrollHeight;
+      syncThumb();
+    });
     if (viewport.current !== null) observer.observe(viewport.current);
     if (content.current !== null) observer.observe(content.current);
     return () => observer.disconnect();
-  }, [syncThumb]);
+  }, [syncThumb, followLatest]);
 
   const scrollFromPointer = (
     event: PointerEvent<HTMLDivElement>,
@@ -73,7 +81,14 @@ export function ScrollArea({
         role="region"
         aria-label={label}
         tabIndex={0}
-        onScroll={syncThumb}
+        onScroll={({ currentTarget }) => {
+          atEnd.current =
+            currentTarget.scrollHeight -
+              currentTarget.clientHeight -
+              currentTarget.scrollTop <
+            2;
+          syncThumb();
+        }}
         className="h-full overflow-x-hidden overflow-y-auto overscroll-contain outline-none [scrollbar-width:none] focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
       >
         <div ref={content}>{children}</div>

@@ -2,7 +2,9 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { app, dialog, ipcMain } from 'electron';
 import { McpAccess, startMcpServer } from '@design-ai/mcp-server';
+import { runDesignCodex } from '../codex-provider';
 import { McpEditor } from './editor';
+import { AgentRuns } from './agent';
 import type { DesignFileSaver } from '../save-design-file';
 import { requestRender } from './render';
 import {
@@ -21,6 +23,9 @@ import {
 } from '../../electron-preload/editor';
 import {
   GET_MCP_STATUS_CHANNEL,
+  RUN_AGENT,
+  STOP_AGENT,
+  type AgentInput,
   GET_MCP_CALLS_CHANNEL,
   UPDATE_MCP_ACCESS_CHANNEL,
   type McpAccessAction,
@@ -31,7 +36,12 @@ import {
 let service: Promise<Awaited<ReturnType<typeof startMcpServer>> | null>;
 
 const editor = new McpEditor();
+const agentsByWindow = new WeakMap<Electron.WebContents, AgentRuns>();
 let renderWindow: Electron.WebContents | undefined;
+
+export function closeAgents(contents: Electron.WebContents) {
+  return agentsByWindow.get(contents)?.close();
+}
 
 export async function documentDeleted(filePath: string) {
   (await service)?.documentDeleted(filePath);
@@ -42,6 +52,21 @@ export async function documentRenamed(previousPath: string, filePath: string) {
 }
 
 export function bindMcpEditor(contents: Electron.WebContents) {
+  const agents = new AgentRuns(editor, contents, service, (request) =>
+    runDesignCodex({
+      ...request,
+      resolveProxy: (url) => contents.session.resolveProxy(url),
+    }),
+  );
+  agentsByWindow.set(contents, agents);
+  contents.ipc.handle(RUN_AGENT, (event, input: AgentInput) =>
+    event.senderFrame === contents.mainFrame
+      ? agents.run(input)
+      : { status: 'failed', error: '无效的编辑器窗口' },
+  );
+  contents.ipc.handle(STOP_AGENT, (event, binding: TaskBinding) => {
+    if (event.senderFrame === contents.mainFrame) agents.stop(binding);
+  });
   const detach = () => {
     if (contents === renderWindow) renderWindow = undefined;
     editor.detach(contents);
@@ -93,7 +118,7 @@ export function startDesktopMcp(
   saver: DesignFileSaver,
 ) {
   const file = path.join(app.getPath('userData'), 'mcp-settings.json');
-  const access = new McpAccess(file, projectDirectory);
+  const access = new McpAccess(file);
   service = startMcpServer({
     preferredPort: access.settings().preferredPort,
     openDocumentPaths: () => editor.paths(),
@@ -172,11 +197,4 @@ export function startDesktopMcp(
   app.on('will-quit', () => {
     void service.then((running) => running?.close());
   });
-}
-
-/** Only main-process consumers may authenticate as the internal client. */
-export async function internalMcpToken() {
-  const running = await service;
-  if (!running) throw new Error('本机 MCP 服务未启动');
-  return running.internalToken;
 }

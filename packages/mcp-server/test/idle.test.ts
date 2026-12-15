@@ -11,6 +11,7 @@ import {
 } from '@design-ai/design-tools';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { McpAccess, startMcpServer } from '../src';
+import { agentTask } from './agent-fixture';
 import { connectClient, grantWriter } from './client-fixture';
 
 const minute = 60_000;
@@ -30,7 +31,7 @@ async function setup(
   });
   const directory = await mkdtemp(path.join(tmpdir(), 'idle-'));
   onTestFinished(() => rm(directory, { recursive: true, force: true }));
-  const access = new McpAccess(undefined, directory);
+  const access = new McpAccess();
   const owner = grantWriter(access, directory, '设计师');
   const sessions = new Map<string, EditorSession>();
   const service = await startMcpServer({
@@ -125,19 +126,21 @@ it('轮换令牌只释放原客户端的锁，关闭外部访问保留内部任�
   const peer = access.createClient('其他设计师');
   access.grant(peer.id, directory, 'read-write');
   const other = await connect(service.address, peer.token);
-  const internal = await connect(service.address, service.internalToken);
+  const third = agentTask('首页');
+  const internal = await connect(
+    service.address,
+    service.issueAgent(third.task).token,
+  );
   const first = await start('登录');
   const second = await start('注册', other.call);
-  const third = await start('首页', internal.call);
+
   access.rotate(owner.id);
   expect(first.session.canWrite()).toBe(true);
   expect(second.session.canWrite()).toBe(false);
-  expect(third.session.canWrite()).toBe(false);
+  expect(third.editor.canWrite()).toBe(false);
   access.setEnabled(false);
   expect(second.session.canWrite()).toBe(true);
-  expect(
-    (await internal.call('heartbeat_task', { taskId: third.taskId })).isError,
-  ).toBeFalsy();
+  expect((await internal.call('get_editor_state', {})).isError).toBeFalsy();
   access.setEnabled(true);
   expect(
     (await other.call('heartbeat_task', { taskId: second.taskId })).content,
@@ -145,7 +148,7 @@ it('轮换令牌只释放原客户端的锁，关闭外部访问保留内部任�
   const next = await start('设置', other.call);
   access.revoke(peer.id);
   expect(next.session.canWrite()).toBe(true);
-  expect(third.session.canWrite()).toBe(false);
+  expect(third.editor.canWrite()).toBe(false);
 });
 
 it('父目录降级不影响同一客户端仍有独立写入权的子目录任务', async () => {

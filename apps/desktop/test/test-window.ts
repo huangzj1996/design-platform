@@ -4,6 +4,9 @@ import { vi } from 'vitest';
 export function createTestWindow() {
   return {
     on: vi.fn(),
+    once: vi.fn(),
+    show: vi.fn(),
+    isDestroyed: () => false,
     loadURL: vi.fn(),
     webContents: Object.assign(new EventEmitter(), {
       openDevTools: vi.fn(),

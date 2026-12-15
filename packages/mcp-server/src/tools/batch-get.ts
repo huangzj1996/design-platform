@@ -5,8 +5,7 @@ import {
 } from '@design-ai/design-schema';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import type { McpIdentity } from '../auth/access';
-import type { McpDocuments } from '../documents';
+import type { DocumentQuery } from './document-query';
 import { mapProperty, walkElements, type ElementNode } from './elements';
 import { paginate, pagination } from './pagination';
 
@@ -50,18 +49,14 @@ function buildTree(
   return elements;
 }
 
-export function registerBatchGet(
-  server: McpServer,
-  documents: McpDocuments,
-  identity: McpIdentity,
-) {
+export function registerBatchGet(server: McpServer, source: DocumentQuery) {
   server.registerTool(
     'batch_get',
     {
       description:
         '按请求顺序读取已提交的原生属性与子树。续页缺少父节点时用 parentId 接回前页。',
       inputSchema: z.strictObject({
-        documentId: z.string().min(1),
+        ...source.fields,
         elementIds: z.array(elementIdSchema).min(1).max(50),
         depth: z
           .int()
@@ -77,16 +72,16 @@ export function registerBatchGet(
         cursor: pagination.cursor,
       }),
     },
-    async ({
-      documentId,
-      elementIds,
-      depth,
-      includeHidden,
-      fields,
-      resolveVariables,
-      cursor,
-    }) => {
-      const { document, revision } = await documents.read(identity, documentId);
+    async (input) => {
+      const { document, revision } = await source.read(input);
+      const {
+        elementIds,
+        depth,
+        includeHidden,
+        fields,
+        resolveVariables,
+        cursor,
+      } = input;
       const targets = new Map<string, ElementNode>();
       for (const node of walkElements(document.children)) {
         if (elementIds.includes(node.element.id))

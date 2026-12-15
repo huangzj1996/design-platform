@@ -1,0 +1,28 @@
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
+import { expect, type Page } from '@playwright/test';
+
+export const record = (page: Page) =>
+  page.getByRole('region', { name: 'Codex 运行记录' });
+export const stop = (page: Page) =>
+  page.getByRole('button', { name: '停止', exact: true });
+export const send = (page: Page) =>
+  page.getByRole('button', { name: '发送提示词' });
+
+export async function ask(page: Page, text: string) {
+  await page.getByRole('textbox', { name: '设计提示词' }).fill(text);
+  await send(page).click();
+  await expect(record(page)).toContainText(text);
+}
+
+export async function evidence(page: Page, name: string) {
+  const dir = process.env.DESIGN_AI_EVIDENCE;
+  if (!dir) return;
+  await mkdir(dir, { recursive: true });
+  await page.mouse.move(1, 1);
+  await page.screenshot({
+    path: path.join(dir, name + '.png'),
+    animations: 'disabled',
+    mask: [page.getByRole('dialog').locator('code')],
+  });
+}

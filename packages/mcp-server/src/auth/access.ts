@@ -5,7 +5,6 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 import {
-  mkdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -39,7 +38,6 @@ type Settings = z.infer<typeof settingsSchema>;
 export type McpDirectory = z.infer<typeof directorySchema>;
 
 export interface McpIdentity {
-  kind: 'internal' | 'external';
   id: string;
   name: string;
   credentialId: string;
@@ -66,13 +64,9 @@ function directoryRoot(folder: string) {
 }
 
 export class McpAccess {
-  private projectRoot?: string;
   private state = settingsSchema.parse({});
   private readonly listeners = new Set<(clientId?: string) => void>();
-  constructor(
-    private readonly file?: string,
-    private readonly project?: string,
-  ) {
+  constructor(private readonly file?: string) {
     if (file) {
       try {
         this.state = settingsSchema.parse(
@@ -164,7 +158,6 @@ export class McpAccess {
     );
     if (client)
       return {
-        kind: 'external',
         id: client.id,
         name: client.name,
         credentialId: client.credentialId,
@@ -217,22 +210,6 @@ export class McpAccess {
   }
 
   directories(identity: McpIdentity): McpDirectory[] {
-    if (identity.kind === 'internal') {
-      if (!this.project) return [];
-      // Leave the path untouched at startup. Pin the first real directory
-      // so redirecting a junction later cannot expand this grant.
-      if (!this.projectRoot) {
-        try {
-          mkdirSync(this.project, { recursive: true });
-          this.projectRoot = directoryRoot(this.project);
-        } catch {
-          return [];
-        }
-      }
-      return [
-        { id: 'project', path: this.projectRoot, permission: 'read-write' },
-      ];
-    }
     if (!this.state.enabled) return [];
     const client = this.state.clients.find(
       (client) => client.credentialId === identity.credentialId,

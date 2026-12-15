@@ -7,11 +7,16 @@ import type {
   TaskResult,
 } from '../../electron-preload/tasks';
 import type { StartLocalTask } from '../App';
-import { projectPath, type WorkspaceState } from '../workspace';
+import {
+  activeProjectOf,
+  projectPath,
+  type WorkspaceState,
+} from '../workspace';
 
 type RunningTask = {
   binding: TaskBinding;
   clientName: string;
+  agent: boolean;
   task: Extract<ReturnType<StartLocalTask>, { ok: true }>;
 };
 
@@ -23,6 +28,62 @@ export function useMcpTasks(
   open: (payload: BeginTaskPayload) => void,
 ) {
   const [running, setRunning] = useState(new Map<string, RunningTask>());
+
+  function acquire(binding: TaskBinding, external?: BeginTaskPayload) {
+    const { taskId, documentId } = binding;
+    const task = start(
+      {
+        taskId,
+        targets: external?.scope ?? 'document',
+        ...(external && { target: binding }),
+        maxCreatedPerBatch: 500,
+      },
+      async () => {
+        if (!(await window.designAi?.canPublishTask(binding)))
+          throw new Error('TASK_INACTIVE');
+      },
+    );
+    if (!task.ok) return task;
+    task.signal.addEventListener(
+      'abort',
+      () => {
+        setRunning((current) => {
+          if (current.get(documentId)?.binding.taskId !== taskId)
+            return current;
+          const next = new Map(current);
+          next.delete(documentId);
+          return next;
+        });
+      },
+      { once: true },
+    );
+    const entry = {
+      binding,
+      agent: !external,
+      clientName: external?.clientName ?? '内置 Agent',
+      task,
+    };
+    flushSync(() =>
+      setRunning((current) => new Map(current).set(documentId, entry)),
+    );
+    return { ok: true, ...entry } as const;
+  }
+
+  function beginAgent() {
+    const project = activeProjectOf(workspace);
+    const { session, sessionId } = project?.state ?? {};
+    if (!ready || !project || !session || !sessionId)
+      return { error: '设计稿尚未加载完成' } as const;
+    const result = acquire({
+      windowId,
+      documentId: project.id,
+      sessionId,
+      taskId: crypto.randomUUID(),
+    });
+    if (!result.ok) return { error: result.error.message } as const;
+    return { ...result, selection: session.getSnapshot().selectedElementIds };
+  }
+
   const receive = useEffectEvent(
     async ({ command, payload }: TaskRequest): Promise<TaskResult> => {
       const inactive = { error: 'TASK_INACTIVE' };
@@ -47,7 +108,7 @@ export function useMcpTasks(
         entry.task.complete();
         return { binding: entry.binding, revision: entry.task.startRevision };
       }
-      const { filePath, scope, clientName } = payload;
+      const { filePath } = payload;
       const project = workspace.projects.find(
         (tab) => projectPath(tab) === filePath,
       );
@@ -61,43 +122,15 @@ export function useMcpTasks(
       if (!target || (sessionId && sessionId !== target.sessionId))
         return inactive;
       const binding = { ...target, taskId };
-      const task = start(
-        { taskId, targets: scope, target, maxCreatedPerBatch: 500 },
-        async () => {
-          if (!(await window.designAi?.canPublishTask(binding)))
-            throw new Error('TASK_INACTIVE');
-        },
-      );
-      if (!task.ok)
-        return { error: task.error.code + ' ' + task.error.message };
-      task.signal.addEventListener(
-        'abort',
-        () => {
-          setRunning((current) => {
-            if (current.get(target.documentId)?.binding.taskId !== taskId)
-              return current;
-            const next = new Map(current);
-            next.delete(target.documentId);
-            return next;
-          });
-        },
-        { once: true },
-      );
-      flushSync(() =>
-        setRunning((current) =>
-          new Map(current).set(target.documentId, {
-            binding,
-            clientName,
-            task,
-          }),
-        ),
-      );
-      return { binding, revision: task.startRevision };
+      const result = acquire(binding, payload);
+      if (!result.ok)
+        return { error: result.error.code + ' ' + result.error.message };
+      return { binding, revision: result.task.startRevision };
     },
   );
   useLayoutEffect(() => {
     if (ready)
       return window.designAi?.onTaskRequest?.((request) => receive(request));
   }, [ready]);
-  return running;
+  return { running, beginAgent };
 }

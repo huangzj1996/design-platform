@@ -23,6 +23,24 @@
 | `pnpm test:desktop`                                       | 一次构建后运行以上两组 Playwright 测试                                       |
 | `pnpm test:driver`                                        | 构建并通过 electron-driver 的 MCP 接口验证拖拽、自动保存、截图和临时目录清理 |
 
+## M3 内置 Agent 验收
+
+从仓库根目录运行 `pnpm test:desktop agent.e2e.spec.ts agent-save.e2e.spec.ts mcp.e2e.spec.ts`。这些用例通过临时目录中的可控进程驱动真实 Electron 和本机 MCP。它们验证授权、分批编辑、布局截图、停止重发、双稿互斥和保存重开。运行 `pnpm test` 可另查空闲超时、迟到事件、失败重试和撤销历史。
+
+真实模型验收需要已配置并登录的本地 Codex CLI，会向当前模型服务发送临时设计稿的相关内容并消耗额度。先运行 `pnpm --dir apps/desktop verify:codex` 核对工具清单和真实规范查询，再在 PowerShell 中执行以下命令。
+
+```powershell
+$env:DESIGN_AI_LIVE_CODEX = '1'
+$env:DESIGN_AI_EVIDENCE = Join-Path $PWD '.temp/m3/evidence'
+try {
+  pnpm test:desktop agent-live.e2e.spec.ts
+} finally {
+  Remove-Item Env:DESIGN_AI_LIVE_CODEX, Env:DESIGN_AI_EVIDENCE
+}
+```
+
+[真实模型用例](../apps/desktop/test/playwright/agent-live.e2e.spec.ts)包含当前稿查询和 #123 的六个场景。每次发送启动独立进程，按工具调用、图层、属性及保存的 JSON 核对结果。截图目录可选，发布前检查图片中是否包含敏感信息。常规测试默认跳过真实模型用例。
+
 ## M2 本机 MCP 验收
 
 从仓库根目录运行 `pnpm test:desktop --workers=1`。只复测[登录卡片](../apps/desktop/test/playwright/mcp-login.e2e.spec.ts)时可运行 `pnpm test:e2e mcp-login --workers=1`。使用官方 MCP Client SDK v2 通过本机 HTTP 访问 Electron，无需模型或 Codex。
@@ -60,7 +78,7 @@ try {
 
 首次并行验收时，默认端口 `17890` 被占用，元素建议测试读到了 MCP 端口冲突提示，导致 14 项失败。单独重跑 `pnpm test --maxWorkers=2 --testTimeout=30000` 后全部通过。
 
-现在 Playwright 和桌面驱动为每个会话分配临时用户目录、设计稿目录和本机首选端口。重启沿用同一份设置。专门的端口冲突用例仍会占用指定端口，验证回退、重启和释放。与 MCP 无关的主进程单元测试不启动真实服务，元素建议测试分别读取提示词面板和 Codex 运行记录中的提示。
+现在 Playwright 和桌面驱动为每个会话分配临时用户目录、设计稿目录和本机首选端口。重启沿用同一份设置。专门的端口冲突用例仍会占用指定端口，验证回退、重启和释放。与 MCP 无关的主进程单元测试不启动真实服务。
 
 ## 用 Codex 操作桌面应用
 

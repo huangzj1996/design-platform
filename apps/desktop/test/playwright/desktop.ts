@@ -27,9 +27,11 @@ interface Desktop {
 export const test = base.extend<{
   desktop: Desktop;
   preferredPort: number | undefined;
+  codexBin: string | undefined;
 }>({
   preferredPort: [undefined, { option: true }],
-  desktop: async ({ playwright, preferredPort }, use, testInfo) => {
+  codexBin: [undefined, { option: true }],
+  desktop: async ({ playwright, preferredPort, codexBin }, use, testInfo) => {
     const dir = await mkdtemp(path.join(tmpdir(), 'design-ai-playwright-'));
     const profile = path.join(dir, 'profile');
     let projectDir = path.join(dir, 'projects');
@@ -91,7 +93,19 @@ export const test = base.extend<{
     const restart: Desktop['restart'] = async (options = {}) => {
       await close();
       projectDir = options.projectDir ?? projectDir;
-      const env = { ...process.env, DESIGN_AI_PROJECT_DIR: projectDir };
+      const env: Record<string, string> = {
+        ...process.env,
+        DESIGN_AI_PROJECT_DIR: projectDir,
+      };
+      if (codexBin) {
+        const key =
+          Object.keys(env).find((name) => name.toUpperCase() === 'PATH') ??
+          'PATH';
+        env[key] = codexBin + path.delimiter + env[key];
+        env.CODEX_HOME = codexBin;
+        delete env.CODEX_API_KEY;
+        delete env.OPENAI_API_KEY;
+      }
       if (options.executable) {
         page = await launchPackaged(options.executable, env);
         return page;

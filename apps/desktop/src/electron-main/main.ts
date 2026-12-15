@@ -6,7 +6,9 @@ import {
   shell,
   type OpenDialogOptions,
 } from 'electron';
+import { once } from 'node:events';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createDiagnostic } from '@design-ai/design-schema';
 import started from 'electron-squirrel-startup';
 import {
@@ -19,11 +21,13 @@ import { DesignFileSaver } from './save-design-file';
 import { saveLayerExport } from './save-layer-export';
 import {
   bindMcpEditor,
+  closeAgents,
   documentDeleted,
   documentRenamed,
   startDesktopMcp,
 } from './mcp/service';
 import { SessionStore } from './session-store';
+import { EDITOR_SYNC } from '../electron-preload/editor';
 import {
   IMAGE_FILE_EXTENSIONS,
   copyImageAsset,
@@ -31,7 +35,6 @@ import {
 } from './image-assets';
 import { renameDesignFile, trashDesignFile } from './manage-design-file';
 import { loadShaderAssets } from './shader-assets';
-import { ElementSuggestionService } from './element-suggestions';
 import {
   CHOOSE_IMAGE_ASSET_CHANNEL,
   CLOSE_REQUEST_CHANNEL,
@@ -40,9 +43,6 @@ import {
   DELETE_DESIGN_FILE_CHANNEL,
   DesktopDiagnosticCodes,
   EXPORT_PAGE_DESCRIPTION_CHANNEL,
-  REQUEST_ELEMENT_SUGGESTIONS_CHANNEL,
-  CANCEL_ELEMENT_SUGGESTIONS_CHANNEL,
-  ELEMENT_SUGGESTION_PROGRESS_CHANNEL,
   LOAD_IMAGE_ASSETS_CHANNEL,
   LOAD_SESSION_CHANNEL,
   LOAD_SHADER_ASSETS_CHANNEL,
@@ -63,8 +63,6 @@ import {
 } from '../electron-preload/contract';
 
 const confirmedCloseWindows = new WeakSet<BrowserWindow>();
-const suggestions = new ElementSuggestionService();
-const suggestionSenders = new WeakSet<Electron.WebContents>();
 const TRASH_CONFIRMATION_RESPONSE = 1;
 
 interface AssetLoadRequest {
@@ -88,8 +86,9 @@ function assetLoadRequest(input: unknown): AssetLoadRequest | null {
 }
 
 const createWindow = () => {
-  // Create the browser window.
   const mainWindow = new BrowserWindow({
+    show: false,
+    backgroundColor: '#f6f6f6',
     width: 1280,
     height: 800,
     minWidth: 500,
@@ -100,6 +99,16 @@ const createWindow = () => {
   });
 
   bindMcpEditor(mainWindow.webContents);
+  // Chromium can paint the loading screen before React restores the workspace.
+  const workspaceReady = once(mainWindow.webContents.ipc, EDITOR_SYNC);
+  mainWindow.once('ready-to-show', async () => {
+    // Keep a failed renderer or slow file restore visible for diagnosis.
+    await Promise.race([
+      workspaceReady,
+      delay(5000, undefined, { ref: false }),
+    ]);
+    if (!mainWindow.isDestroyed()) mainWindow.show();
+  });
 
   // The renderer flushes pending saves before the window is allowed to close.
   // A failed save keeps the window open and shows the retry entry.
@@ -227,7 +236,7 @@ const registerDesignFileHandlers = (projectDirectory: string) => {
     if (browserWindow === null) {
       return;
     }
-    await suggestions.releaseOwner(event.sender.id);
+    await closeAgents(event.sender);
     if (event.sender.isDestroyed()) return;
     confirmedCloseWindows.add(browserWindow);
     browserWindow.close();
@@ -378,8 +387,7 @@ if (started || !app.requestSingleInstanceLock()) {
       return;
     }
     if (current.isMinimized()) current.restore();
-    current.show();
-    current.focus();
+    if (current.isVisible()) current.focus();
   });
 
   // This method will be called when Electron has finished
@@ -393,34 +401,6 @@ if (started || !app.requestSingleInstanceLock()) {
     registerDesignFileHandlers(projectDirectory);
     registerSessionHandlers(
       path.join(app.getPath('userData'), 'design-session.json'),
-    );
-    ipcMain.handle(
-      CANCEL_ELEMENT_SUGGESTIONS_CHANNEL,
-      (event, input: unknown) =>
-        suggestions.cancel({ ownerId: event.sender.id, input }),
-    );
-    ipcMain.handle(
-      REQUEST_ELEMENT_SUGGESTIONS_CHANNEL,
-      (event, input: unknown) => {
-        const sender = event.sender;
-        if (sender.isDestroyed())
-          return { status: 'failed', message: '请求窗口已关闭' };
-        if (!suggestionSenders.has(sender)) {
-          suggestionSenders.add(sender);
-          const ownerId = sender.id;
-          sender.once('destroyed', () => {
-            void suggestions.releaseOwner(ownerId);
-          });
-        }
-        return suggestions.run({
-          ownerId: sender.id,
-          input,
-          onProgress: (progress) => {
-            if (!sender.isDestroyed())
-              sender.send(ELEMENT_SUGGESTION_PROGRESS_CHANNEL, progress);
-          },
-        });
-      },
     );
     createWindow();
 
@@ -436,9 +416,8 @@ if (started || !app.requestSingleInstanceLock()) {
   // Quit when all windows are closed, except on macOS. There, it's common
   // for applications and their menu bar to stay active until the user quits
   // explicitly with Cmd + Q.
-  app.on('window-all-closed', async () => {
+  app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') {
-      await suggestions.releaseAll();
       app.quit();
     }
   });

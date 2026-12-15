@@ -17,7 +17,7 @@ for (const target of ['main', 'preload']) {
       lib: {
         entry:
           target === 'main'
-            ? 'test/playwright/main.ts'
+            ? 'src/electron-main/main.ts'
             : 'src/electron-preload/preload.ts',
         formats: ['cjs'],
         fileName: () => `${target}.cjs`,

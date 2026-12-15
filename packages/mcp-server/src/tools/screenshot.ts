@@ -1,12 +1,10 @@
 import { elementIdSchema, type DesignDocument } from '@design-ai/design-schema';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import type { McpIdentity } from '../auth/access';
-import type { McpDocuments } from '../documents';
+import type { DocumentQuery } from './document-query';
 import { MAX_QUERY_BYTES, paginate, pagination } from './pagination';
 
 const inputSchema = z.strictObject({
-  documentId: z.string().min(1),
   elementId: elementIdSchema.optional(),
   background: z
     .string()
@@ -43,25 +41,23 @@ export type RenderScreenshot = (input: ScreenshotInput) => Promise<Screenshot>;
 
 export function registerScreenshotTool(
   server: McpServer,
-  documents: McpDocuments,
-  identity: McpIdentity,
+  query: DocumentQuery,
   render?: RenderScreenshot,
 ) {
   server.registerTool(
     'get_screenshot',
     {
       description: '离屏生成整稿或指定可见元素及其子树的 PNG 截图',
-      inputSchema: inputSchema.extend({ cursor: pagination.cursor }),
+      inputSchema: inputSchema.extend({
+        ...query.fields,
+        cursor: pagination.cursor,
+      }),
     },
     async ({ cursor, ...input }) => {
-      const { document, revision } = await documents.read(
-        identity,
-        input.documentId,
-      );
+      const { document, revision, assertReadable } = await query.read(input);
       if (!render) throw new Error('截图服务不可用');
       const { data, warnings, ...image } = await render({ ...input, document });
-      if (!documents.resolve(identity, input.documentId))
-        throw new Error('设计稿不存在或无权读取');
+      assertReadable();
       const response = paginate(
         warnings,
         { limit: warnings.length, cursor, budget },

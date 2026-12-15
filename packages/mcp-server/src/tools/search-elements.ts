@@ -5,8 +5,7 @@ import {
 } from '@design-ai/design-schema';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import type { McpIdentity } from '../auth/access';
-import type { McpDocuments } from '../documents';
+import type { DocumentQuery } from './document-query';
 import { elementTypes, walkElements, type ElementNode } from './elements';
 import { paginate, pagination } from './pagination';
 
@@ -26,8 +25,7 @@ function searchScope(
 
 export function registerSearchElements(
   server: McpServer,
-  documents: McpDocuments,
-  identity: McpIdentity,
+  source: DocumentQuery,
 ) {
   server.registerTool(
     'search_elements',
@@ -35,7 +33,7 @@ export function registerSearchElements(
       description:
         '按元素树顺序搜索已提交的元素，匹配解析变量后的名称和文字内容。',
       inputSchema: z.strictObject({
-        documentId: z.string().min(1),
+        ...source.fields,
         parentId: elementIdSchema
           .optional()
           .describe('限定搜索该画框自身及其后代'),
@@ -47,18 +45,18 @@ export function registerSearchElements(
         ...pagination,
       }),
     },
-    async ({
-      documentId,
-      parentId,
-      includeHidden,
-      name,
-      text,
-      types,
-      match,
-      limit,
-      cursor,
-    }) => {
-      const { document, revision } = await documents.read(identity, documentId);
+    async (input) => {
+      const { document, revision } = await source.read(input);
+      const {
+        parentId,
+        includeHidden,
+        name,
+        text,
+        types,
+        match,
+        limit,
+        cursor,
+      } = input;
       function resolve(value: string) {
         const resolved = resolveVariableValue(value, document.variables);
         return typeof resolved === 'string' ? resolved : value;

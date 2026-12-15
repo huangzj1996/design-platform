@@ -626,9 +626,13 @@ describe('local JSON tasks in the desktop editor', () => {
       success: true,
       revision: 1,
     });
+    const access = new McpAccess();
+    access.setEnabled(true);
+    const { id, token } = access.createClient('改名');
+    access.grant(id, directory, 'read-write');
     const service = await startMcpServer({
       preferredPort: 0,
-      access: new McpAccess(undefined, directory),
+      access,
       withRename: (previousPath, filePath, commit) =>
         receive({ ...target, previousPath, filePath }, commit),
     });
@@ -637,7 +641,7 @@ describe('local JSON tasks in the desktop editor', () => {
       await client.connect(
         new StreamableHTTPClientTransport(new URL(service.address), {
           requestInit: {
-            headers: { Authorization: 'Bearer ' + service.internalToken },
+            headers: { Authorization: 'Bearer ' + token },
           },
         }),
       );

@@ -73,13 +73,13 @@ export class McpCallHistory {
     return structuredClone(this.calls);
   }
 
-  observe(server: McpServer, identity: McpIdentity) {
+  observe(server: McpServer, identity?: McpIdentity) {
     server.server.use('tools/call', async (request, context, next) => {
       const start = performance.now();
       const call: McpCall = {
         timestamp: Date.now(),
         durationMs: 0,
-        client: displayName(identity.name),
+        client: identity ? displayName(identity.name) : '内置 Agent',
         tool: '未知工具',
         result: 'failure',
       };
@@ -87,6 +87,7 @@ export class McpCallHistory {
         // end_task removes the binding before returning its result.
         const input = request.params?.arguments;
         const taskDocument =
+          identity &&
           input &&
           typeof input === 'object' &&
           'taskId' in input &&
@@ -112,7 +113,7 @@ export class McpCallHistory {
             : input && typeof input === 'object' && 'documentId' in input
               ? input.documentId
               : taskDocument;
-        if (typeof documentId === 'string') {
+        if (identity && typeof documentId === 'string') {
           const document = this.documents.resolve(identity, documentId);
           if (document) call.documentName = displayName(document.name);
         }

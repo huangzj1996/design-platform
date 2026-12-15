@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { getEventListeners } from 'node:events';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
   CodexProviderError,
-  runCodex,
+  runDesignCodex,
 } from '../src/electron-main/codex-provider';
 
 const fixture = `
@@ -22,11 +22,11 @@ const descendant = spawn(process.execPath, ['-e', \`
 function writeLateReply() {
   const reply = '{"status":"ready"}';
   fs.writeFileSync(output, reply);
-  fs.writeFileSync('late-reply.json', reply);
+  fs.writeFileSync(path.join(__dirname, 'late-reply.json'), reply);
 }
 if (process.platform === 'win32') {
   const timer = setInterval(() => {
-    if (fs.existsSync('caller-aborted')) {
+    if (fs.existsSync(path.join(__dirname, 'caller-aborted'))) {
       clearInterval(timer);
       writeLateReply();
     }
@@ -35,10 +35,11 @@ if (process.platform === 'win32') {
   process.on('SIGTERM', writeLateReply);
 }
 descendant.stdout.once('data', () => {
-  process.stdout.write(JSON.stringify({
-    type: 'thread.started', pid: process.pid, descendant: descendant.pid,
+  fs.writeFileSync(path.join(__dirname,'execution.json'),JSON.stringify({
+    pid: process.pid, descendant: descendant.pid,
     directory: path.dirname(output),
-  }) + '\\n');
+  }));
+  process.stdout.write('{"type":"thread.started"}\\n');
 });
 `;
 
@@ -48,7 +49,7 @@ export async function verifyCodexCancellation() {
     Object.keys(process.env).find((key) => key.toUpperCase() === 'PATH') ??
     'PATH';
   const originalPath = process.env[pathKey];
-  const originalNode = process.env.DESIGN_AI_FIXTURE_NODE;
+  const originalHome = process.env.CODEX_HOME;
   const controller = new AbortController();
   const listenerCount = getEventListeners(controller.signal, 'abort').length;
   const windows = process.platform === 'win32';
@@ -62,29 +63,29 @@ export async function verifyCodexCancellation() {
     | undefined;
   try {
     await writeFile(path.join(cwd, 'fixture.cjs'), fixture);
+    await writeFile(path.join(cwd, 'config.toml'), 'model="design-test"');
     await writeFile(
       path.join(cwd, windows ? 'codex.cmd' : 'codex'),
       windows
-        ? '@echo off\r\n"%DESIGN_AI_FIXTURE_NODE%" "%~dp0fixture.cjs" %*\r\n'
-        : '#!/bin/sh\nexec "$DESIGN_AI_FIXTURE_NODE" "$(dirname "$0")/fixture.cjs" "$@"\n',
+        ? '@echo off\r\n"' + process.execPath + '" "%~dp0fixture.cjs" %*\r\n'
+        : '#!/bin/sh\nexec "' +
+            process.execPath +
+            '" "$(dirname "$0")/fixture.cjs" "$@"\n',
       { mode: 0o755 },
     );
     process.env[pathKey] = `${cwd}${path.delimiter}${originalPath ?? ''}`;
-    process.env.DESIGN_AI_FIXTURE_NODE = process.execPath;
+    process.env.CODEX_HOME = cwd;
     await assert.rejects(
-      runCodex({
-        cwd,
+      runDesignCodex({
+        address: 'http://127.0.0.1:17890/mcp',
+        token: 'test-token',
         prompt: 'Return ready.',
-        schema: {
-          type: 'object',
-          properties: { status: { const: 'ready' } },
-          required: ['status'],
-          additionalProperties: false,
-        },
+        onProgress() {},
         signal: controller.signal,
-        onEvent(event) {
-          if (event.type !== 'thread.started') return;
-          const { pid, descendant, directory } = event;
+        onActivity() {
+          const { pid, descendant, directory } = JSON.parse(
+            readFileSync(path.join(cwd, 'execution.json'), 'utf8'),
+          );
           assert(typeof pid === 'number');
           assert(typeof descendant === 'number');
           assert(typeof directory === 'string');
@@ -113,8 +114,8 @@ export async function verifyCodexCancellation() {
     clearTimeout(deadline);
     if (originalPath === undefined) delete process.env[pathKey];
     else process.env[pathKey] = originalPath;
-    if (originalNode === undefined) delete process.env.DESIGN_AI_FIXTURE_NODE;
-    else process.env.DESIGN_AI_FIXTURE_NODE = originalNode;
+    if (originalHome === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = originalHome;
     await rm(cwd, { recursive: true, force: true });
   }
 }

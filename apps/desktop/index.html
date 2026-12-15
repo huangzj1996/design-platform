@@ -3,9 +3,46 @@
   <head>
     <meta charset="UTF-8" />
     <title>Design AI</title>
+    <style>
+      #startup {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        background: #f6f6f6;
+        color: #5f6068;
+        font:
+          13px system-ui,
+          sans-serif;
+      }
+
+      #startup::before {
+        content: '';
+        width: 14px;
+        height: 14px;
+        border: 2px solid #d9dce2;
+        border-top-color: #46546a;
+        border-radius: 50%;
+      }
+
+      @media (prefers-reduced-motion: no-preference) {
+        #startup::before {
+          animation: startup-spin 0.8s linear infinite;
+        }
+        @keyframes startup-spin {
+          to {
+            transform: rotate(360deg);
+          }
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="startup" role="status">正在打开 Design AI</div>
+    </div>
     <script type="module" src="/src/electron-render/renderer.tsx"></script>
   </body>
 </html>

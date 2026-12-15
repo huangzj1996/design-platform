@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { expect, it } from 'vitest';
-import { runCodex } from '../src/electron-main/codex-provider';
+import { runDesignCodex } from '../src/electron-main/codex-provider';
 import { verifyCodexCancellation } from './verify-codex-cancellation';
 
 it('waits for the cancelled process tree, discards its late reply and leaves unrelated processes running', async () => {
@@ -25,14 +25,19 @@ it('waits for the cancelled process tree, discards its late reply and leaves unr
   }
 }, 15_000);
 
-it('returns the abort reason when the caller has already cancelled', async () => {
+it('rejects an already cancelled request without publishing the abort reason', async () => {
   const reason = new Error('deadline reached');
   await expect(
-    runCodex({
-      cwd: process.cwd(),
+    runDesignCodex({
+      address: 'http://127.0.0.1:17890/mcp',
+      token: 'test-token',
       prompt: 'Return ready.',
-      schema: {},
+      onProgress() {},
+      onActivity() {},
       signal: AbortSignal.abort(reason),
     }),
-  ).rejects.toMatchObject({ stage: 'cancelled', cause: reason });
+  ).rejects.toMatchObject({
+    stage: 'cancelled',
+    message: expect.not.stringContaining(reason.message),
+  });
 });

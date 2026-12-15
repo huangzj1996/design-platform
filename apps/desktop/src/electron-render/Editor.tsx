@@ -34,7 +34,7 @@ import { LayerTree } from './LayerTree';
 import { cn } from './lib/utils';
 import { PromptDock } from './PromptDock';
 import { PropertiesPanel, type LayerExportControls } from './PropertiesPanel';
-import type { ElementSuggestionControls } from './use-element-suggestions';
+import type { AgentControls } from './use-agent';
 
 /** Zoom stops used by the canvas zoom control. */
 export const ZOOM_LEVELS = [
@@ -106,7 +106,7 @@ interface SidebarResizeStart {
 
 export interface EditorProps {
   writeLocked?: boolean;
-  suggestions?: ElementSuggestionControls;
+  agent?: AgentControls;
   document: DesignDocument | null;
   layout: DesignLayout | null;
   canvasSessionKey: string;
@@ -181,7 +181,7 @@ export interface EditorProps {
  */
 export function Editor({
   writeLocked,
-  suggestions,
+  agent,
   document,
   layout,
   canvasSessionKey,
@@ -715,10 +715,7 @@ export function Editor({
                     hidden={sidebarView !== 'agent'}
                     className="min-h-0 flex-1"
                   >
-                    <AgentPanel
-                      run={suggestions?.run}
-                      onCancel={suggestions?.cancel}
-                    />
+                    <AgentPanel run={agent?.run} />
                   </div>
                   <div
                     id={layersPanelId}
@@ -774,17 +771,24 @@ export function Editor({
 
                 <PromptDock
                   key={canvasSessionKey}
-                  running={
-                    suggestions?.run?.status === 'running' ||
-                    suggestions?.run?.status === 'cancelling'
+                  onStop={
+                    agent?.run?.status === 'running'
+                      ? agent.run.stop
+                      : undefined
                   }
-                  notice={suggestions?.notice}
+                  blocked={
+                    document === null
+                      ? '设计稿尚未加载完成'
+                      : writeLocked
+                        ? '当前设计稿已有写入任务，请等待任务结束'
+                        : undefined
+                  }
                   onSend={
-                    suggestions === undefined
+                    agent === undefined
                       ? undefined
                       : (requirement) => {
                           setSidebarView('agent');
-                          suggestions.send(requirement);
+                          return agent.send(requirement);
                         }
                   }
                 />

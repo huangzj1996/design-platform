@@ -4,30 +4,29 @@ import type { McpIdentity } from '../auth/access';
 import { WriteResultUnknown } from '../contracts/write-result';
 import type { McpDocuments } from '../documents';
 import { registerBatchGet } from './batch-get';
+import type { DocumentQuery } from './document-query';
 import { paginate, pagination } from './pagination';
 import { result } from './result';
 import { registerSearchElements } from './search-elements';
 import { registerVariablesTool } from './variables';
 
-export function registerDocumentTools(
-  server: McpServer,
-  documents: McpDocuments,
-  identity: McpIdentity,
-) {
-  registerBatchGet(server, documents, identity);
-  registerSearchElements(server, documents, identity);
-  registerVariablesTool(server, documents, identity);
+export function registerDocumentTools(server: McpServer, query: DocumentQuery) {
+  registerBatchGet(server, query);
+  registerSearchElements(server, query);
+  registerVariablesTool(server, query);
   server.registerTool(
     'get_editor_state',
     {
       description: '读取指定设计稿的已提交版本、选区、顶层元素及任务状态',
       inputSchema: z.strictObject({
-        documentId: z.string().min(1),
+        ...query.fields,
         cursor: pagination.cursor,
       }),
     },
-    async ({ documentId, cursor }) => {
+    async (input) => {
+      const { cursor } = input;
       const {
+        documentId,
         document,
         name,
         revision,
@@ -36,7 +35,7 @@ export function registerDocumentTools(
         isActive,
         selection,
         task,
-      } = await documents.read(identity, documentId);
+      } = await query.read(input);
       const topLevelElements = document.children.map((element) => ({
         id: element.id,
         type: element.type,
@@ -70,6 +69,13 @@ export function registerDocumentTools(
       );
     },
   );
+}
+
+export function registerFileTools(
+  server: McpServer,
+  documents: McpDocuments,
+  identity: McpIdentity,
+) {
   server.registerTool(
     'create_document',
     {

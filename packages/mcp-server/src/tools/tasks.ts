@@ -2,11 +2,42 @@ import { elementIdSchema } from '@design-ai/design-schema';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { McpIdentity } from '../auth/access';
+import type { AgentGrant } from '../auth/agents';
+import type { TaskBatches } from '../tasks/batches';
 import { WriteResultUnknown } from '../contracts/write-result';
 import type { McpTasks } from '../tasks/tasks';
 import { result } from './result';
 
 const taskIdSchema = z.string().regex(/\S/);
+
+const description =
+  '在当前任务的固定范围内提交一批设计操作。每批最多 100 条操作、新增 500 个元素（含复制及后代），完整工具参数的紧凑 JSON（UTF-8）最多 512 KB。原样重试可复用 batchId，修正或拆分时请换新 ID。成功表示内存提交，保存状态由编辑器单独报告。';
+const batchInput = z.strictObject({
+  batchId: z.string().regex(/\S/),
+  operations: z.array(z.unknown()).meta({ minItems: 1 }),
+});
+
+async function batchResponse(submit: () => ReturnType<TaskBatches['submit']>) {
+  try {
+    const response = await submit();
+    return { ...result(response), isError: !response.success };
+  } catch (cause) {
+    const error =
+      cause instanceof WriteResultUnknown
+        ? { code: cause.code, message: cause.message }
+        : { code: 'TASK_INACTIVE', message: '设计稿会话或任务已失效' };
+    return { ...result({ success: false, error }), isError: true };
+  }
+}
+
+export function registerAgentBatch(server: McpServer, agent: AgentGrant) {
+  server.registerTool(
+    'batch_design',
+    { description, inputSchema: batchInput },
+    (batch) =>
+      batchResponse(() => agent.batches.submit(agent.task.session, batch)),
+  );
+}
 
 export function registerTaskTools(
   server: McpServer,
@@ -32,28 +63,10 @@ export function registerTaskTools(
   server.registerTool(
     'batch_design',
     {
-      description:
-        '在当前任务的固定范围内提交一批设计操作。每批最多 100 条操作、新增 500 个元素（含复制及后代），完整工具参数的紧凑 JSON（UTF-8）最多 512 KB。原样重试可复用 batchId，修正或拆分时请换新 ID。成功表示内存提交，保存状态由编辑器单独报告。',
-      inputSchema: z.strictObject({
-        taskId: taskIdSchema,
-        batchId: z.string().regex(/\S/),
-        // Advertise the constraint, but let the editor reject empty batches
-        // after ownership checks and batch ID registration.
-        operations: z.array(z.unknown()).meta({ minItems: 1 }),
-      }),
+      description,
+      inputSchema: batchInput.extend({ taskId: taskIdSchema }),
     },
-    async (batch) => {
-      try {
-        const response = await tasks.submit(identity, batch);
-        return { ...result(response), isError: !response.success };
-      } catch (cause) {
-        const error =
-          cause instanceof WriteResultUnknown
-            ? { code: cause.code, message: cause.message }
-            : { code: 'TASK_INACTIVE', message: '设计稿会话或任务已失效' };
-        return { ...result({ success: false, error }), isError: true };
-      }
-    },
+    (batch) => batchResponse(() => tasks.submit(identity, batch)),
   );
   server.registerTool(
     'end_task',

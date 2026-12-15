@@ -22,42 +22,26 @@ export const LOAD_SESSION_CHANNEL = 'design-ai:load-session';
 export const SAVE_SESSION_CHANNEL = 'design-ai:save-session';
 export const CLOSE_REQUEST_CHANNEL = 'design-ai:close-request';
 export const CONFIRM_CLOSE_CHANNEL = 'design-ai:confirm-close';
-export const REQUEST_ELEMENT_SUGGESTIONS_CHANNEL =
-  'design-ai:request-element-suggestions';
-export const CANCEL_ELEMENT_SUGGESTIONS_CHANNEL =
-  'design-ai:cancel-element-suggestions';
-export const ELEMENT_SUGGESTION_PROGRESS_CHANNEL =
-  'design-ai:element-suggestion-progress';
+export const RUN_AGENT = 'design-ai:run-agent';
+export const STOP_AGENT = 'design-ai:stop-agent';
+export const AGENT_PROGRESS = 'design-ai:agent-progress';
 
-export interface ElementSuggestionInput {
-  projectId: string;
-  runId: string;
-  elementId: string;
-  requirement: string;
-  document: DesignDocument;
+export interface AgentInput {
+  binding: TaskBinding;
+  revision: number;
+  prompt: string;
+  selection: readonly string[];
 }
 
-export interface ElementPropertySuggestion {
-  targetElementId: string;
-  property: string;
-  value: unknown;
-  reason: string;
-}
+export type AgentResult =
+  | { status: 'completed'; reply: string }
+  | { status: 'stopped' }
+  | { status: 'failed' | 'timeout'; error: string };
 
-export type CancelElementSuggestionInput = Pick<
-  ElementSuggestionInput,
-  'projectId' | 'runId'
->;
-
-export type ElementSuggestionResult =
-  | { status: 'succeeded'; suggestions: ElementPropertySuggestion[] }
-  | { status: 'cancelled' }
-  | { status: 'failed'; message: string };
-
-export interface ElementSuggestionProgress {
-  projectId: string;
-  runId: string;
-  message: string;
+export interface AgentProgress {
+  binding: TaskBinding;
+  type: 'tool' | 'message' | 'error' | 'phase';
+  text: string;
 }
 
 /** Tab id of the home page in a persisted app session. */
@@ -256,13 +240,9 @@ export interface DesignAiApi {
   getMcpStatus(): Promise<McpStatus>;
   getMcpCalls(): Promise<import('@design-ai/mcp-server').McpCall[]>;
   updateMcpAccess(action: McpAccessAction): Promise<McpAccessResult>;
-  requestElementSuggestions(
-    input: ElementSuggestionInput,
-  ): Promise<ElementSuggestionResult>;
-  cancelElementSuggestions(input: CancelElementSuggestionInput): Promise<void>;
-  onElementSuggestionProgress(
-    listener: (progress: ElementSuggestionProgress) => void,
-  ): () => void;
+  runAgent(input: AgentInput): Promise<AgentResult>;
+  stopAgent(binding: TaskBinding): Promise<void>;
+  onAgentProgress(listener: (progress: AgentProgress) => void): () => void;
   openDesignFile(): Promise<OpenDesignFileResult>;
   /** Reads a known design file, used when restoring a previous session. */
   openDesignFileAt(filePath: string): Promise<OpenDesignFileResult>;

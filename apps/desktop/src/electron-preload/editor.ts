@@ -16,11 +16,13 @@ export interface EditorSessionTarget {
 
 export interface EditorWorkspace {
   windowId: string;
+  activeTabId?: string;
   tabs: {
     filePath: string;
     documentId: string;
     sessionId: string | null;
     taskId?: string;
+    agent?: boolean;
   }[];
 }
 
@@ -47,7 +49,11 @@ export interface RenameRequest {
 export interface EditorRequest {
   requestId: string;
   command: 'read-session';
-  payload: EditorSessionTarget & { filePath: string };
+  payload: EditorSessionTarget &
+    (
+      | { filePath: string; taskId?: never }
+      | { taskId: string; filePath?: never }
+    );
 }
 
 export type EditorResponse = EditorRequest &

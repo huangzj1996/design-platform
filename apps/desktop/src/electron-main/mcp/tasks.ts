@@ -21,7 +21,12 @@ export class TaskBridge {
   private pending = new Map<string, Pending>();
   private active = new Map<
     string,
-    { binding: TaskBinding; onFinish(): void; canPublish(): boolean }
+    {
+      binding: TaskBinding;
+      owner: 'agent' | 'external';
+      onFinish(reason?: string): void;
+      canPublish(): boolean;
+    }
   >();
 
   sync(sender?: Sender, workspace?: EditorWorkspace) {
@@ -62,7 +67,7 @@ export class TaskBridge {
 
   private tab(filePath: string) {
     return this.workspace?.tabs.find(
-      (tab) => path.relative(tab.filePath, filePath) === '',
+      (tab) => tab.filePath && path.relative(tab.filePath, filePath) === '',
     );
   }
 
@@ -83,7 +88,7 @@ export class TaskBridge {
     const { sender, workspace } = this;
     if (!sender || !workspace) throw new Error('编辑器尚未就绪');
     const { windowId } = workspace;
-    const { taskId } = input;
+
     const tab = this.tab(input.filePath);
     const document = tab?.sessionId ? undefined : await load();
     const current = this.tab(input.filePath);
@@ -108,11 +113,51 @@ export class TaskBridge {
     };
     const { binding, revision } = await this.send(sender, request);
     if (!this.matches(binding)) throw new Error('TASK_INACTIVE');
-    this.active.set(taskId, { binding, onFinish, canPublish });
+    return this.bind(
+      'external',
+      sender,
+      binding,
+      revision,
+      onFinish,
+      canPublish,
+    );
+  };
+
+  adoptAgent(
+    sender: Sender,
+    binding: TaskBinding,
+    revision: number,
+    onFinish: (reason?: string) => void,
+    canPublish: () => boolean,
+  ) {
+    if (
+      this.sender !== sender ||
+      this.workspace?.activeTabId !== binding.documentId ||
+      !this.matches(binding) ||
+      !this.workspace.tabs.some(
+        (tab) => tab.documentId === binding.documentId && tab.agent,
+      ) ||
+      this.active.has(binding.taskId)
+    )
+      throw new Error('TASK_INACTIVE');
+    return this.bind('agent', sender, binding, revision, onFinish, canPublish);
+  }
+
+  private bind(
+    owner: 'agent' | 'external',
+    sender: Sender,
+    binding: TaskBinding,
+    revision: number,
+    onFinish: (reason?: string) => void,
+    canPublish: () => boolean,
+  ) {
+    const { taskId } = binding;
+    const entry = { owner, binding, onFinish, canPublish };
+    this.active.set(taskId, entry);
     return {
       revision,
-      submit: async (operations) => {
-        if (!this.active.has(taskId) || !this.matches(binding))
+      submit: async (operations: unknown[]) => {
+        if (this.active.get(taskId) !== entry || !this.matches(binding))
           throw new Error('TASK_INACTIVE');
         const { batch } = await this.send(sender, {
           command: 'batch-design',
@@ -131,7 +176,7 @@ export class TaskBridge {
         });
       },
     };
-  };
+  }
 
   private send(sender: Sender, request: TaskRequest) {
     return new Promise<Extract<TaskResponse, { binding: TaskBinding }>>(
@@ -154,10 +199,11 @@ export class TaskBridge {
           if (batch) {
             const task = this.active.get(taskId);
             this.active.delete(taskId);
-            task?.onFinish();
+            task?.onFinish('BATCH_RESULT_UNKNOWN');
             for (const entry of this.pending.values()) {
               if (entry.request.payload.taskId === taskId) entry.finish();
             }
+            if (task?.owner === 'agent') return;
           }
           // Both a delayed begin and an unacknowledged batch may hold the lock.
           if (request.command !== 'end-task' && sender === this.sender) {

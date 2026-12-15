@@ -288,7 +288,9 @@ export function startEditorTask(
   const controller = new AbortController();
   const refreshControls = () =>
     updateEditor((state) => (state.session === session ? { ...state } : state));
-  const task = session.beginWriteTask(() => {
+  let changed = false;
+  const task = session.beginWriteTask((netChange) => {
+    changed = netChange;
     controller.abort();
     refreshControls();
   });
@@ -309,6 +311,9 @@ export function startEditorTask(
   return {
     ok: true,
     startRevision: task.startRevision,
+    get changed() {
+      return changed;
+    },
     signal: controller.signal,
     submit: (request: unknown) =>
       submit(request).catch((error: unknown) => {

@@ -170,7 +170,7 @@ export interface EditorSession {
   /** Listens for published snapshots and returns an unsubscribe function. */
   subscribe(listener: (snapshot: EditorSnapshot) => void): () => void;
   /** Only this task's writer may publish until finish or session shutdown. */
-  beginWriteTask(onFinish?: () => void):
+  beginWriteTask(onFinish?: (changed: boolean) => void):
     | {
         readonly writer: symbol;
         readonly startRevision: number;
@@ -337,7 +337,7 @@ export function createEditorSession(document: DesignDocument): EditorSession {
         document: DesignDocument;
         revision: number;
         writer: symbol;
-        onFinish?: () => void;
+        onFinish?: (changed: boolean) => void;
       }
     | undefined;
   /** Merged per-element patches behind the current preview; never history. */
@@ -674,13 +674,11 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     const start = historyGroup;
     if (!start) return;
     historyGroup = undefined;
-    if (
+    const changed =
       snapshot.revision !== start.revision &&
-      !sameDocumentContent(start.document, snapshot.document)
-    ) {
-      recordEdit(start.document);
-    }
-    start.onFinish?.();
+      !sameDocumentContent(start.document, snapshot.document);
+    if (changed) recordEdit(start.document);
+    start.onFinish?.(changed);
   }
 
   function canWrite(writer?: symbol) {

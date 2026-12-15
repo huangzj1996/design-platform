@@ -1,4 +1,3 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
@@ -9,15 +8,17 @@ import {
   registerScreenshotTool,
   type RenderScreenshot,
 } from '../tools/screenshot';
-import { McpAccess, type McpIdentity } from '../auth/access';
+import { McpAccess } from '../auth/access';
+import { AgentAccess, type AgentTask } from '../auth/agents';
 import { registerDirectoryTool } from '../tools/directories';
 import { McpDocuments } from '../documents';
-import { registerDocumentTools } from '../tools/documents';
+import { registerDocumentTools, registerFileTools } from '../tools/documents';
+import { agentQuery, externalQuery } from '../tools/document-query';
 import type { ReadSession, WithRename } from '../contracts/editor';
 import { McpCallHistory } from './calls';
 import type { BeginTask } from '../contracts/tasks';
 import { McpTasks } from '../tasks/tasks';
-import { registerTaskTools } from '../tools/tasks';
+import { registerAgentBatch, registerTaskTools } from '../tools/tasks';
 
 export interface McpHost {
   preferredPort?: number;
@@ -46,7 +47,7 @@ export async function startMcpServer({
     readSession,
     withRename,
   );
-  const internalToken = randomBytes(32).toString('base64url');
+  const agents = new AgentAccess();
   const tasks = new McpTasks(documents, beginTask);
   const history = new McpCallHistory(documents, tasks);
   const http = createServer(async (request, response) => {
@@ -66,30 +67,38 @@ export async function startMcpServer({
     const token = Buffer.from(
       /^Bearer (\S+)$/i.exec(authorization ?? '')?.[1] ?? '',
     );
-    const identity: McpIdentity | undefined =
-      token.length === internalToken.length &&
-      timingSafeEqual(token, Buffer.from(internalToken))
-        ? {
-            kind: 'internal',
-            id: 'internal',
-            name: '内置 Agent',
-            credentialId: 'internal',
-          }
-        : access.authenticate(token.toString());
-    if (!identity) {
+    const client =
+      agents.authenticate(token) ?? access.authenticate(token.toString());
+    if (!client) {
       response.writeHead(401, { 'WWW-Authenticate': 'Bearer' }).end();
       return;
     }
     const server = new McpServer({ name: 'design-ai', version: '1.0.0' });
     response.once('close', () => void server.close());
     try {
-      history.observe(server, identity);
+      let query;
+      if ('task' in client) {
+        const agent = client;
+        history.observe(server);
+        query = agentQuery(agent);
+        server.server.use('tools/call', async (call, context, next) => {
+          if (!agent.isActive()) throw new Error('TASK_INACTIVE');
+          agent.task.onActivity();
+          return next(call, context);
+        });
+        registerAgentBatch(server, agent);
+      } else {
+        const identity = client;
+        history.observe(server, identity);
+        query = externalQuery(documents, identity);
+        registerDirectoryTool(server, access, identity);
+        registerFileTools(server, documents, identity);
+        registerTaskTools(server, tasks, identity);
+      }
       registerSchemaTool(server);
-      registerDirectoryTool(server, access, identity);
-      registerDocumentTools(server, documents, identity);
-      registerScreenshotTool(server, documents, identity, renderScreenshot);
-      registerLayoutTool(server, documents, identity, measureLayout);
-      registerTaskTools(server, tasks, identity);
+      registerDocumentTools(server, query);
+      registerScreenshotTool(server, query, renderScreenshot);
+      registerLayoutTool(server, query, measureLayout);
       const transport = new NodeStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,
@@ -116,12 +125,13 @@ export async function startMcpServer({
   return {
     address: `http://127.0.0.1:${bound.port}/mcp`,
     preferredPort,
-    internalToken,
+    issueAgent: (task: AgentTask) => agents.issue(task),
     recentCalls: () => history.recent(),
     documentDeleted: (filePath: string) => documents.deleted(filePath),
     documentRenamed: (previousPath: string, filePath: string) =>
       documents.renamed(previousPath, filePath),
     async close() {
+      agents.close();
       unsubscribe();
       const closed = once(http, 'close');
       http.close();

@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import type { Client } from '@modelcontextprotocol/client';
 import { expect, it, onTestFinished } from 'vitest';
 import { McpAccess, startMcpServer } from '../src';
+import { agentTask } from './agent-fixture';
 import { connectClient } from './client-fixture';
 
 async function connect(address: string, token: string) {
@@ -34,31 +35,36 @@ async function fixture() {
   const nested = path.join(project, 'empty');
   await mkdir(nested, { recursive: true });
   const file = path.join(root, 'settings.json');
-  const access = new McpAccess(file, project);
+  const access = new McpAccess(file);
   return { project, nested, file, access };
 }
 
-it('项目目录为目录联接时，内部连接与真实目录的授权客户端访问同一份设计稿', async () => {
+it('项目目录为目录联接时，授权客户端与真实目录的授权客户端访问同一份设计稿', async () => {
   const { project } = await fixture();
   const alias = project + '-link';
   await symlink(project, alias, 'junction');
-  const access = new McpAccess(undefined, alias);
+  const access = new McpAccess();
+  const writer = access.createClient('写入');
+  access.grant(writer.id, alias, 'read-write');
   const reader = access.createClient('校对');
   access.grant(reader.id, project, 'read');
   access.setEnabled(true);
   const service = await startMcpServer({ preferredPort: 0, access });
   onTestFinished(() => service.close());
-  const internal = await connect(service.address, service.internalToken);
+  const editor = await connect(service.address, writer.token);
   const external = await connect(service.address, reader.token);
-  const created = await internal.callTool({
+  const created = await editor.callTool({
     name: 'create_document',
-    arguments: { directoryId: 'project', name: '首页' },
+    arguments: {
+      directoryId: access.settings().clients[0].directories[0].id,
+      name: '首页',
+    },
   });
   expect(created.structuredContent).toMatchObject({
     documentId: expect.any(String),
     relativePath: '首页.json',
   });
-  for (const client of [internal, external]) {
+  for (const client of [editor, external]) {
     const search = await client.callTool({
       name: 'search_documents',
       arguments: {},
@@ -69,38 +75,14 @@ it('项目目录为目录联接时，内部连接与真实目录的授权客户�
   }
 });
 
-it('首次启动时项目目录尚不存在，内部连接可以创建第一份设计稿', async () => {
-  const { project } = await fixture();
-  const access = new McpAccess(
-    undefined,
-    path.join(project, 'new', 'design-ai'),
-  );
-  const service = await startMcpServer({ preferredPort: 0, access });
-  onTestFinished(() => service.close());
-  const internal = await connect(service.address, service.internalToken);
-  expect(await list(internal)).toEqual({
-    directories: [
-      { id: 'project', name: 'design-ai', permission: 'read-write' },
-    ],
-  });
-  const created = await internal.callTool({
-    name: 'create_document',
-    arguments: { directoryId: 'project', name: '首页' },
-  });
-  expect(created.structuredContent).toMatchObject({
-    relativePath: '首页.json',
-  });
-});
-
-it('项目目录被文件占用时服务仍可启动，内部连接不获得无效授权', async () => {
-  const { project } = await fixture();
+it('路径不存在或被普通文件占用时不授予目录权限', async () => {
+  const { project, access } = await fixture();
   const occupied = path.join(project, 'occupied');
+  const owner = access.createClient('写入');
+  expect(() => access.grant(owner.id, occupied, 'read-write')).toThrow();
   await writeFile(occupied, '');
-  const access = new McpAccess(undefined, occupied);
-  const service = await startMcpServer({ preferredPort: 0, access });
-  onTestFinished(() => service.close());
-  const internal = await connect(service.address, service.internalToken);
-  expect(await list(internal)).toEqual({ directories: [] });
+  expect(() => access.grant(owner.id, occupied, 'read-write')).toThrow();
+  expect(access.settings().clients[0].directories).toEqual([]);
 });
 
 it('按 Bearer 身份分别列举授权目录，含空目录，不泄露路径', async () => {
@@ -174,7 +156,7 @@ it('重启保留开关、授权和校验信息，换令牌、撤权、关闭访�
   const persisted = await readFile(file, 'utf8');
   expect(persisted).not.toContain(a.token);
   expect(persisted).not.toContain(b.token);
-  const restored = new McpAccess(file, project);
+  const restored = new McpAccess(file);
   expect(restored.settings()).toMatchObject({
     enabled: true,
     clients: [{ name: 'A' }, { name: 'B' }],
@@ -183,7 +165,10 @@ it('重启保留开关、授权和校验信息，换令牌、撤权、关闭访�
   onTestFinished(() => service.close());
   const first = await connect(service.address, a.token);
   const second = await connect(service.address, b.token);
-  const internal = await connect(service.address, service.internalToken);
+  const internal = await connect(
+    service.address,
+    service.issueAgent(agentTask().task).token,
+  );
   expect(await list(first)).toMatchObject({
     directories: [{ name: 'project', permission: 'read' }],
   });
@@ -198,9 +183,10 @@ it('重启保留开关、授权和校验信息，换令牌、撤权、关闭访�
   expect(await list(second)).toEqual({ directories: [] });
   restored.setEnabled(false);
   await expect(list(second)).rejects.toThrow();
-  expect(await list(internal)).toMatchObject({
-    directories: [{ name: 'project', permission: 'read-write' }],
-  });
+  expect(
+    (await internal.callTool({ name: 'get_editor_state', arguments: {} }))
+      .structuredContent,
+  ).toMatchObject({ name: '登录' });
 });
 
 it('每次按实际文件目标检查最具体的授权，不能通过目录链接越权', async () => {

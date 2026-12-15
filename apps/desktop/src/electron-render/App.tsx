@@ -120,7 +120,7 @@ import {
 import { ProjectAutosave, type ProjectSaves } from './use-autosave';
 import { useImageAssets } from './use-image-assets';
 import { useShaderFills } from './use-shader-fills';
-import { useElementSuggestions } from './use-element-suggestions';
+import { useAgent } from './use-agent';
 import {
   HOME_TAB_ID,
   activateProjectTab,
@@ -446,16 +446,6 @@ function AppContent({
   const editorState = activeProject?.state ?? initialEditorState;
   const document = documentOf(editorState);
   const selectionIds = selectionIdsOf(editorState);
-  const openSuggestionProjectIds = useMemo(
-    () => workspace.projects.map((project) => project.id),
-    [workspace.projects],
-  );
-  const suggestions = useElementSuggestions({
-    projectId: workspace.activeTabId,
-    openProjectIds: openSuggestionProjectIds,
-    document: previewDocumentOf(editorState) ?? document,
-    selectionIds,
-  });
   const hasSelection = selectionIds.length > 0;
   const layout = useMemo(
     () =>
@@ -548,7 +538,7 @@ function AppContent({
     return Object.assign(start, { targetFor });
   }, [windowId, saves, draftRegistry]);
   useImperativeHandle(taskRef, () => startTask, [startTask]);
-  const runningTasks = useMcpTasks(
+  const { running: runningTasks, beginAgent } = useMcpTasks(
     windowId,
     editorReady,
     workspace,
@@ -569,6 +559,7 @@ function AppContent({
     },
   );
   useMcpEditor(windowId, workspace, editorReady, runningTasks);
+  const agent = useAgent(workspace, beginAgent);
   const loadSessionRef = useRef(loadSession);
   loadSessionRef.current = loadSession;
   const saveSessionRef = useRef(saveSession);
@@ -1649,7 +1640,7 @@ function AppContent({
 
             <Editor
               writeLocked={editorState.session?.canWrite() === false}
-              suggestions={suggestions}
+              agent={agent}
               document={document}
               layout={layout}
               canvasSessionKey={workspace.activeTabId}

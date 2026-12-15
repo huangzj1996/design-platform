@@ -4,9 +4,9 @@ import {
   CHOOSE_IMAGE_ASSET_CHANNEL,
   CLOSE_REQUEST_CHANNEL,
   CONFIRM_CLOSE_CHANNEL,
-  REQUEST_ELEMENT_SUGGESTIONS_CHANNEL,
-  CANCEL_ELEMENT_SUGGESTIONS_CHANNEL,
-  ELEMENT_SUGGESTION_PROGRESS_CHANNEL,
+  RUN_AGENT,
+  STOP_AGENT,
+  AGENT_PROGRESS,
   CREATE_DESIGN_FILE_CHANNEL,
   DELETE_DESIGN_FILE_CHANNEL,
   HOME_SESSION_TAB,
@@ -52,48 +52,44 @@ beforeAll(async () => {
 });
 
 describe('preload bridge', () => {
+  const binding = {
+    windowId: 'window',
+    documentId: 'project-1',
+    sessionId: 'session',
+    taskId: 'run-1',
+  };
+
   it('forwards cancellation with both project and execution identities through its dedicated channel', async () => {
-    const input = { projectId: 'project-1', runId: 'run-1' };
+    const input = binding;
     electron.invoke.mockResolvedValueOnce(undefined);
-    await expect(
-      exposedApi.cancelElementSuggestions(input),
-    ).resolves.toBeUndefined();
-    expect(electron.invoke).toHaveBeenCalledWith(
-      CANCEL_ELEMENT_SUGGESTIONS_CHANNEL,
-      input,
-    );
+    await expect(exposedApi.stopAgent(input)).resolves.toBeUndefined();
+    expect(electron.invoke).toHaveBeenCalledWith(STOP_AGENT, input);
   });
 
-  it('forwards the suggestion snapshot and execution identity through the dedicated channel', async () => {
+  it('forwards only the prompt, selection and bound task through the dedicated channel', async () => {
     const input = {
-      projectId: 'project-1',
-      runId: 'run-1',
-      elementId: 'button',
-      requirement: '修改宽度',
-      document: createBlankDocument(),
+      binding,
+      revision: 1,
+      selection: ['button'],
+      prompt: '修改宽度',
     };
-    const result = { status: 'failed', message: '本地 Codex 无法启动' };
+    const result = { status: 'failed', error: '本地 Codex 无法启动' };
     electron.invoke.mockResolvedValueOnce(result);
-    await expect(exposedApi.requestElementSuggestions(input)).resolves.toEqual(
-      result,
-    );
-    expect(electron.invoke).toHaveBeenCalledWith(
-      REQUEST_ELEMENT_SUGGESTIONS_CHANNEL,
-      input,
-    );
+    await expect(exposedApi.runAgent(input)).resolves.toEqual(result);
+    expect(electron.invoke).toHaveBeenCalledWith(RUN_AGENT, input);
   });
 
   it('passes progress payloads to the renderer without exposing the native event', () => {
     const listener = vi.fn();
-    const unsubscribe = exposedApi.onElementSuggestionProgress(listener);
+    const unsubscribe = exposedApi.onAgentProgress(listener);
     const registration = electron.on.mock.calls.findLast(
-      ([channel]) => channel === ELEMENT_SUGGESTION_PROGRESS_CHANNEL,
+      ([channel]) => channel === AGENT_PROGRESS,
     );
     if (!registration) throw new Error('Missing progress listener');
     const progress = {
-      projectId: 'project-1',
-      runId: 'run-1',
-      message: 'Codex 已启动',
+      binding,
+      type: 'message',
+      text: 'Codex 已启动',
     };
     registration[1]({ sender: 'native-event' }, progress);
     expect(listener).toHaveBeenCalledWith(progress);

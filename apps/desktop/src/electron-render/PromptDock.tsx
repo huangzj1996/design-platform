@@ -1,16 +1,18 @@
-import { ArrowUp, ChevronDown, Zap } from 'lucide-react';
+import { ArrowUp, ChevronDown, Square, Zap } from 'lucide-react';
 import { useState } from 'react';
 
 export function PromptDock({
-  running = false,
-  notice,
+  onStop,
+  blocked,
   onSend,
 }: {
-  running?: boolean;
-  notice?: string;
-  onSend?: (requirement: string) => void;
+  onStop?: () => void;
+  blocked?: string;
+  onSend?: (requirement: string) => string | undefined;
 }) {
   const [requirement, setRequirement] = useState('');
+  const [error, setError] = useState<string>();
+  const notice = onStop ? undefined : (blocked ?? error);
   return (
     <section
       aria-label="提示词面板"
@@ -19,7 +21,10 @@ export function PromptDock({
       <textarea
         aria-label="设计提示词"
         value={requirement}
-        onChange={(event) => setRequirement(event.target.value)}
+        onChange={(event) => {
+          setRequirement(event.target.value);
+          setError(undefined);
+        }}
         placeholder="Design anything..."
         className="min-h-9 w-full flex-1 resize-none rounded-sm bg-transparent text-sm text-[#1A1A1A] placeholder:text-[#6C6C72]"
       />
@@ -45,12 +50,22 @@ export function PromptDock({
           </button>
           <button
             type="button"
-            disabled={running || onSend === undefined}
-            onClick={() => onSend?.(requirement)}
-            aria-label="发送提示词"
+            disabled={!onStop && (!!blocked || !onSend)}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              if (onStop) return onStop();
+              const message = onSend?.(requirement);
+              setError(message);
+              if (!message) setRequirement('');
+            }}
+            aria-label={onStop ? '停止' : '发送提示词'}
             className="flex size-[22px] items-center justify-center rounded-full bg-[#23272F] text-white disabled:bg-[#F1F2F4] disabled:text-[#B7B8BF]"
           >
-            <ArrowUp size={14} aria-hidden="true" />
+            {onStop ? (
+              <Square size={10} className="fill-current" aria-hidden="true" />
+            ) : (
+              <ArrowUp size={14} aria-hidden="true" />
+            )}
           </button>
         </div>
       </div>

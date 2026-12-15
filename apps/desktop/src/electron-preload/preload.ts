@@ -30,9 +30,9 @@ import {
   CREATE_DESIGN_FILE_CHANNEL,
   DELETE_DESIGN_FILE_CHANNEL,
   EXPORT_PAGE_DESCRIPTION_CHANNEL,
-  REQUEST_ELEMENT_SUGGESTIONS_CHANNEL,
-  CANCEL_ELEMENT_SUGGESTIONS_CHANNEL,
-  ELEMENT_SUGGESTION_PROGRESS_CHANNEL,
+  RUN_AGENT,
+  STOP_AGENT,
+  AGENT_PROGRESS,
   LOAD_IMAGE_ASSETS_CHANNEL,
   LOAD_SESSION_CHANNEL,
   LOAD_SHADER_ASSETS_CHANNEL,
@@ -43,7 +43,7 @@ import {
   SAVE_LAYER_EXPORT_CHANNEL,
   SAVE_SESSION_CHANNEL,
   type DesignAiApi,
-  type ElementSuggestionProgress,
+  type AgentProgress,
 } from './contract';
 
 const api: DesignAiApi = {
@@ -155,18 +155,16 @@ const api: DesignAiApi = {
   getMcpCalls: () => ipcRenderer.invoke(GET_MCP_CALLS_CHANNEL),
   updateMcpAccess: (action) =>
     ipcRenderer.invoke(UPDATE_MCP_ACCESS_CHANNEL, action),
-  requestElementSuggestions: (input) =>
-    ipcRenderer.invoke(REQUEST_ELEMENT_SUGGESTIONS_CHANNEL, input),
-  cancelElementSuggestions: (input) =>
-    ipcRenderer.invoke(CANCEL_ELEMENT_SUGGESTIONS_CHANNEL, input),
-  onElementSuggestionProgress: (listener) => {
+  runAgent: (input) => ipcRenderer.invoke(RUN_AGENT, input),
+  stopAgent: (input) => ipcRenderer.invoke(STOP_AGENT, input),
+  onAgentProgress: (listener) => {
     const receive = (
       _event: Electron.IpcRendererEvent,
-      progress: ElementSuggestionProgress,
+      progress: AgentProgress,
     ) => listener(progress);
-    ipcRenderer.on(ELEMENT_SUGGESTION_PROGRESS_CHANNEL, receive);
+    ipcRenderer.on(AGENT_PROGRESS, receive);
     return () => {
-      ipcRenderer.removeListener(ELEMENT_SUGGESTION_PROGRESS_CHANNEL, receive);
+      ipcRenderer.removeListener(AGENT_PROGRESS, receive);
     };
   },
   openDesignFile: () => ipcRenderer.invoke(OPEN_DESIGN_FILE_CHANNEL),

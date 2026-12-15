@@ -10,7 +10,10 @@ export function useMcpEditor(
   windowId: string,
   workspace: WorkspaceState,
   ready: boolean,
-  runningTasks: ReadonlyMap<string, { binding: { taskId: string } }>,
+  runningTasks: ReadonlyMap<
+    string,
+    { binding: { taskId: string }; agent: boolean }
+  >,
 ) {
   const lastSync = useRef('');
   useLayoutEffect(() => {
@@ -35,7 +38,9 @@ export function useMcpEditor(
       !project ||
       !session ||
       project.state.sessionId !== payload.sessionId ||
-      projectPath(project) !== payload.filePath
+      (payload.taskId === undefined
+        ? projectPath(project) !== payload.filePath
+        : runningTasks.get(project.id)?.binding.taskId !== payload.taskId)
     )
       return { ...request, error: 'SESSION_INACTIVE' };
     const { document, revision, selectedElementIds } = session.getSnapshot();
@@ -57,23 +62,27 @@ export function useMcpEditor(
   useLayoutEffect(() => {
     const api = window.designAi;
     if (!ready || !api?.syncEditor) return;
-    const tabs = workspace.projects.flatMap((tab) => {
-      const filePath = projectPath(tab);
-      return filePath
-        ? [
-            {
-              filePath,
-              documentId: tab.id,
-              sessionId: tab.state.sessionId,
-              taskId: runningTasks.get(tab.id)?.binding.taskId,
-            },
-          ]
-        : [];
+    const tabs = workspace.projects.map((tab) => {
+      const running = runningTasks.get(tab.id);
+      return {
+        filePath: projectPath(tab) ?? '',
+        documentId: tab.id,
+        sessionId: tab.state.sessionId,
+        taskId: running?.binding.taskId,
+        agent: running?.agent,
+      };
     });
-    const key = JSON.stringify(tabs);
+    const sync = { windowId, tabs, activeTabId: workspace.activeTabId };
+    const key = JSON.stringify(sync);
     if (key !== lastSync.current) {
-      api.syncEditor({ windowId, tabs });
+      api.syncEditor(sync);
       lastSync.current = key;
     }
-  }, [ready, windowId, workspace.projects, runningTasks]);
+  }, [
+    ready,
+    windowId,
+    workspace.projects,
+    workspace.activeTabId,
+    runningTasks,
+  ]);
 }

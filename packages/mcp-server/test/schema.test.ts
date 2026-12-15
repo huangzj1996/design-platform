@@ -8,6 +8,7 @@ import {
 import Ajv from 'ajv';
 import { beforeAll, expect, it } from 'vitest';
 import { startMcpServer } from '../src';
+import { agentTask } from './agent-fixture';
 import { connectClient } from './client-fixture';
 
 let client: Client;
@@ -15,7 +16,7 @@ beforeAll(async () => {
   const service = await startMcpServer({ preferredPort: 0 });
   client = await connectClient(
     service.address,
-    service.internalToken,
+    service.issueAgent(agentTask().task).token,
     'schema',
   );
   return async () => {

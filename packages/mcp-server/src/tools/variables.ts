@@ -5,8 +5,7 @@ import {
 } from '@design-ai/design-schema';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import type { McpIdentity } from '../auth/access';
-import type { McpDocuments } from '../documents';
+import type { DocumentQuery } from './document-query';
 import { mapProperty, walkElements } from './elements';
 import { paginate, pagination } from './pagination';
 
@@ -47,15 +46,14 @@ function boundNames(
 
 export function registerVariablesTool(
   server: McpServer,
-  documents: McpDocuments,
-  identity: McpIdentity,
+  source: DocumentQuery,
 ) {
   server.registerTool(
     'get_variables',
     {
       description: '读取已提交设计稿的设计变量定义，各筛选条件取交集',
       inputSchema: z.strictObject({
-        documentId: z.string().min(1),
+        ...source.fields,
         names: z.array(z.string().min(1)).optional(),
         types: z
           .array(z.enum(['color', 'number', 'string', 'boolean']))
@@ -73,16 +71,10 @@ export function registerVariablesTool(
         cursor: pagination.cursor,
       }),
     },
-    async ({
-      documentId,
-      names,
-      types,
-      query,
-      elementIds,
-      includeDescendants,
-      cursor,
-    }) => {
-      const { document, revision } = await documents.read(identity, documentId);
+    async (input) => {
+      const { document, revision } = await source.read(input);
+      const { names, types, query, elementIds, includeDescendants, cursor } =
+        input;
       const bound =
         elementIds &&
         boundNames(document.children, elementIds, includeDescendants);

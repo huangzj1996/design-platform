@@ -48,7 +48,10 @@ export class TaskBatches {
     { digest: string; result: ReturnType<typeof execute> }
   >();
 
-  submit(session: TaskSession, batch: Batch) {
+  async submit(
+    session: TaskSession,
+    batch: Pick<Batch, 'batchId' | 'operations'>,
+  ) {
     const { batchId, operations } = batch;
     const json = JSON.stringify(batch, orderedKeys);
     const digest = createHash('sha256').update(json).digest('hex');

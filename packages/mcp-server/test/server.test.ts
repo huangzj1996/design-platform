@@ -1,15 +1,16 @@
 import { expect, it } from 'vitest';
 import { startMcpServer } from '../src';
+import { agentTask } from './agent-fixture';
 import { connectClient } from './client-fixture';
 
-it('lets the internal client discover the DSL without opening a design', async ({
+it('lets an active agent discover the DSL with external access disabled', async ({
   onTestFinished,
 }) => {
   const service = await startMcpServer({ preferredPort: 0 });
   onTestFinished(() => service.close());
   const client = await connectClient(
     service.address,
-    service.internalToken,
+    service.issueAgent(agentTask().task).token,
     'editor',
   );
   onTestFinished(() => client.close());
@@ -29,7 +30,7 @@ it('rejects requests outside the local endpoint or without its own credential', 
 }) => {
   const service = await startMcpServer({ preferredPort: 0 });
   onTestFinished(() => service.close());
-  const authorization = `Bearer ${service.internalToken}`;
+  const authorization = `Bearer ${service.issueAgent(agentTask().task).token}`;
   const status = async (
     headers: Record<string, string>,
     url = service.address,
@@ -46,6 +47,7 @@ it('rejects requests outside the local endpoint or without its own credential', 
 
 it('falls back only for this run and rejects the previous internal credential after restart', async () => {
   const first = await startMcpServer({ preferredPort: 0 });
+  const { token } = first.issueAgent(agentTask().task);
   const preferredPort = Number(new URL(first.address).port);
   try {
     const second = await startMcpServer({ preferredPort });
@@ -62,7 +64,7 @@ it('falls back only for this run and rejects the previous internal credential af
   try {
     expect(restarted.address).toBe(first.address);
     const response = await fetch(restarted.address, {
-      headers: { authorization: `Bearer ${first.internalToken}` },
+      headers: { authorization: `Bearer ${token}` },
     });
     expect(response.status).toBe(401);
   } finally {

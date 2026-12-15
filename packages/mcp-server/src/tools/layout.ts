@@ -7,8 +7,7 @@ import {
 } from '@design-ai/design-schema';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import type { McpIdentity } from '../auth/access';
-import type { McpDocuments } from '../documents';
+import type { DocumentQuery } from './document-query';
 import { paginate, pagination } from './pagination';
 
 export interface LayoutEntry extends LayoutBox {
@@ -49,8 +48,7 @@ function layoutTree(entries: LayoutEntry[]) {
 
 export function registerLayoutTool(
   server: McpServer,
-  documents: McpDocuments,
-  identity: McpIdentity,
+  query: DocumentQuery,
   measure?: MeasureLayout,
 ) {
   server.registerTool(
@@ -59,7 +57,7 @@ export function registerLayoutTool(
       description:
         '查询实际布局、画布坐标与布局诊断。指定可见元素时首页返回该节点，整稿和续页返回节点数组，续页用 parentId 接回前页。',
       inputSchema: z.strictObject({
-        documentId: z.string().min(1),
+        ...query.fields,
         elementId: elementIdSchema.optional(),
         cursor: pagination.cursor,
         depth: z
@@ -69,12 +67,12 @@ export function registerLayoutTool(
           .describe('0 只取起点，正整数按层展开，-1 展开完整子树'),
       }),
     },
-    async ({ documentId, elementId, depth, cursor }) => {
-      const { document, revision } = await documents.read(identity, documentId);
+    async (input) => {
+      const { elementId, depth, cursor } = input;
+      const { document, revision, assertReadable } = await query.read(input);
       if (!measure) throw new Error('布局服务不可用');
       const { entries, issues } = await measure({ document, elementId, depth });
-      if (!documents.resolve(identity, documentId))
-        throw new Error('设计稿不存在或无权读取');
+      assertReadable();
       if (elementId && !entries.length) throw new Error('元素不存在或不可见');
       return paginate(
         entries,

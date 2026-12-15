@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { EditorRenames } from './renames';
 import { TaskBridge } from './tasks';
+import type { TaskBinding } from '../../electron-preload/tasks';
 import type { CommittedSnapshot } from '@design-ai/mcp-server';
 import {
   EDITOR_REQUEST,
@@ -53,7 +54,9 @@ export class McpEditor {
           (tab) =>
             tab.documentId === payload.documentId &&
             tab.sessionId === payload.sessionId &&
-            tab.filePath === payload.filePath,
+            (payload.taskId === undefined
+              ? tab.filePath === payload.filePath
+              : tab.agent && tab.taskId === payload.taskId),
         )
       )
         finish();
@@ -61,7 +64,9 @@ export class McpEditor {
   }
 
   paths() {
-    return this.workspace?.tabs.map((tab) => tab.filePath) ?? [];
+    return (
+      this.workspace?.tabs.map((tab) => tab.filePath).filter(Boolean) ?? []
+    );
   }
 
   async withRename(
@@ -83,18 +88,36 @@ export class McpEditor {
     const { sender, workspace } = this;
     if (!sender || !workspace) throw new Error('编辑器尚未就绪');
     const tab = workspace.tabs.find(
-      (tab) => path.relative(tab.filePath, filePath) === '',
+      (tab) => tab.filePath && path.relative(tab.filePath, filePath) === '',
     );
     if (!tab?.sessionId) return;
+    return this.read(sender, {
+      windowId: workspace.windowId,
+      documentId: tab.documentId,
+      sessionId: tab.sessionId,
+      filePath: tab.filePath,
+    });
+  }
+
+  async readAgent(binding: TaskBinding) {
+    const { sender } = this;
+    if (!sender || !this.tasks.canPublish(sender, binding))
+      throw new Error('TASK_INACTIVE');
+    const snapshot = await this.read(sender, binding);
+    const tab = this.workspace?.tabs.find(
+      (item) => item.documentId === binding.documentId,
+    );
+    if (!tab?.agent || !this.tasks.canPublish(sender, binding))
+      throw new Error('TASK_INACTIVE');
+    return { ...snapshot, filePath: tab.filePath };
+  }
+
+  private read(sender: Sender, payload: EditorRequest['payload']) {
     const requestId = randomUUID();
     const request: EditorRequest = {
       requestId,
       command: 'read-session',
-      payload: {
-        ...tab,
-        windowId: workspace.windowId,
-        sessionId: tab.sessionId,
-      },
+      payload,
     };
     return new Promise<CommittedSnapshot>((resolve, reject) => {
       const finish: Pending['finish'] = (result, message) => {
@@ -125,6 +148,7 @@ export class McpEditor {
       response.payload?.sessionId !== payload.sessionId ||
       response.payload.documentId !== payload.documentId ||
       response.payload.windowId !== payload.windowId ||
+      response.payload.taskId !== payload.taskId ||
       response.payload.filePath !== payload.filePath
     )
       return;

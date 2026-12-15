@@ -3,6 +3,21 @@ import { defineConfig } from 'vite';
 
 export default defineConfig(({ command }) => ({
   plugins: [tailwindcss()],
+  // Static and dynamic Lucide imports otherwise split the dev entry into one request per icon.
+  optimizeDeps: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'lucide-icons',
+              test: /lucide-react[\\/]dist[\\/]esm[\\/]icons[\\/]/,
+            },
+          ],
+        },
+      },
+    },
+  },
   resolve: {
     tsconfigPaths: true,
     // Forge preserves symlinks by default. Resolve workspace links in dev

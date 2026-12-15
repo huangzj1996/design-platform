@@ -42,7 +42,6 @@ export class McpTasks {
 
   recheckAccess(clientId?: string) {
     const lostAccess = ({ identity, documentId }: TaskOwner) =>
-      identity.kind === 'external' &&
       (!clientId || identity.id === clientId) &&
       this.documents.resolve(identity, documentId)?.permission !== 'read-write';
     // Regranting access cannot revive a begin request still awaiting the editor.

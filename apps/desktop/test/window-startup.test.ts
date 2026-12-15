@@ -1,7 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { EDITOR_SYNC } from '../src/electron-preload/editor';
 import { createTestWindow } from './test-window';
 
 const window = createTestWindow();
+const created = vi.fn();
 
 vi.mock('../src/electron-main/mcp/service');
 vi.mock('electron-squirrel-startup', () => ({ default: false }));
@@ -12,11 +14,39 @@ vi.mock('electron', () => ({
     on: vi.fn(),
     whenReady: async () => {},
   },
-  BrowserWindow: function () {
+  BrowserWindow: function (options: unknown) {
+    created(options);
     return window;
   },
   ipcMain: { handle: vi.fn(), on: vi.fn() },
 }));
+
+it.each(['paint', 'editor'])(
+  '等待首帧和工作区都就绪才显示窗口，先到达 %s',
+  async (first) => {
+    vi.stubGlobal('MAIN_WINDOW_VITE_DEV_SERVER_URL', 'http://localhost');
+    await import('../src/electron-main/main');
+    expect(window.loadURL).toHaveBeenCalled();
+    expect(created).toHaveBeenCalledWith(
+      expect.objectContaining({ show: false }),
+    );
+    expect(window.show).not.toHaveBeenCalled();
+    const ready = window.once.mock.calls.find(
+      ([event]) => event === 'ready-to-show',
+    );
+    const paint = () => ready?.[1]();
+    const sync = () => window.webContents.ipc.emit(EDITOR_SYNC);
+    if (first === 'paint') paint();
+    else sync();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(window.show).not.toHaveBeenCalled();
+    if (first === 'paint') sync();
+    else paint();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    sync();
+    expect(window.show).toHaveBeenCalledTimes(1);
+  },
+);
 
 afterEach(() => {
   // cspell:ignore unstub
