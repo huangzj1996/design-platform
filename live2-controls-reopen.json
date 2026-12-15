@@ -1,0 +1,215 @@
+{
+  "children": [
+    {
+      "children": [
+        {
+          "fill": [
+            {
+              "color": "#1560DE",
+              "type": "color"
+            }
+          ],
+          "height": 36,
+          "id": "brand1",
+          "name": "品牌左环",
+          "type": "ellipse",
+          "width": 36,
+          "x": 26,
+          "y": 24
+        },
+        {
+          "fill": [
+            {
+              "color": "#1560DE",
+              "type": "color"
+            }
+          ],
+          "height": 36,
+          "id": "brand2",
+          "name": "品牌右环",
+          "opacity": 0.6,
+          "type": "ellipse",
+          "width": 36,
+          "x": 46,
+          "y": 24
+        },
+        {
+          "fill": [
+            {
+              "color": "#E6F0FF",
+              "type": "color"
+            }
+          ],
+          "height": 160,
+          "id": "decor",
+          "name": "右上装饰",
+          "type": "ellipse",
+          "width": 160,
+          "x": 448,
+          "y": -50
+        },
+        {
+          "fill": [
+            {
+              "color": "#1560DE",
+              "type": "color"
+            }
+          ],
+          "height": 124,
+          "id": "rule",
+          "name": "竖分隔线",
+          "stroke": {
+            "alignment": "center",
+            "fill": [
+              {
+                "color": "#A0B1CA",
+                "type": "color"
+              }
+            ],
+            "width": 2
+          },
+          "type": "rectangle",
+          "width": 0,
+          "x": 300,
+          "y": 168
+        },
+        {
+          "clip": true,
+          "fill": [
+            {
+              "color": "#17253E",
+              "type": "color"
+            }
+          ],
+          "id": "title",
+          "name": "标题",
+          "textStyle": {
+            "content": "请核对订单和收货地址",
+            "fontSize": 24,
+            "height": 32,
+            "textGrowth": "fixed-width-height",
+            "width": 274
+          },
+          "type": "text",
+          "x": 26,
+          "y": 91
+        },
+        {
+          "fill": [
+            {
+              "color": "#17253E",
+              "type": "color"
+            }
+          ],
+          "id": "row0",
+          "name": "商品金额",
+          "textStyle": {
+            "content": "商品金额",
+            "fontSize": 18
+          },
+          "type": "text",
+          "x": 26,
+          "y": 166
+        },
+        {
+          "fill": [
+            {
+              "color": "#17253E",
+              "type": "color"
+            }
+          ],
+          "id": "row1",
+          "name": "运费",
+          "textStyle": {
+            "content": "运费",
+            "fontSize": 18
+          },
+          "type": "text",
+          "x": 26,
+          "y": 214
+        },
+        {
+          "fill": [
+            {
+              "color": "#17253E",
+              "type": "color"
+            }
+          ],
+          "id": "row2",
+          "name": "实付金额",
+          "textStyle": {
+            "content": "实付金额",
+            "fontSize": 18
+          },
+          "type": "text",
+          "x": 26,
+          "y": 262
+        },
+        {
+          "cornerRadius": 12,
+          "fill": [
+            {
+              "color": "#1560DE",
+              "type": "color"
+            }
+          ],
+          "height": 62,
+          "id": "button",
+          "name": "购买按钮",
+          "type": "rectangle",
+          "width": 488,
+          "x": 26,
+          "y": 374
+        },
+        {
+          "fill": [
+            {
+              "color": "#FFFFFF",
+              "type": "color"
+            }
+          ],
+          "id": "buy",
+          "name": "购买文案",
+          "textStyle": {
+            "content": "立即购买",
+            "fontSize": 21
+          },
+          "type": "text",
+          "x": 226,
+          "y": 391
+        },
+        {
+          "cornerRadius": 12,
+          "fill": [
+            {
+              "color": "#FFA946",
+              "type": "color"
+            }
+          ],
+          "height": 58,
+          "id": "overlay",
+          "name": "优惠浮层",
+          "type": "rectangle",
+          "width": 170,
+          "x": 344,
+          "y": 304
+        }
+      ],
+      "clip": true,
+      "fill": [
+        {
+          "color": "#FFFFFF",
+          "type": "color"
+        }
+      ],
+      "height": 480,
+      "id": "page",
+      "layout": "none",
+      "name": "订单页",
+      "type": "frame",
+      "width": 540
+    }
+  ],
+  "variables": {},
+  "version": 2
+}

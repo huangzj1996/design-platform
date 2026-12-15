@@ -1,0 +1,5369 @@
+{
+  "children": [
+    {
+      "children": [
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "fill": [
+                    {
+                      "end": {
+                        "x": 0.96,
+                        "y": 0.78
+                      },
+                      "gradientType": "linear",
+                      "start": {
+                        "x": 0.05,
+                        "y": 0.08
+                      },
+                      "stops": [
+                        {
+                          "color": "#9E977B22",
+                          "offset": 0
+                        },
+                        {
+                          "color": "#CAC2A822",
+                          "offset": 0.19
+                        },
+                        {
+                          "color": "#FFFDF443",
+                          "offset": 0.27
+                        },
+                        {
+                          "color": "#FFFDF45E",
+                          "offset": 0.41
+                        },
+                        {
+                          "color": "#FFFDF400",
+                          "offset": 0.56
+                        },
+                        {
+                          "color": "#A69C8400",
+                          "offset": 0.72
+                        },
+                        {
+                          "color": "#91856D17",
+                          "offset": 0.87
+                        },
+                        {
+                          "color": "#91856D00",
+                          "offset": 1
+                        }
+                      ],
+                      "type": "gradient"
+                    }
+                  ],
+                  "height": 384,
+                  "id": "rectangle-3",
+                  "name": "窗边自然光",
+                  "type": "rectangle",
+                  "width": 390,
+                  "x": 0,
+                  "y": 0
+                },
+                {
+                  "effect": [
+                    {
+                      "radius": 14,
+                      "type": "layer_blur"
+                    }
+                  ],
+                  "fill": [
+                    {
+                      "color": "#655C4240",
+                      "type": "color"
+                    }
+                  ],
+                  "height": 27,
+                  "id": "ellipse-1",
+                  "name": "杯身漫射阴影",
+                  "type": "ellipse",
+                  "width": 244,
+                  "x": 77,
+                  "y": 327
+                },
+                {
+                  "effect": [
+                    {
+                      "radius": 7,
+                      "type": "layer_blur"
+                    }
+                  ],
+                  "fill": [
+                    {
+                      "color": "#605C414D",
+                      "type": "color"
+                    }
+                  ],
+                  "height": 10,
+                  "id": "ellipse-2",
+                  "name": "杯底投影",
+                  "type": "ellipse",
+                  "width": 144,
+                  "x": 112,
+                  "y": 336
+                }
+              ],
+              "height": 386,
+              "id": "frame-5",
+              "layout": "none",
+              "name": "摄影背景 · 斜射光与杯底投影",
+              "type": "frame",
+              "width": 390
+            },
+            {
+              "children": [
+                {
+                  "children": [
+                    {
+                      "cornerRadius": 24,
+                      "height": 142,
+                      "id": "rectangle-10",
+                      "name": "腕带内侧",
+                      "rotation": -13,
+                      "stroke": {
+                        "alignment": "inner",
+                        "fill": [
+                          {
+                            "end": {
+                              "x": 0.98,
+                              "y": 1
+                            },
+                            "gradientType": "linear",
+                            "start": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "stops": [
+                              {
+                                "color": "#A74616",
+                                "offset": 0
+                              },
+                              {
+                                "color": "#D75D21",
+                                "offset": 0.14
+                              },
+                              {
+                                "color": "#DF6827",
+                                "offset": 0.3
+                              },
+                              {
+                                "color": "#A84516",
+                                "offset": 0.74
+                              },
+                              {
+                                "color": "#F28237",
+                                "offset": 0.9
+                              },
+                              {
+                                "color": "#AD4C12",
+                                "offset": 1
+                              }
+                            ],
+                            "type": "gradient"
+                          }
+                        ],
+                        "width": 10
+                      },
+                      "type": "rectangle",
+                      "width": 48,
+                      "x": 9,
+                      "y": 5
+                    },
+                    {
+                      "cornerRadius": 24,
+                      "height": 142,
+                      "id": "rectangle-11",
+                      "name": "橙色腕带外表面",
+                      "rotation": -13,
+                      "stroke": {
+                        "alignment": "inner",
+                        "fill": [
+                          {
+                            "end": {
+                              "x": 0.85,
+                              "y": 1
+                            },
+                            "gradientType": "linear",
+                            "start": {
+                              "x": 0.15,
+                              "y": 0.01
+                            },
+                            "stops": [
+                              {
+                                "color": "#DB6B2A",
+                                "offset": 0
+                              },
+                              {
+                                "color": "#FFB16E",
+                                "offset": 0.12
+                              },
+                              {
+                                "color": "#FC9149",
+                                "offset": 0.3
+                              },
+                              {
+                                "color": "#E9722D",
+                                "offset": 0.82
+                              },
+                              {
+                                "color": "#FD9D50",
+                                "offset": 0.94
+                              },
+                              {
+                                "color": "#C0541B",
+                                "offset": 1
+                              }
+                            ],
+                            "type": "gradient"
+                          }
+                        ],
+                        "width": 8
+                      },
+                      "type": "rectangle",
+                      "width": 48,
+                      "x": 12,
+                      "y": 3
+                    }
+                  ],
+                  "height": 151,
+                  "id": "frame-16",
+                  "layout": "none",
+                  "name": "落日橙手提带",
+                  "type": "frame",
+                  "width": 70,
+                  "x": 127,
+                  "y": 42
+                },
+                {
+                  "children": [
+                    {
+                      "cornerRadius": [
+                        7,
+                        7,
+                        17,
+                        17
+                      ],
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#9AAB86",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#B2C39E",
+                              "offset": 0.025
+                            },
+                            {
+                              "color": "#C5D5B0",
+                              "offset": 0.09
+                            },
+                            {
+                              "color": "#DBE5CB",
+                              "offset": 0.235
+                            },
+                            {
+                              "color": "#D5E1C3",
+                              "offset": 0.36
+                            },
+                            {
+                              "color": "#C4D3AE",
+                              "offset": 0.54
+                            },
+                            {
+                              "color": "#A5B992",
+                              "offset": 0.7
+                            },
+                            {
+                              "color": "#879D76",
+                              "offset": 0.86
+                            },
+                            {
+                              "color": "#839873",
+                              "offset": 0.93
+                            },
+                            {
+                              "color": "#98AA89",
+                              "offset": 0.98
+                            },
+                            {
+                              "color": "#748568",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        },
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 0.62
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#344828A1",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#45613C12",
+                              "offset": 0.17
+                            },
+                            {
+                              "color": "#CCDFB400",
+                              "offset": 0.42
+                            },
+                            {
+                              "color": "#7684610C",
+                              "offset": 0.85
+                            },
+                            {
+                              "color": "#43523752",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 210,
+                      "id": "rectangle-6",
+                      "name": "杯身圆柱反光",
+                      "type": "rectangle",
+                      "width": 138,
+                      "x": 0,
+                      "y": 0
+                    },
+                    {
+                      "fill": [
+                        {
+                          "color": "#334832",
+                          "type": "color"
+                        }
+                      ],
+                      "id": "text-3",
+                      "name": "杯身品牌标志",
+                      "textStyle": {
+                        "content": "mori",
+                        "fontFamily": "Inter",
+                        "fontSize": 29,
+                        "fontWeight": 850,
+                        "letterSpacing": -1.75,
+                        "lineHeight": 1.15,
+                        "textAlign": "center",
+                        "textGrowth": "fixed-width",
+                        "width": 138
+                      },
+                      "type": "text",
+                      "x": 0,
+                      "y": 51
+                    },
+                    {
+                      "fill": [
+                        {
+                          "color": "#354733",
+                          "type": "color"
+                        }
+                      ],
+                      "id": "text-4",
+                      "name": "品牌注册标识",
+                      "textStyle": {
+                        "content": "®",
+                        "fontFamily": "Inter",
+                        "fontSize": 7,
+                        "fontWeight": 600,
+                        "lineHeight": 1.1
+                      },
+                      "type": "text",
+                      "x": 102,
+                      "y": 57
+                    }
+                  ],
+                  "height": 222,
+                  "id": "frame-17",
+                  "layout": "none",
+                  "name": "磨砂不锈钢杯身",
+                  "type": "frame",
+                  "width": 138,
+                  "x": 2,
+                  "y": 45
+                },
+                {
+                  "children": [
+                    {
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#758463",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#96A984",
+                              "offset": 0.03
+                            },
+                            {
+                              "color": "#B7C7A1",
+                              "offset": 0.15
+                            },
+                            {
+                              "color": "#BDCFAC",
+                              "offset": 0.27
+                            },
+                            {
+                              "color": "#ADBE98",
+                              "offset": 0.48
+                            },
+                            {
+                              "color": "#96AB81",
+                              "offset": 0.66
+                            },
+                            {
+                              "color": "#82986B",
+                              "offset": 0.8
+                            },
+                            {
+                              "color": "#6D805A",
+                              "offset": 0.92
+                            },
+                            {
+                              "color": "#83976D",
+                              "offset": 0.99
+                            },
+                            {
+                              "color": "#707F62",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        },
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#27341900",
+                              "offset": 0.52
+                            },
+                            {
+                              "color": "#2435170D",
+                              "offset": 0.77
+                            },
+                            {
+                              "color": "#27381835",
+                              "offset": 0.93
+                            },
+                            {
+                              "color": "#16201183",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 27,
+                      "id": "ellipse-8",
+                      "name": "杯套底缘收口",
+                      "type": "ellipse",
+                      "width": 138,
+                      "x": 1,
+                      "y": 75
+                    },
+                    {
+                      "cornerRadius": [
+                        2,
+                        2,
+                        8,
+                        8
+                      ],
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#758463",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#96A984",
+                              "offset": 0.03
+                            },
+                            {
+                              "color": "#B7C7A1",
+                              "offset": 0.15
+                            },
+                            {
+                              "color": "#BDCFAC",
+                              "offset": 0.27
+                            },
+                            {
+                              "color": "#ADBE98",
+                              "offset": 0.48
+                            },
+                            {
+                              "color": "#96AB81",
+                              "offset": 0.66
+                            },
+                            {
+                              "color": "#82986B",
+                              "offset": 0.8
+                            },
+                            {
+                              "color": "#6D805A",
+                              "offset": 0.92
+                            },
+                            {
+                              "color": "#83976D",
+                              "offset": 0.99
+                            },
+                            {
+                              "color": "#707F62",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        },
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#FFFFFF50",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#FFFFFF00",
+                              "offset": 0.17
+                            },
+                            {
+                              "color": "#27341900",
+                              "offset": 0.95
+                            },
+                            {
+                              "color": "#24351705",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 90,
+                      "id": "rectangle-7",
+                      "name": "硅胶护套基础色",
+                      "type": "rectangle",
+                      "width": 140,
+                      "x": 0,
+                      "y": 1
+                    },
+                    {
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.6
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0.46
+                          },
+                          "stops": [
+                            {
+                              "color": "#9CAF8D",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#E9F2D5",
+                              "offset": 0.23
+                            },
+                            {
+                              "color": "#D2E2BC",
+                              "offset": 0.51
+                            },
+                            {
+                              "color": "#94A984",
+                              "offset": 0.91
+                            },
+                            {
+                              "color": "#84976E",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 20.5,
+                      "id": "ellipse-18",
+                      "name": "杯套内沿高光",
+                      "type": "ellipse",
+                      "width": 139.5,
+                      "x": 0.25,
+                      "y": -7.8
+                    },
+                    {
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#9AAB86",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#B2C39E",
+                              "offset": 0.025
+                            },
+                            {
+                              "color": "#C5D5B0",
+                              "offset": 0.09
+                            },
+                            {
+                              "color": "#DBE5CB",
+                              "offset": 0.235
+                            },
+                            {
+                              "color": "#D5E1C3",
+                              "offset": 0.36
+                            },
+                            {
+                              "color": "#C4D3AE",
+                              "offset": 0.54
+                            },
+                            {
+                              "color": "#A5B992",
+                              "offset": 0.7
+                            },
+                            {
+                              "color": "#879D76",
+                              "offset": 0.86
+                            },
+                            {
+                              "color": "#839873",
+                              "offset": 0.93
+                            },
+                            {
+                              "color": "#98AA89",
+                              "offset": 0.98
+                            },
+                            {
+                              "color": "#748568",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        },
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#7684610C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#61715112",
+                              "offset": 0.47
+                            },
+                            {
+                              "color": "#66724E25",
+                              "offset": 0.85
+                            },
+                            {
+                              "color": "#2D391D60",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 21,
+                      "id": "ellipse-19",
+                      "name": "杯身与护套的弧形接缝",
+                      "type": "ellipse",
+                      "width": 138,
+                      "x": 1,
+                      "y": -9.6
+                    },
+                    {
+                      "cornerRadius": 3.8,
+                      "effect": [
+                        {
+                          "blurRadius": 0.8,
+                          "color": "#2B391B32",
+                          "offsetX": 0.45,
+                          "offsetY": 0.6,
+                          "type": "drop_shadow"
+                        }
+                      ],
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.5
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0.5
+                          },
+                          "stops": [
+                            {
+                              "color": "#3541271C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#F8FFE552",
+                              "offset": 0.12
+                            },
+                            {
+                              "color": "#F4FFCB2A",
+                              "offset": 0.27
+                            },
+                            {
+                              "color": "#E7F7D209",
+                              "offset": 0.55
+                            },
+                            {
+                              "color": "#283A1A19",
+                              "offset": 0.84
+                            },
+                            {
+                              "color": "#26381842",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        },
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#FFFFFF7C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#FFFFFF00",
+                              "offset": 0.047
+                            },
+                            {
+                              "color": "#15231000",
+                              "offset": 0.93
+                            },
+                            {
+                              "color": "#1523102B",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 79,
+                      "id": "rectangle-20",
+                      "name": "防滑凸纹 · 中部",
+                      "type": "rectangle",
+                      "width": 7.5,
+                      "x": 66.25,
+                      "y": 16.5
+                    },
+                    {
+                      "cornerRadius": 3.8,
+                      "effect": [
+                        {
+                          "blurRadius": 0.8,
+                          "color": "#2B391B32",
+                          "offsetX": 0.45,
+                          "offsetY": 0.6,
+                          "type": "drop_shadow"
+                        }
+                      ],
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.5
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0.5
+                          },
+                          "stops": [
+                            {
+                              "color": "#3541271C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#F8FFE552",
+                              "offset": 0.12
+                            },
+                            {
+                              "color": "#F4FFCB2A",
+                              "offset": 0.27
+                            },
+                            {
+                              "color": "#E7F7D209",
+                              "offset": 0.55
+                            },
+                            {
+                              "color": "#283A1A19",
+                              "offset": 0.84
+                            },
+                            {
+                              "color": "#26381842",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        },
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#FFFFFF7C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#FFFFFF00",
+                              "offset": 0.047
+                            },
+                            {
+                              "color": "#15231000",
+                              "offset": 0.93
+                            },
+                            {
+                              "color": "#1523102B",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 79,
+                      "id": "rectangle-22",
+                      "name": "防滑凸纹 · 左 1",
+                      "type": "rectangle",
+                      "width": 7.4,
+                      "x": 56.25,
+                      "y": 16.4
+                    },
+                    {
+                      "cornerRadius": 3.8,
+                      "effect": [
+                        {
+                          "blurRadius": 0.8,
+                          "color": "#2B391B32",
+                          "offsetX": 0.45,
+                          "offsetY": 0.6,
+                          "type": "drop_shadow"
+                        }
+                      ],
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.5
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0.5
+                          },
+                          "stops": [
+                            {
+                              "color": "#3541271C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#F8FFE552",
+                              "offset": 0.12
+                            },
+                            {
+                              "color": "#F4FFCB2A",
+                              "offset": 0.27
+                            },
+                            {
+                              "color": "#E7F7D209",
+                              "offset": 0.55
+                            },
+                            {
+                              "color": "#283A1A19",
+                              "offset": 0.84
+                            },
+                            {
+                              "color": "#26381842",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        },
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#FFFFFF7C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#FFFFFF00",
+                              "offset": 0.047
+                            },
+                            {
+                              "color": "#15231000",
+                              "offset": 0.93
+                            },
+                            {
+                              "color": "#1523102B",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 79,
+                      "id": "rectangle-23",
+                      "name": "防滑凸纹 · 右 1",
+                      "type": "rectangle",
+                      "width": 7.4,
+                      "x": 76.35,
+                      "y": 16.4
+                    },
+                    {
+                      "cornerRadius": 3.8,
+                      "effect": [
+                        {
+                          "blurRadius": 0.8,
+                          "color": "#2B391B32",
+                          "offsetX": 0.45,
+                          "offsetY": 0.6,
+                          "type": "drop_shadow"
+                        }
+                      ],
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.5
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0.5
+                          },
+                          "stops": [
+                            {
+                              "color": "#3541271C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#F8FFE552",
+                              "offset": 0.12
+                            },
+                            {
+                              "color": "#F4FFCB2A",
+                              "offset": 0.27
+                            },
+                            {
+                              "color": "#E7F7D209",
+                              "offset": 0.55
+                            },
+                            {
+                              "color": "#283A1A19",
+                              "offset": 0.84
+                            },
+                            {
+                              "color": "#26381842",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        },
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#FFFFFF7C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#FFFFFF00",
+                              "offset": 0.047
+                            },
+                            {
+                              "color": "#15231000",
+                              "offset": 0.93
+                            },
+                            {
+                              "color": "#1523102B",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 79,
+                      "id": "rectangle-24",
+                      "name": "防滑凸纹 · 左 2",
+                      "type": "rectangle",
+                      "width": 7.2,
+                      "x": 46.6,
+                      "y": 16.05
+                    },
+                    {
+                      "cornerRadius": 3.8,
+                      "effect": [
+                        {
+                          "blurRadius": 0.8,
+                          "color": "#2B391B32",
+                          "offsetX": 0.45,
+                          "offsetY": 0.6,
+                          "type": "drop_shadow"
+                        }
+                      ],
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.5
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0.5
+                          },
+                          "stops": [
+                            {
+                              "color": "#3541271C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#F8FFE552",
+                              "offset": 0.12
+                            },
+                            {
+                              "color": "#F4FFCB2A",
+                              "offset": 0.27
+                            },
+                            {
+                              "color": "#E7F7D209",
+                              "offset": 0.55
+                            },
+                            {
+                              "color": "#283A1A19",
+                              "offset": 0.84
+                            },
+                            {
+                              "color": "#26381842",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        },
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#FFFFFF7C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#FFFFFF00",
+                              "offset": 0.047
+                            },
+                            {
+                              "color": "#15231000",
+                              "offset": 0.93
+                            },
+                            {
+                              "color": "#1523102B",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 79,
+                      "id": "rectangle-25",
+                      "name": "防滑凸纹 · 右 2",
+                      "type": "rectangle",
+                      "width": 7.2,
+                      "x": 86.2,
+                      "y": 16.05
+                    },
+                    {
+                      "cornerRadius": 3.8,
+                      "effect": [
+                        {
+                          "blurRadius": 0.8,
+                          "color": "#2B391B32",
+                          "offsetX": 0.45,
+                          "offsetY": 0.6,
+                          "type": "drop_shadow"
+                        }
+                      ],
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.5
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0.5
+                          },
+                          "stops": [
+                            {
+                              "color": "#3541271C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#F8FFE552",
+                              "offset": 0.12
+                            },
+                            {
+                              "color": "#F4FFCB2A",
+                              "offset": 0.27
+                            },
+                            {
+                              "color": "#E7F7D209",
+                              "offset": 0.55
+                            },
+                            {
+                              "color": "#283A1A19",
+                              "offset": 0.84
+                            },
+                            {
+                              "color": "#26381842",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        },
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#FFFFFF7C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#FFFFFF00",
+                              "offset": 0.047
+                            },
+                            {
+                              "color": "#15231000",
+                              "offset": 0.93
+                            },
+                            {
+                              "color": "#1523102B",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 79,
+                      "id": "rectangle-26",
+                      "name": "防滑凸纹 · 左 3",
+                      "type": "rectangle",
+                      "width": 6.9,
+                      "x": 37.25,
+                      "y": 15.45
+                    },
+                    {
+                      "cornerRadius": 3.8,
+                      "effect": [
+                        {
+                          "blurRadius": 0.8,
+                          "color": "#2B391B32",
+                          "offsetX": 0.45,
+                          "offsetY": 0.6,
+                          "type": "drop_shadow"
+                        }
+                      ],
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.5
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0.5
+                          },
+                          "stops": [
+                            {
+                              "color": "#3541271C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#F8FFE552",
+                              "offset": 0.12
+                            },
+                            {
+                              "color": "#F4FFCB2A",
+                              "offset": 0.27
+                            },
+                            {
+                              "color": "#E7F7D209",
+                              "offset": 0.55
+                            },
+                            {
+                              "color": "#283A1A19",
+                              "offset": 0.84
+                            },
+                            {
+                              "color": "#26381842",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        },
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#FFFFFF7C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#FFFFFF00",
+                              "offset": 0.047
+                            },
+                            {
+                              "color": "#15231000",
+                              "offset": 0.93
+                            },
+                            {
+                              "color": "#1523102B",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 79,
+                      "id": "rectangle-27",
+                      "name": "防滑凸纹 · 右 3",
+                      "type": "rectangle",
+                      "width": 6.9,
+                      "x": 95.85,
+                      "y": 15.45
+                    },
+                    {
+                      "cornerRadius": 3.8,
+                      "effect": [
+                        {
+                          "blurRadius": 0.8,
+                          "color": "#2B391B32",
+                          "offsetX": 0.45,
+                          "offsetY": 0.6,
+                          "type": "drop_shadow"
+                        }
+                      ],
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.5
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0.5
+                          },
+                          "stops": [
+                            {
+                              "color": "#3541271C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#F8FFE552",
+                              "offset": 0.12
+                            },
+                            {
+                              "color": "#F4FFCB2A",
+                              "offset": 0.27
+                            },
+                            {
+                              "color": "#E7F7D209",
+                              "offset": 0.55
+                            },
+                            {
+                              "color": "#283A1A19",
+                              "offset": 0.84
+                            },
+                            {
+                              "color": "#26381842",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        },
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#FFFFFF7C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#FFFFFF00",
+                              "offset": 0.047
+                            },
+                            {
+                              "color": "#15231000",
+                              "offset": 0.93
+                            },
+                            {
+                              "color": "#1523102B",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 79,
+                      "id": "rectangle-28",
+                      "name": "防滑凸纹 · 左 4",
+                      "type": "rectangle",
+                      "width": 6.4,
+                      "x": 28.8,
+                      "y": 14.6
+                    },
+                    {
+                      "cornerRadius": 3.8,
+                      "effect": [
+                        {
+                          "blurRadius": 0.8,
+                          "color": "#2B391B32",
+                          "offsetX": 0.45,
+                          "offsetY": 0.6,
+                          "type": "drop_shadow"
+                        }
+                      ],
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.5
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0.5
+                          },
+                          "stops": [
+                            {
+                              "color": "#3541271C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#F8FFE552",
+                              "offset": 0.12
+                            },
+                            {
+                              "color": "#F4FFCB2A",
+                              "offset": 0.27
+                            },
+                            {
+                              "color": "#E7F7D209",
+                              "offset": 0.55
+                            },
+                            {
+                              "color": "#283A1A19",
+                              "offset": 0.84
+                            },
+                            {
+                              "color": "#26381842",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        },
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#FFFFFF7C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#FFFFFF00",
+                              "offset": 0.047
+                            },
+                            {
+                              "color": "#15231000",
+                              "offset": 0.93
+                            },
+                            {
+                              "color": "#1523102B",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 79,
+                      "id": "rectangle-29",
+                      "name": "防滑凸纹 · 右 4",
+                      "type": "rectangle",
+                      "width": 6.4,
+                      "x": 104.8,
+                      "y": 14.6
+                    },
+                    {
+                      "cornerRadius": 3.8,
+                      "effect": [
+                        {
+                          "blurRadius": 0.8,
+                          "color": "#2B391B32",
+                          "offsetX": 0.45,
+                          "offsetY": 0.6,
+                          "type": "drop_shadow"
+                        }
+                      ],
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.5
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0.5
+                          },
+                          "stops": [
+                            {
+                              "color": "#3541271C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#F8FFE552",
+                              "offset": 0.12
+                            },
+                            {
+                              "color": "#F4FFCB2A",
+                              "offset": 0.27
+                            },
+                            {
+                              "color": "#E7F7D209",
+                              "offset": 0.55
+                            },
+                            {
+                              "color": "#283A1A19",
+                              "offset": 0.84
+                            },
+                            {
+                              "color": "#26381842",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        },
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#FFFFFF7C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#FFFFFF00",
+                              "offset": 0.047
+                            },
+                            {
+                              "color": "#15231000",
+                              "offset": 0.93
+                            },
+                            {
+                              "color": "#1523102B",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 79,
+                      "id": "rectangle-30",
+                      "name": "防滑凸纹 · 左 5",
+                      "type": "rectangle",
+                      "width": 5.75,
+                      "x": 21.1,
+                      "y": 13.6
+                    },
+                    {
+                      "cornerRadius": 3.8,
+                      "effect": [
+                        {
+                          "blurRadius": 0.8,
+                          "color": "#2B391B32",
+                          "offsetX": 0.45,
+                          "offsetY": 0.6,
+                          "type": "drop_shadow"
+                        }
+                      ],
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.5
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0.5
+                          },
+                          "stops": [
+                            {
+                              "color": "#3541271C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#F8FFE552",
+                              "offset": 0.12
+                            },
+                            {
+                              "color": "#F4FFCB2A",
+                              "offset": 0.27
+                            },
+                            {
+                              "color": "#E7F7D209",
+                              "offset": 0.55
+                            },
+                            {
+                              "color": "#283A1A19",
+                              "offset": 0.84
+                            },
+                            {
+                              "color": "#26381842",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        },
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#FFFFFF7C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#FFFFFF00",
+                              "offset": 0.047
+                            },
+                            {
+                              "color": "#15231000",
+                              "offset": 0.93
+                            },
+                            {
+                              "color": "#1523102B",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 79,
+                      "id": "rectangle-31",
+                      "name": "防滑凸纹 · 右 5",
+                      "type": "rectangle",
+                      "width": 5.75,
+                      "x": 113.15,
+                      "y": 13.6
+                    },
+                    {
+                      "cornerRadius": 3.8,
+                      "effect": [
+                        {
+                          "blurRadius": 0.8,
+                          "color": "#2B391B32",
+                          "offsetX": 0.45,
+                          "offsetY": 0.6,
+                          "type": "drop_shadow"
+                        }
+                      ],
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.5
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0.5
+                          },
+                          "stops": [
+                            {
+                              "color": "#3541271C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#F8FFE552",
+                              "offset": 0.12
+                            },
+                            {
+                              "color": "#F4FFCB2A",
+                              "offset": 0.27
+                            },
+                            {
+                              "color": "#E7F7D209",
+                              "offset": 0.55
+                            },
+                            {
+                              "color": "#283A1A19",
+                              "offset": 0.84
+                            },
+                            {
+                              "color": "#26381842",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        },
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#FFFFFF7C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#FFFFFF00",
+                              "offset": 0.047
+                            },
+                            {
+                              "color": "#15231000",
+                              "offset": 0.93
+                            },
+                            {
+                              "color": "#1523102B",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 79,
+                      "id": "rectangle-32",
+                      "name": "防滑凸纹 · 左 6",
+                      "type": "rectangle",
+                      "width": 5,
+                      "x": 14.4,
+                      "y": 12.3
+                    },
+                    {
+                      "cornerRadius": 3.8,
+                      "effect": [
+                        {
+                          "blurRadius": 0.8,
+                          "color": "#2B391B32",
+                          "offsetX": 0.45,
+                          "offsetY": 0.6,
+                          "type": "drop_shadow"
+                        }
+                      ],
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.5
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0.5
+                          },
+                          "stops": [
+                            {
+                              "color": "#3541271C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#F8FFE552",
+                              "offset": 0.12
+                            },
+                            {
+                              "color": "#F4FFCB2A",
+                              "offset": 0.27
+                            },
+                            {
+                              "color": "#E7F7D209",
+                              "offset": 0.55
+                            },
+                            {
+                              "color": "#283A1A19",
+                              "offset": 0.84
+                            },
+                            {
+                              "color": "#26381842",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        },
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#FFFFFF7C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#FFFFFF00",
+                              "offset": 0.047
+                            },
+                            {
+                              "color": "#15231000",
+                              "offset": 0.93
+                            },
+                            {
+                              "color": "#1523102B",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 79,
+                      "id": "rectangle-33",
+                      "name": "防滑凸纹 · 右 6",
+                      "type": "rectangle",
+                      "width": 5,
+                      "x": 120.6,
+                      "y": 12.3
+                    },
+                    {
+                      "cornerRadius": 3.8,
+                      "effect": [
+                        {
+                          "blurRadius": 0.8,
+                          "color": "#2B391B32",
+                          "offsetX": 0.45,
+                          "offsetY": 0.6,
+                          "type": "drop_shadow"
+                        }
+                      ],
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.5
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0.5
+                          },
+                          "stops": [
+                            {
+                              "color": "#3541271C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#F8FFE552",
+                              "offset": 0.12
+                            },
+                            {
+                              "color": "#F4FFCB2A",
+                              "offset": 0.27
+                            },
+                            {
+                              "color": "#E7F7D209",
+                              "offset": 0.55
+                            },
+                            {
+                              "color": "#283A1A19",
+                              "offset": 0.84
+                            },
+                            {
+                              "color": "#26381842",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        },
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#FFFFFF7C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#FFFFFF00",
+                              "offset": 0.047
+                            },
+                            {
+                              "color": "#15231000",
+                              "offset": 0.93
+                            },
+                            {
+                              "color": "#1523102B",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 79,
+                      "id": "rectangle-34",
+                      "name": "防滑凸纹 · 左 7",
+                      "type": "rectangle",
+                      "width": 4,
+                      "x": 9.05,
+                      "y": 10.8
+                    },
+                    {
+                      "cornerRadius": 3.8,
+                      "effect": [
+                        {
+                          "blurRadius": 0.8,
+                          "color": "#2B391B32",
+                          "offsetX": 0.45,
+                          "offsetY": 0.6,
+                          "type": "drop_shadow"
+                        }
+                      ],
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.5
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0.5
+                          },
+                          "stops": [
+                            {
+                              "color": "#3541271C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#F8FFE552",
+                              "offset": 0.12
+                            },
+                            {
+                              "color": "#F4FFCB2A",
+                              "offset": 0.27
+                            },
+                            {
+                              "color": "#E7F7D209",
+                              "offset": 0.55
+                            },
+                            {
+                              "color": "#283A1A19",
+                              "offset": 0.84
+                            },
+                            {
+                              "color": "#26381842",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        },
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#FFFFFF7C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#FFFFFF00",
+                              "offset": 0.047
+                            },
+                            {
+                              "color": "#15231000",
+                              "offset": 0.93
+                            },
+                            {
+                              "color": "#1523102B",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 79,
+                      "id": "rectangle-35",
+                      "name": "防滑凸纹 · 右 7",
+                      "type": "rectangle",
+                      "width": 4,
+                      "x": 126.95,
+                      "y": 10.8
+                    },
+                    {
+                      "cornerRadius": 3.8,
+                      "effect": [
+                        {
+                          "blurRadius": 0.8,
+                          "color": "#2B391B32",
+                          "offsetX": 0.45,
+                          "offsetY": 0.6,
+                          "type": "drop_shadow"
+                        }
+                      ],
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.5
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0.5
+                          },
+                          "stops": [
+                            {
+                              "color": "#3541271C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#F8FFE552",
+                              "offset": 0.12
+                            },
+                            {
+                              "color": "#F4FFCB2A",
+                              "offset": 0.27
+                            },
+                            {
+                              "color": "#E7F7D209",
+                              "offset": 0.55
+                            },
+                            {
+                              "color": "#283A1A19",
+                              "offset": 0.84
+                            },
+                            {
+                              "color": "#26381842",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        },
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#FFFFFF7C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#FFFFFF00",
+                              "offset": 0.047
+                            },
+                            {
+                              "color": "#15231000",
+                              "offset": 0.93
+                            },
+                            {
+                              "color": "#1523102B",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 79,
+                      "id": "rectangle-36",
+                      "name": "防滑凸纹 · 左 8",
+                      "opacity": 0.89,
+                      "type": "rectangle",
+                      "width": 3.1,
+                      "x": 4.95,
+                      "y": 9
+                    },
+                    {
+                      "cornerRadius": 3.8,
+                      "effect": [
+                        {
+                          "blurRadius": 0.8,
+                          "color": "#2B391B32",
+                          "offsetX": 0.45,
+                          "offsetY": 0.6,
+                          "type": "drop_shadow"
+                        }
+                      ],
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.5
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0.5
+                          },
+                          "stops": [
+                            {
+                              "color": "#3541271C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#F8FFE552",
+                              "offset": 0.12
+                            },
+                            {
+                              "color": "#F4FFCB2A",
+                              "offset": 0.27
+                            },
+                            {
+                              "color": "#E7F7D209",
+                              "offset": 0.55
+                            },
+                            {
+                              "color": "#283A1A19",
+                              "offset": 0.84
+                            },
+                            {
+                              "color": "#26381842",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        },
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#FFFFFF7C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#FFFFFF00",
+                              "offset": 0.047
+                            },
+                            {
+                              "color": "#15231000",
+                              "offset": 0.93
+                            },
+                            {
+                              "color": "#1523102B",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 79,
+                      "id": "rectangle-37",
+                      "name": "防滑凸纹 · 右 8",
+                      "opacity": 0.89,
+                      "type": "rectangle",
+                      "width": 3.1,
+                      "x": 131.95,
+                      "y": 9
+                    },
+                    {
+                      "cornerRadius": 3.8,
+                      "effect": [
+                        {
+                          "blurRadius": 0.8,
+                          "color": "#2B391B32",
+                          "offsetX": 0.45,
+                          "offsetY": 0.6,
+                          "type": "drop_shadow"
+                        }
+                      ],
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.5
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0.5
+                          },
+                          "stops": [
+                            {
+                              "color": "#3541271C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#F8FFE552",
+                              "offset": 0.12
+                            },
+                            {
+                              "color": "#F4FFCB2A",
+                              "offset": 0.27
+                            },
+                            {
+                              "color": "#E7F7D209",
+                              "offset": 0.55
+                            },
+                            {
+                              "color": "#283A1A19",
+                              "offset": 0.84
+                            },
+                            {
+                              "color": "#26381842",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        },
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#FFFFFF7C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#FFFFFF00",
+                              "offset": 0.047
+                            },
+                            {
+                              "color": "#15231000",
+                              "offset": 0.93
+                            },
+                            {
+                              "color": "#1523102B",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 78.5,
+                      "id": "rectangle-38",
+                      "name": "防滑凸纹 · 左 9",
+                      "opacity": 0.75,
+                      "type": "rectangle",
+                      "width": 2.1,
+                      "x": 2.1,
+                      "y": 7.5
+                    },
+                    {
+                      "cornerRadius": 3.8,
+                      "effect": [
+                        {
+                          "blurRadius": 0.8,
+                          "color": "#2B391B32",
+                          "offsetX": 0.45,
+                          "offsetY": 0.6,
+                          "type": "drop_shadow"
+                        }
+                      ],
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.5
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0.5
+                          },
+                          "stops": [
+                            {
+                              "color": "#3541271C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#F8FFE552",
+                              "offset": 0.12
+                            },
+                            {
+                              "color": "#F4FFCB2A",
+                              "offset": 0.27
+                            },
+                            {
+                              "color": "#E7F7D209",
+                              "offset": 0.55
+                            },
+                            {
+                              "color": "#283A1A19",
+                              "offset": 0.84
+                            },
+                            {
+                              "color": "#26381842",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        },
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#FFFFFF7C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#FFFFFF00",
+                              "offset": 0.047
+                            },
+                            {
+                              "color": "#15231000",
+                              "offset": 0.93
+                            },
+                            {
+                              "color": "#1523102B",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 78.5,
+                      "id": "rectangle-39",
+                      "name": "防滑凸纹 · 右 9",
+                      "opacity": 0.75,
+                      "type": "rectangle",
+                      "width": 2.1,
+                      "x": 135.8,
+                      "y": 7.5
+                    },
+                    {
+                      "cornerRadius": 3.8,
+                      "effect": [
+                        {
+                          "blurRadius": 0.8,
+                          "color": "#2B391B32",
+                          "offsetX": 0.45,
+                          "offsetY": 0.6,
+                          "type": "drop_shadow"
+                        }
+                      ],
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.5
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0.5
+                          },
+                          "stops": [
+                            {
+                              "color": "#3541271C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#F8FFE552",
+                              "offset": 0.12
+                            },
+                            {
+                              "color": "#F4FFCB2A",
+                              "offset": 0.27
+                            },
+                            {
+                              "color": "#E7F7D209",
+                              "offset": 0.55
+                            },
+                            {
+                              "color": "#283A1A19",
+                              "offset": 0.84
+                            },
+                            {
+                              "color": "#26381842",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        },
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#FFFFFF7C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#FFFFFF00",
+                              "offset": 0.047
+                            },
+                            {
+                              "color": "#15231000",
+                              "offset": 0.93
+                            },
+                            {
+                              "color": "#1523102B",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 78.5,
+                      "id": "rectangle-40",
+                      "name": "防滑凸纹 · 左边缘",
+                      "opacity": 0.58,
+                      "type": "rectangle",
+                      "width": 1.2,
+                      "x": 0.3,
+                      "y": 5.25
+                    },
+                    {
+                      "cornerRadius": 3.8,
+                      "effect": [
+                        {
+                          "blurRadius": 0.8,
+                          "color": "#2B391B32",
+                          "offsetX": 0.45,
+                          "offsetY": 0.6,
+                          "type": "drop_shadow"
+                        }
+                      ],
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.5
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0.5
+                          },
+                          "stops": [
+                            {
+                              "color": "#3541271C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#F8FFE552",
+                              "offset": 0.12
+                            },
+                            {
+                              "color": "#F4FFCB2A",
+                              "offset": 0.27
+                            },
+                            {
+                              "color": "#E7F7D209",
+                              "offset": 0.55
+                            },
+                            {
+                              "color": "#283A1A19",
+                              "offset": 0.84
+                            },
+                            {
+                              "color": "#26381842",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        },
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#FFFFFF7C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#FFFFFF00",
+                              "offset": 0.047
+                            },
+                            {
+                              "color": "#15231000",
+                              "offset": 0.93
+                            },
+                            {
+                              "color": "#1523102B",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 78.5,
+                      "id": "rectangle-41",
+                      "name": "防滑凸纹 · 右边缘",
+                      "opacity": 0.58,
+                      "type": "rectangle",
+                      "width": 1.2,
+                      "x": 138.5,
+                      "y": 5.25
+                    }
+                  ],
+                  "height": 102,
+                  "id": "frame-18",
+                  "layout": "none",
+                  "name": "竖纹防滑硅胶杯套",
+                  "type": "frame",
+                  "width": 140,
+                  "x": 1,
+                  "y": 165
+                },
+                {
+                  "children": [
+                    {
+                      "effect": [
+                        {
+                          "radius": 3,
+                          "type": "layer_blur"
+                        }
+                      ],
+                      "fill": [
+                        {
+                          "color": "#23391F75",
+                          "type": "color"
+                        }
+                      ],
+                      "height": 26,
+                      "id": "ellipse-9",
+                      "name": "杯盖落影",
+                      "type": "ellipse",
+                      "width": 138,
+                      "x": 2,
+                      "y": 39
+                    },
+                    {
+                      "cornerRadius": 2,
+                      "fill": [
+                        {
+                          "color": "#35422A",
+                          "type": "color"
+                        }
+                      ],
+                      "height": 14,
+                      "id": "rectangle-8",
+                      "name": "密封环侧壁",
+                      "type": "rectangle",
+                      "width": 138,
+                      "x": 2,
+                      "y": 37
+                    },
+                    {
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#384831",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#738061",
+                              "offset": 0.2
+                            },
+                            {
+                              "color": "#556445",
+                              "offset": 0.47
+                            },
+                            {
+                              "color": "#344229",
+                              "offset": 0.78
+                            },
+                            {
+                              "color": "#2B391F",
+                              "offset": 0.93
+                            },
+                            {
+                              "color": "#445134",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 26,
+                      "id": "ellipse-10",
+                      "name": "深橄榄色密封环",
+                      "type": "ellipse",
+                      "width": 138,
+                      "x": 2,
+                      "y": 37
+                    },
+                    {
+                      "cornerRadius": [
+                        1,
+                        1,
+                        3,
+                        3
+                      ],
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#6B7C5E",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#94A986",
+                              "offset": 0.03
+                            },
+                            {
+                              "color": "#C3D2AE",
+                              "offset": 0.13
+                            },
+                            {
+                              "color": "#D4E1C4",
+                              "offset": 0.25
+                            },
+                            {
+                              "color": "#BECEAA",
+                              "offset": 0.44
+                            },
+                            {
+                              "color": "#A1B58D",
+                              "offset": 0.64
+                            },
+                            {
+                              "color": "#79926B",
+                              "offset": 0.82
+                            },
+                            {
+                              "color": "#708460",
+                              "offset": 0.94
+                            },
+                            {
+                              "color": "#879C76",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 31,
+                      "id": "rectangle-9",
+                      "name": "杯盖外沿",
+                      "type": "rectangle",
+                      "width": 142,
+                      "x": 0,
+                      "y": 16
+                    },
+                    {
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#6B7C5E",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#94A986",
+                              "offset": 0.03
+                            },
+                            {
+                              "color": "#C3D2AE",
+                              "offset": 0.13
+                            },
+                            {
+                              "color": "#D4E1C4",
+                              "offset": 0.25
+                            },
+                            {
+                              "color": "#BECEAA",
+                              "offset": 0.44
+                            },
+                            {
+                              "color": "#A1B58D",
+                              "offset": 0.64
+                            },
+                            {
+                              "color": "#79926B",
+                              "offset": 0.82
+                            },
+                            {
+                              "color": "#708460",
+                              "offset": 0.94
+                            },
+                            {
+                              "color": "#879C76",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        },
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#344D1900",
+                              "offset": 0.56
+                            },
+                            {
+                              "color": "#6275501F",
+                              "offset": 0.92
+                            },
+                            {
+                              "color": "#1B300E61",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 28,
+                      "id": "ellipse-11",
+                      "name": "杯盖下缘弧面",
+                      "type": "ellipse",
+                      "width": 142,
+                      "x": 0,
+                      "y": 31
+                    },
+                    {
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 0.84,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0.11,
+                            "y": 0.35
+                          },
+                          "stops": [
+                            {
+                              "color": "#EFF5E2",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#DCE6CD",
+                              "offset": 0.42
+                            },
+                            {
+                              "color": "#BFCCAC",
+                              "offset": 0.82
+                            },
+                            {
+                              "color": "#879B76",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 30,
+                      "id": "ellipse-12",
+                      "name": "杯盖顶面圆弧倒角",
+                      "type": "ellipse",
+                      "width": 142,
+                      "x": 0,
+                      "y": 2
+                    },
+                    {
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#77896B",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#9BAC85",
+                              "offset": 0.28
+                            },
+                            {
+                              "color": "#C7D2B1",
+                              "offset": 0.55
+                            },
+                            {
+                              "color": "#DAE3C8",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 24,
+                      "id": "ellipse-13",
+                      "name": "杯盖内侧凹面",
+                      "stroke": {
+                        "alignment": "inner",
+                        "fill": [
+                          {
+                            "color": "#F8FBEDB8",
+                            "type": "color"
+                          }
+                        ],
+                        "width": 0.9
+                      },
+                      "type": "ellipse",
+                      "width": 128,
+                      "x": 7,
+                      "y": 4
+                    },
+                    {
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 0.3,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#738265",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#99AC88",
+                              "offset": 0.4
+                            },
+                            {
+                              "color": "#F2F6E4",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 15.3,
+                      "id": "ellipse-23",
+                      "name": "滑盖饮口外沿",
+                      "type": "ellipse",
+                      "width": 108,
+                      "x": 15,
+                      "y": 9
+                    },
+                    {
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.5
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0.1,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#44513A",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#586849",
+                              "offset": 0.24
+                            },
+                            {
+                              "color": "#3A492C",
+                              "offset": 0.75
+                            },
+                            {
+                              "color": "#778561",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 13,
+                      "id": "ellipse-24",
+                      "name": "滑盖密封底座",
+                      "type": "ellipse",
+                      "width": 106,
+                      "x": 16,
+                      "y": 9.8
+                    },
+                    {
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#0D170C",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#242F1B",
+                              "offset": 0.8
+                            },
+                            {
+                              "color": "#515E42",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 6,
+                      "id": "ellipse-25",
+                      "name": "椭圆直饮口",
+                      "type": "ellipse",
+                      "width": 26,
+                      "x": 20,
+                      "y": 13
+                    },
+                    {
+                      "cornerRadius": 6,
+                      "effect": [
+                        {
+                          "radius": 2,
+                          "type": "layer_blur"
+                        }
+                      ],
+                      "fill": [
+                        {
+                          "color": "#1A240E99",
+                          "type": "color"
+                        }
+                      ],
+                      "height": 12,
+                      "id": "rectangle-42",
+                      "name": "滑块在杯盖上的投影",
+                      "type": "rectangle",
+                      "width": 78,
+                      "x": 44,
+                      "y": 10.5
+                    },
+                    {
+                      "cornerRadius": 6,
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.15
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0.02,
+                            "y": 0.1
+                          },
+                          "stops": [
+                            {
+                              "color": "#B6C79F",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#A6BC91",
+                              "offset": 0.15
+                            },
+                            {
+                              "color": "#9CB284",
+                              "offset": 0.42
+                            },
+                            {
+                              "color": "#667D57",
+                              "offset": 0.92
+                            },
+                            {
+                              "color": "#4D6242",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 12,
+                      "id": "rectangle-43",
+                      "name": "滑盖拨片边缘",
+                      "type": "rectangle",
+                      "width": 77,
+                      "x": 43,
+                      "y": 7.5
+                    },
+                    {
+                      "cornerRadius": 5.5,
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.12
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0.08,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#F1F6E6",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#DBE7CB",
+                              "offset": 0.33
+                            },
+                            {
+                              "color": "#C3D2AE",
+                              "offset": 0.78
+                            },
+                            {
+                              "color": "#A9BC97",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 11,
+                      "id": "rectangle-44",
+                      "name": "滑盖拨片上表面",
+                      "stroke": {
+                        "alignment": "inner",
+                        "fill": [
+                          {
+                            "color": "#FFFFFF70",
+                            "type": "color"
+                          }
+                        ],
+                        "width": 0.6
+                      },
+                      "type": "rectangle",
+                      "width": 77,
+                      "x": 43,
+                      "y": 5
+                    },
+                    {
+                      "cornerRadius": 5.5,
+                      "effect": [
+                        {
+                          "blurRadius": 2,
+                          "color": "#2D38204F",
+                          "offsetX": 1.6,
+                          "offsetY": 1.2,
+                          "type": "drop_shadow"
+                        }
+                      ],
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 0.91,
+                            "y": 0.6
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0.04,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#C2D7AA",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#94B082",
+                              "offset": 0.3
+                            },
+                            {
+                              "color": "#748C64",
+                              "offset": 0.8
+                            },
+                            {
+                              "color": "#688257",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 12,
+                      "id": "rectangle-45",
+                      "name": "拨片指托",
+                      "type": "rectangle",
+                      "width": 25,
+                      "x": 81,
+                      "y": 1.5
+                    },
+                    {
+                      "cornerRadius": 4,
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 0.95,
+                            "y": 0.08
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0.1,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#DCEACD",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#A7BE95",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 8,
+                      "id": "rectangle-46",
+                      "name": "指托受光面",
+                      "stroke": {
+                        "alignment": "inner",
+                        "fill": [
+                          {
+                            "color": "#E9F7D8",
+                            "type": "color"
+                          }
+                        ],
+                        "width": 0.65
+                      },
+                      "type": "rectangle",
+                      "width": 24.5,
+                      "x": 81.25,
+                      "y": 0
+                    },
+                    {
+                      "cornerRadius": 1,
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.4
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0.4
+                          },
+                          "stops": [
+                            {
+                              "color": "#738964",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#E4EDCE",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 4.6,
+                      "id": "rectangle-47",
+                      "name": "指托防滑槽 · 一",
+                      "type": "rectangle",
+                      "width": 1.7,
+                      "x": 86,
+                      "y": 1.5
+                    },
+                    {
+                      "fill": [
+                        {
+                          "color": "#E98139",
+                          "type": "color"
+                        }
+                      ],
+                      "height": 2.8,
+                      "id": "ellipse-26",
+                      "name": "拨片开合方向指示点",
+                      "type": "ellipse",
+                      "width": 6.5,
+                      "x": 51.5,
+                      "y": 8.9
+                    },
+                    {
+                      "cornerRadius": 1,
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.4
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0.4
+                          },
+                          "stops": [
+                            {
+                              "color": "#738964",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#E4EDCE",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 4.6,
+                      "id": "rectangle-48",
+                      "name": "指托防滑槽 · 二",
+                      "type": "rectangle",
+                      "width": 1.7,
+                      "x": 90.4,
+                      "y": 1.5
+                    },
+                    {
+                      "cornerRadius": 1,
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.4
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0.4
+                          },
+                          "stops": [
+                            {
+                              "color": "#738964",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#E4EDCE",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 4.6,
+                      "id": "rectangle-49",
+                      "name": "指托防滑槽 · 三",
+                      "type": "rectangle",
+                      "width": 1.7,
+                      "x": 94.8,
+                      "y": 1.5
+                    },
+                    {
+                      "cornerRadius": 1,
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 0.4
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0.4
+                          },
+                          "stops": [
+                            {
+                              "color": "#738964",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#E4EDCE",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 4.6,
+                      "id": "rectangle-50",
+                      "name": "指托防滑槽 · 四",
+                      "type": "rectangle",
+                      "width": 1.7,
+                      "x": 99.2,
+                      "y": 1.5
+                    }
+                  ],
+                  "height": 65,
+                  "id": "frame-19",
+                  "layout": "none",
+                  "name": "防漏杯盖与饮口",
+                  "type": "frame",
+                  "width": 142,
+                  "x": 0,
+                  "y": 0
+                },
+                {
+                  "children": [
+                    {
+                      "cornerRadius": 5,
+                      "effect": [
+                        {
+                          "blurRadius": 1.9,
+                          "color": "#3543258F",
+                          "offsetX": -0.3,
+                          "offsetY": 1.1,
+                          "type": "drop_shadow"
+                        }
+                      ],
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 0,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#BBCBA4",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#92A780",
+                              "offset": 0.19
+                            },
+                            {
+                              "color": "#627950",
+                              "offset": 0.66
+                            },
+                            {
+                              "color": "#394B2D",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 16,
+                      "id": "rectangle-21",
+                      "name": "杯盖提带铰座",
+                      "rotation": -7,
+                      "type": "rectangle",
+                      "width": 18,
+                      "x": 1,
+                      "y": 0.5
+                    },
+                    {
+                      "fill": [
+                        {
+                          "color": "#38452E",
+                          "type": "color"
+                        }
+                      ],
+                      "height": 13.7,
+                      "id": "ellipse-20",
+                      "name": "手提带转轴凹槽",
+                      "type": "ellipse",
+                      "width": 11.6,
+                      "x": 6,
+                      "y": 1.8
+                    },
+                    {
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 0.8,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0.08,
+                            "y": 0.02
+                          },
+                          "stops": [
+                            {
+                              "color": "#FFCA87",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#FF9E50",
+                              "offset": 0.38
+                            },
+                            {
+                              "color": "#C35519",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 11.8,
+                      "id": "ellipse-21",
+                      "name": "手提带固定扣",
+                      "type": "ellipse",
+                      "width": 9.7,
+                      "x": 7.5,
+                      "y": 2.6
+                    },
+                    {
+                      "fill": [
+                        {
+                          "end": {
+                            "x": 1,
+                            "y": 1
+                          },
+                          "gradientType": "linear",
+                          "start": {
+                            "x": 0,
+                            "y": 0
+                          },
+                          "stops": [
+                            {
+                              "color": "#F4EBD6",
+                              "offset": 0
+                            },
+                            {
+                              "color": "#CCBF98",
+                              "offset": 0.5
+                            },
+                            {
+                              "color": "#564932",
+                              "offset": 1
+                            }
+                          ],
+                          "type": "gradient"
+                        }
+                      ],
+                      "height": 5,
+                      "id": "ellipse-22",
+                      "name": "固定扣磨砂钢钉",
+                      "type": "ellipse",
+                      "width": 4,
+                      "x": 10.5,
+                      "y": 5.8
+                    }
+                  ],
+                  "height": 22,
+                  "id": "frame-20",
+                  "layout": "none",
+                  "name": "提带连接件",
+                  "type": "frame",
+                  "width": 22,
+                  "x": 130,
+                  "y": 41
+                }
+              ],
+              "height": 267,
+              "id": "frame-6",
+              "layout": "none",
+              "name": "鼠尾草绿 · 500 mL 随行杯",
+              "rotation": 10,
+              "type": "frame",
+              "width": 142,
+              "x": 111,
+              "y": 67
+            },
+            {
+              "alignItems": "center",
+              "children": [
+                {
+                  "fill": [
+                    {
+                      "color": "#171A16",
+                      "type": "color"
+                    }
+                  ],
+                  "id": "text-1",
+                  "name": "系统时间",
+                  "textStyle": {
+                    "content": "9:41",
+                    "fontFamily": "Inter",
+                    "fontSize": 15,
+                    "fontWeight": 650,
+                    "letterSpacing": -0.35,
+                    "lineHeight": 1.2
+                  },
+                  "type": "text"
+                },
+                {
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "alignItems": "end",
+                      "children": [
+                        {
+                          "cornerRadius": 0.85,
+                          "fill": [
+                            {
+                              "color": "#171A16",
+                              "type": "color"
+                            }
+                          ],
+                          "height": 4,
+                          "id": "rectangle-12",
+                          "name": "第一级信号",
+                          "type": "rectangle",
+                          "width": 3
+                        },
+                        {
+                          "cornerRadius": 0.85,
+                          "fill": [
+                            {
+                              "color": "#171A16",
+                              "type": "color"
+                            }
+                          ],
+                          "height": 6.3,
+                          "id": "rectangle-13",
+                          "name": "第二级信号",
+                          "type": "rectangle",
+                          "width": 3
+                        },
+                        {
+                          "cornerRadius": 0.85,
+                          "fill": [
+                            {
+                              "color": "#171A16",
+                              "type": "color"
+                            }
+                          ],
+                          "height": 8.6,
+                          "id": "rectangle-14",
+                          "name": "第三级信号",
+                          "type": "rectangle",
+                          "width": 3
+                        },
+                        {
+                          "cornerRadius": 0.85,
+                          "fill": [
+                            {
+                              "color": "#171A16",
+                              "type": "color"
+                            }
+                          ],
+                          "height": 11,
+                          "id": "rectangle-15",
+                          "name": "第四级信号",
+                          "type": "rectangle",
+                          "width": 3
+                        }
+                      ],
+                      "gap": 1.5,
+                      "height": 11,
+                      "id": "frame-34",
+                      "layout": "horizontal",
+                      "name": "移动信号强度",
+                      "type": "frame",
+                      "width": 17
+                    },
+                    {
+                      "fill": [
+                        {
+                          "color": "#171A16",
+                          "type": "color"
+                        }
+                      ],
+                      "height": 17,
+                      "icon": "wifi",
+                      "id": "icon-1",
+                      "library": "lucide",
+                      "name": "无线网络",
+                      "type": "icon",
+                      "width": 17
+                    },
+                    {
+                      "children": [
+                        {
+                          "cornerRadius": 3.5,
+                          "height": 12,
+                          "id": "rectangle-16",
+                          "name": "电池轮廓",
+                          "stroke": {
+                            "alignment": "inner",
+                            "fill": [
+                              {
+                                "color": "#171A167F",
+                                "type": "color"
+                              }
+                            ],
+                            "width": 1
+                          },
+                          "type": "rectangle",
+                          "width": 23,
+                          "x": 0,
+                          "y": 0
+                        },
+                        {
+                          "cornerRadius": 1,
+                          "fill": [
+                            {
+                              "color": "#171A168F",
+                              "type": "color"
+                            }
+                          ],
+                          "height": 3.8,
+                          "id": "rectangle-17",
+                          "name": "电池端点",
+                          "type": "rectangle",
+                          "width": 1.5,
+                          "x": 24,
+                          "y": 4.1
+                        },
+                        {
+                          "cornerRadius": 1.7,
+                          "fill": [
+                            {
+                              "color": "#171A16",
+                              "type": "color"
+                            }
+                          ],
+                          "height": 8,
+                          "id": "rectangle-18",
+                          "name": "剩余电量",
+                          "type": "rectangle",
+                          "width": 19,
+                          "x": 2,
+                          "y": 2
+                        }
+                      ],
+                      "height": 12,
+                      "id": "frame-35",
+                      "layout": "none",
+                      "name": "电池状态",
+                      "type": "frame",
+                      "width": 26
+                    }
+                  ],
+                  "gap": 6,
+                  "height": 18,
+                  "id": "frame-21",
+                  "layout": "horizontal",
+                  "name": "信号、无线网与电量",
+                  "type": "frame",
+                  "width": "fit_content"
+                }
+              ],
+              "height": 44,
+              "id": "frame-7",
+              "justifyContent": "space_between",
+              "layout": "horizontal",
+              "name": "手机状态栏",
+              "padding": [
+                0,
+                26,
+                0,
+                32
+              ],
+              "type": "frame",
+              "width": 390,
+              "x": 0,
+              "y": 0
+            },
+            {
+              "alignItems": "center",
+              "children": [
+                {
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "fill": [
+                        {
+                          "color": "#22281F",
+                          "type": "color"
+                        }
+                      ],
+                      "height": 23,
+                      "icon": "chevron-left",
+                      "id": "icon-2",
+                      "library": "lucide",
+                      "name": "返回箭头",
+                      "type": "icon",
+                      "width": 23
+                    }
+                  ],
+                  "cornerRadius": 19,
+                  "fill": [
+                    {
+                      "color": "#FFFFFFD6",
+                      "type": "color"
+                    }
+                  ],
+                  "height": 38,
+                  "id": "frame-22",
+                  "justifyContent": "center",
+                  "layout": "horizontal",
+                  "name": "返回上一页",
+                  "type": "frame",
+                  "width": 38
+                },
+                {
+                  "children": [
+                    {
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "fill": [
+                            {
+                              "color": "#22281F",
+                              "type": "color"
+                            }
+                          ],
+                          "height": 19,
+                          "icon": "share",
+                          "id": "icon-8",
+                          "library": "lucide",
+                          "name": "分享图标",
+                          "type": "icon",
+                          "width": 19
+                        }
+                      ],
+                      "cornerRadius": 19,
+                      "fill": [
+                        {
+                          "color": "#FFFFFFD6",
+                          "type": "color"
+                        }
+                      ],
+                      "height": 38,
+                      "id": "frame-36",
+                      "justifyContent": "center",
+                      "layout": "horizontal",
+                      "name": "分享商品",
+                      "type": "frame",
+                      "width": 38
+                    },
+                    {
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "fill": [
+                            {
+                              "color": "#22281F",
+                              "type": "color"
+                            }
+                          ],
+                          "height": 19,
+                          "icon": "shopping-bag",
+                          "id": "icon-9",
+                          "library": "lucide",
+                          "name": "购物袋图标",
+                          "type": "icon",
+                          "width": 19
+                        }
+                      ],
+                      "cornerRadius": 19,
+                      "fill": [
+                        {
+                          "color": "#FFFFFFD6",
+                          "type": "color"
+                        }
+                      ],
+                      "height": 38,
+                      "id": "frame-37",
+                      "justifyContent": "center",
+                      "layout": "horizontal",
+                      "name": "查看购物袋",
+                      "type": "frame",
+                      "width": 38
+                    }
+                  ],
+                  "gap": 10,
+                  "height": 38,
+                  "id": "frame-23",
+                  "layout": "horizontal",
+                  "name": "商品快捷操作",
+                  "type": "frame",
+                  "width": "fit_content"
+                }
+              ],
+              "height": 38,
+              "id": "frame-8",
+              "justifyContent": "space_between",
+              "layout": "horizontal",
+              "name": "返回、分享与购物袋",
+              "padding": [
+                0,
+                18
+              ],
+              "type": "frame",
+              "width": 390,
+              "x": 0,
+              "y": 49
+            },
+            {
+              "alignItems": "center",
+              "children": [
+                {
+                  "cornerRadius": 3,
+                  "fill": [
+                    {
+                      "color": "#465945",
+                      "type": "color"
+                    }
+                  ],
+                  "height": 5,
+                  "id": "rectangle-4",
+                  "name": "当前图片位置",
+                  "type": "rectangle",
+                  "width": 18
+                },
+                {
+                  "fill": [
+                    {
+                      "color": "#C4C4B8",
+                      "type": "color"
+                    }
+                  ],
+                  "height": 5,
+                  "id": "ellipse-3",
+                  "name": "第二张图片",
+                  "type": "ellipse",
+                  "width": 5
+                },
+                {
+                  "fill": [
+                    {
+                      "color": "#C4C4B8",
+                      "type": "color"
+                    }
+                  ],
+                  "height": 5,
+                  "id": "ellipse-4",
+                  "name": "第三张图片",
+                  "type": "ellipse",
+                  "width": 5
+                },
+                {
+                  "fill": [
+                    {
+                      "color": "#C4C4B8",
+                      "type": "color"
+                    }
+                  ],
+                  "height": 5,
+                  "id": "ellipse-5",
+                  "name": "第四张图片",
+                  "type": "ellipse",
+                  "width": 5
+                },
+                {
+                  "fill": [
+                    {
+                      "color": "#C4C4B8",
+                      "type": "color"
+                    }
+                  ],
+                  "height": 5,
+                  "id": "ellipse-6",
+                  "name": "第五张图片",
+                  "type": "ellipse",
+                  "width": 5
+                }
+              ],
+              "gap": 5,
+              "height": 6,
+              "id": "frame-9",
+              "justifyContent": "center",
+              "layout": "horizontal",
+              "name": "商品相册 · 第一张",
+              "type": "frame",
+              "width": 390,
+              "x": 0,
+              "y": 363
+            }
+          ],
+          "clip": true,
+          "fill": [
+            {
+              "end": {
+                "x": 0.94,
+                "y": 0.84
+              },
+              "gradientType": "linear",
+              "start": {
+                "x": 0.04,
+                "y": 0
+              },
+              "stops": [
+                {
+                  "color": "#DFDACF",
+                  "offset": 0
+                },
+                {
+                  "color": "#F7F5EB",
+                  "offset": 0.32
+                },
+                {
+                  "color": "#F4F1E7",
+                  "offset": 0.65
+                },
+                {
+                  "color": "#E5E0D5",
+                  "offset": 1
+                }
+              ],
+              "type": "gradient"
+            },
+            {
+              "end": {
+                "x": 0,
+                "y": 1
+              },
+              "gradientType": "linear",
+              "start": {
+                "x": 0,
+                "y": 0.72
+              },
+              "stops": [
+                {
+                  "color": "#EDEAE200",
+                  "offset": 0
+                },
+                {
+                  "color": "#EDEAE2",
+                  "offset": 1
+                }
+              ],
+              "type": "gradient"
+            }
+          ],
+          "height": 386,
+          "id": "frame-2",
+          "layout": "none",
+          "name": "随行杯主图与相册导航",
+          "type": "frame",
+          "width": "fill_container"
+        },
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "fill": [
+                        {
+                          "color": "#1A211C",
+                          "type": "color"
+                        }
+                      ],
+                      "id": "text-5",
+                      "name": "随行杯商品名",
+                      "textStyle": {
+                        "content": "Mori 漫游保温随行杯",
+                        "fontSize": 22,
+                        "fontWeight": 700,
+                        "letterSpacing": -0.2,
+                        "lineHeight": 1.4,
+                        "textGrowth": "fixed-width",
+                        "width": "fill_container"
+                      },
+                      "type": "text"
+                    },
+                    {
+                      "fill": [
+                        {
+                          "color": "#333A33",
+                          "type": "color"
+                        }
+                      ],
+                      "height": 23,
+                      "icon": "heart",
+                      "id": "icon-3",
+                      "library": "lucide",
+                      "name": "收藏商品",
+                      "type": "icon",
+                      "width": 23
+                    }
+                  ],
+                  "gap": 12,
+                  "height": "fit_content",
+                  "id": "frame-24",
+                  "layout": "horizontal",
+                  "name": "商品名和收藏入口",
+                  "type": "frame",
+                  "width": "fill_container"
+                },
+                {
+                  "fill": [
+                    {
+                      "color": "#656E62",
+                      "type": "color"
+                    }
+                  ],
+                  "id": "text-2",
+                  "name": "材质与保温防漏性能",
+                  "textStyle": {
+                    "content": "316L 不锈钢内胆  ·  6 小时保温  ·  360° 防漏",
+                    "fontSize": 13,
+                    "fontWeight": 400,
+                    "lineHeight": 1.4,
+                    "textGrowth": "fixed-width",
+                    "width": "fill_container"
+                  },
+                  "type": "text"
+                },
+                {
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "fill": [
+                            {
+                              "color": "#233E2C",
+                              "type": "color"
+                            }
+                          ],
+                          "id": "text-13",
+                          "layoutOffset": {
+                            "y": 3
+                          },
+                          "name": "人民币符号",
+                          "textStyle": {
+                            "content": "¥",
+                            "fontFamily": "Inter",
+                            "fontSize": 18,
+                            "fontWeight": 700,
+                            "lineHeight": 1.2,
+                            "textGrowth": "fixed-width",
+                            "width": 12
+                          },
+                          "type": "text"
+                        },
+                        {
+                          "fill": [
+                            {
+                              "color": "#233E2C",
+                              "type": "color"
+                            }
+                          ],
+                          "id": "text-14",
+                          "name": "当前售价",
+                          "textStyle": {
+                            "content": "169",
+                            "fontFamily": "Inter",
+                            "fontSize": 30,
+                            "fontWeight": 720,
+                            "letterSpacing": -1,
+                            "lineHeight": 1.2,
+                            "textAlign": "center",
+                            "textGrowth": "fixed-width",
+                            "width": 54
+                          },
+                          "type": "text"
+                        },
+                        {
+                          "children": [
+                            {
+                              "fill": [
+                                {
+                                  "color": "#929990",
+                                  "type": "color"
+                                }
+                              ],
+                              "id": "text-22",
+                              "name": "原价金额",
+                              "textStyle": {
+                                "content": "¥199",
+                                "fontFamily": "Inter",
+                                "fontSize": 14,
+                                "fontWeight": 400,
+                                "lineHeight": 1.4,
+                                "textAlign": "center",
+                                "textGrowth": "fixed-width",
+                                "width": 38
+                              },
+                              "type": "text",
+                              "x": 5,
+                              "y": 0
+                            },
+                            {
+                              "fill": [
+                                {
+                                  "color": "#929990",
+                                  "type": "color"
+                                }
+                              ],
+                              "height": 1,
+                              "id": "rectangle-19",
+                              "name": "原价删除线",
+                              "type": "rectangle",
+                              "width": 36,
+                              "x": 6,
+                              "y": 10.4
+                            }
+                          ],
+                          "height": 20,
+                          "id": "frame-49",
+                          "layout": "none",
+                          "layoutOffset": {
+                            "y": 3.5
+                          },
+                          "name": "划线原价",
+                          "type": "frame",
+                          "width": 48
+                        }
+                      ],
+                      "gap": 2,
+                      "height": "fit_content",
+                      "id": "frame-38",
+                      "layout": "horizontal",
+                      "name": "人民币售价与原价",
+                      "type": "frame",
+                      "width": "fit_content"
+                    },
+                    {
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "fill": [
+                            {
+                              "color": "#E59639",
+                              "type": "color"
+                            }
+                          ],
+                          "id": "text-15",
+                          "name": "评分星标",
+                          "textStyle": {
+                            "content": "★",
+                            "fontSize": 16,
+                            "lineHeight": 1.25,
+                            "textAlign": "center",
+                            "textGrowth": "fixed-width",
+                            "width": 17
+                          },
+                          "type": "text"
+                        },
+                        {
+                          "fill": [
+                            {
+                              "color": "#343C34",
+                              "type": "color"
+                            }
+                          ],
+                          "id": "text-16",
+                          "name": "平均评分",
+                          "textStyle": {
+                            "content": "4.9",
+                            "fontFamily": "Inter",
+                            "fontSize": 14,
+                            "fontWeight": 650,
+                            "lineHeight": 1.4,
+                            "textAlign": "center",
+                            "textGrowth": "fixed-width",
+                            "width": 23
+                          },
+                          "type": "text"
+                        },
+                        {
+                          "fill": [
+                            {
+                              "color": "#797E77",
+                              "type": "color"
+                            }
+                          ],
+                          "id": "text-17",
+                          "name": "商品评价数",
+                          "textStyle": {
+                            "content": "(286 条评价)",
+                            "fontSize": 12,
+                            "lineHeight": 1.5,
+                            "textAlign": "center",
+                            "textGrowth": "fixed-width",
+                            "width": 73
+                          },
+                          "type": "text"
+                        },
+                        {
+                          "fill": [
+                            {
+                              "color": "#82887F",
+                              "type": "color"
+                            }
+                          ],
+                          "height": 14,
+                          "icon": "chevron-right",
+                          "id": "icon-10",
+                          "library": "lucide",
+                          "name": "进入评价列表",
+                          "type": "icon",
+                          "width": 14
+                        }
+                      ],
+                      "gap": 5,
+                      "height": "fit_content",
+                      "id": "frame-39",
+                      "layout": "horizontal",
+                      "name": "查看商品评价",
+                      "type": "frame",
+                      "width": "fit_content"
+                    }
+                  ],
+                  "height": "fit_content",
+                  "id": "frame-25",
+                  "justifyContent": "space_between",
+                  "layout": "horizontal",
+                  "name": "价格与用户评分",
+                  "padding": [
+                    4,
+                    0,
+                    0,
+                    0
+                  ],
+                  "type": "frame",
+                  "width": "fill_container"
+                }
+              ],
+              "gap": 5,
+              "height": "fit_content",
+              "id": "frame-10",
+              "layout": "vertical",
+              "name": "商品名称、卖点与价格",
+              "padding": [
+                0,
+                0,
+                15,
+                0
+              ],
+              "type": "frame",
+              "width": "fill_container"
+            },
+            {
+              "fill": [
+                {
+                  "color": "#EDEDE9",
+                  "type": "color"
+                }
+              ],
+              "height": 1,
+              "id": "rectangle-1",
+              "name": "规格分隔线",
+              "type": "rectangle",
+              "width": "fill_container"
+            },
+            {
+              "children": [
+                {
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "fill": [
+                        {
+                          "color": "#202720",
+                          "type": "color"
+                        }
+                      ],
+                      "id": "text-6",
+                      "name": "颜色选项标题",
+                      "textStyle": {
+                        "content": "颜色",
+                        "fontSize": 15,
+                        "fontWeight": 650,
+                        "lineHeight": 1.4
+                      },
+                      "type": "text"
+                    },
+                    {
+                      "fill": [
+                        {
+                          "color": "#656E62",
+                          "type": "color"
+                        }
+                      ],
+                      "id": "text-7",
+                      "name": "当前颜色",
+                      "textStyle": {
+                        "content": "鼠尾草绿",
+                        "fontSize": 14,
+                        "fontWeight": 400,
+                        "lineHeight": 1.45,
+                        "textGrowth": "fixed-width",
+                        "width": "fill_container"
+                      },
+                      "type": "text"
+                    }
+                  ],
+                  "gap": 12,
+                  "height": "fit_content",
+                  "id": "frame-26",
+                  "layout": "horizontal",
+                  "name": "颜色与已选颜色名称",
+                  "type": "frame",
+                  "width": "fill_container"
+                },
+                {
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "fill": [
+                                {
+                                  "color": "#FFFFFF",
+                                  "type": "color"
+                                }
+                              ],
+                              "height": 19,
+                              "icon": "check",
+                              "id": "icon-13",
+                              "library": "lucide",
+                              "name": "颜色已选",
+                              "type": "icon",
+                              "width": 19
+                            }
+                          ],
+                          "cornerRadius": 17,
+                          "fill": [
+                            {
+                              "end": {
+                                "x": 0.88,
+                                "y": 1
+                              },
+                              "gradientType": "linear",
+                              "start": {
+                                "x": 0.2,
+                                "y": 0
+                              },
+                              "stops": [
+                                {
+                                  "color": "#BBCAA7",
+                                  "offset": 0
+                                },
+                                {
+                                  "color": "#91A67E",
+                                  "offset": 1
+                                }
+                              ],
+                              "type": "gradient"
+                            }
+                          ],
+                          "height": 33,
+                          "id": "frame-50",
+                          "justifyContent": "center",
+                          "layout": "horizontal",
+                          "name": "鼠尾草绿色样",
+                          "type": "frame",
+                          "width": 33
+                        }
+                      ],
+                      "cornerRadius": 21,
+                      "height": 42,
+                      "id": "frame-40",
+                      "justifyContent": "center",
+                      "layout": "horizontal",
+                      "name": "鼠尾草绿 · 已选",
+                      "stroke": {
+                        "alignment": "inner",
+                        "fill": [
+                          {
+                            "color": "#34513A",
+                            "type": "color"
+                          }
+                        ],
+                        "width": 1.6
+                      },
+                      "type": "frame",
+                      "width": 42
+                    },
+                    {
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "fill": [
+                            {
+                              "end": {
+                                "x": 0.88,
+                                "y": 1
+                              },
+                              "gradientType": "linear",
+                              "start": {
+                                "x": 0.2,
+                                "y": 0
+                              },
+                              "stops": [
+                                {
+                                  "color": "#F5EEE0",
+                                  "offset": 0
+                                },
+                                {
+                                  "color": "#E5DAC6",
+                                  "offset": 1
+                                }
+                              ],
+                              "type": "gradient"
+                            }
+                          ],
+                          "height": 34,
+                          "id": "ellipse-14",
+                          "name": "燕麦白色样",
+                          "stroke": {
+                            "alignment": "inner",
+                            "fill": [
+                              {
+                                "color": "#D2C5AA66",
+                                "type": "color"
+                              }
+                            ],
+                            "width": 0.8
+                          },
+                          "type": "ellipse",
+                          "width": 34
+                        }
+                      ],
+                      "height": 42,
+                      "id": "frame-41",
+                      "justifyContent": "center",
+                      "layout": "horizontal",
+                      "name": "燕麦白",
+                      "type": "frame",
+                      "width": 42
+                    },
+                    {
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "fill": [
+                            {
+                              "end": {
+                                "x": 0.88,
+                                "y": 1
+                              },
+                              "gradientType": "linear",
+                              "start": {
+                                "x": 0.2,
+                                "y": 0
+                              },
+                              "stops": [
+                                {
+                                  "color": "#F5BEA8",
+                                  "offset": 0
+                                },
+                                {
+                                  "color": "#DD9175",
+                                  "offset": 1
+                                }
+                              ],
+                              "type": "gradient"
+                            }
+                          ],
+                          "height": 34,
+                          "id": "ellipse-15",
+                          "name": "蜜桃橘色样",
+                          "type": "ellipse",
+                          "width": 34
+                        }
+                      ],
+                      "height": 42,
+                      "id": "frame-42",
+                      "justifyContent": "center",
+                      "layout": "horizontal",
+                      "name": "蜜桃橘",
+                      "type": "frame",
+                      "width": 42
+                    },
+                    {
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "fill": [
+                            {
+                              "end": {
+                                "x": 0.88,
+                                "y": 1
+                              },
+                              "gradientType": "linear",
+                              "start": {
+                                "x": 0.2,
+                                "y": 0
+                              },
+                              "stops": [
+                                {
+                                  "color": "#BDD3E0",
+                                  "offset": 0
+                                },
+                                {
+                                  "color": "#92ADC0",
+                                  "offset": 1
+                                }
+                              ],
+                              "type": "gradient"
+                            }
+                          ],
+                          "height": 34,
+                          "id": "ellipse-16",
+                          "name": "雾霾蓝色样",
+                          "type": "ellipse",
+                          "width": 34
+                        }
+                      ],
+                      "height": 42,
+                      "id": "frame-43",
+                      "justifyContent": "center",
+                      "layout": "horizontal",
+                      "name": "雾霾蓝",
+                      "type": "frame",
+                      "width": 42
+                    },
+                    {
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "fill": [
+                            {
+                              "end": {
+                                "x": 0.88,
+                                "y": 1
+                              },
+                              "gradientType": "linear",
+                              "start": {
+                                "x": 0.2,
+                                "y": 0
+                              },
+                              "stops": [
+                                {
+                                  "color": "#5E625E",
+                                  "offset": 0
+                                },
+                                {
+                                  "color": "#313734",
+                                  "offset": 1
+                                }
+                              ],
+                              "type": "gradient"
+                            }
+                          ],
+                          "height": 34,
+                          "id": "ellipse-17",
+                          "name": "石墨黑色样",
+                          "type": "ellipse",
+                          "width": 34
+                        }
+                      ],
+                      "height": 42,
+                      "id": "frame-44",
+                      "justifyContent": "center",
+                      "layout": "horizontal",
+                      "name": "石墨黑",
+                      "type": "frame",
+                      "width": 42
+                    }
+                  ],
+                  "gap": 14,
+                  "height": 42,
+                  "id": "frame-27",
+                  "layout": "horizontal",
+                  "name": "五款配色",
+                  "type": "frame",
+                  "width": "fill_container"
+                }
+              ],
+              "gap": 10,
+              "height": "fit_content",
+              "id": "frame-11",
+              "layout": "vertical",
+              "name": "杯身颜色选择",
+              "padding": [
+                16,
+                0,
+                0,
+                0
+              ],
+              "type": "frame",
+              "width": "fill_container"
+            },
+            {
+              "children": [
+                {
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "fill": [
+                        {
+                          "color": "#202720",
+                          "type": "color"
+                        }
+                      ],
+                      "id": "text-8",
+                      "name": "容量选项标题",
+                      "textStyle": {
+                        "content": "容量",
+                        "fontSize": 15,
+                        "fontWeight": 650,
+                        "lineHeight": 1.4
+                      },
+                      "type": "text"
+                    },
+                    {
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "fill": [
+                            {
+                              "color": "#687467",
+                              "type": "color"
+                            }
+                          ],
+                          "height": 15,
+                          "icon": "ruler",
+                          "id": "icon-11",
+                          "library": "lucide",
+                          "name": "标尺",
+                          "type": "icon",
+                          "width": 15
+                        },
+                        {
+                          "fill": [
+                            {
+                              "color": "#616A60",
+                              "type": "color"
+                            }
+                          ],
+                          "id": "text-18",
+                          "name": "尺寸指南文字",
+                          "textStyle": {
+                            "content": "尺寸指南",
+                            "fontSize": 12,
+                            "fontWeight": 450,
+                            "lineHeight": 1.5
+                          },
+                          "type": "text"
+                        }
+                      ],
+                      "gap": 5,
+                      "height": "fit_content",
+                      "id": "frame-45",
+                      "layout": "horizontal",
+                      "name": "尺寸指南",
+                      "type": "frame",
+                      "width": "fit_content"
+                    }
+                  ],
+                  "height": "fit_content",
+                  "id": "frame-28",
+                  "justifyContent": "space_between",
+                  "layout": "horizontal",
+                  "name": "容量与指南入口",
+                  "type": "frame",
+                  "width": "fill_container"
+                },
+                {
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "fill": [
+                            {
+                              "color": "#373D37",
+                              "type": "color"
+                            }
+                          ],
+                          "id": "text-19",
+                          "name": "小杯容量",
+                          "textStyle": {
+                            "content": "350 mL",
+                            "fontFamily": "Inter",
+                            "fontSize": 14,
+                            "fontWeight": 500,
+                            "lineHeight": 1.4,
+                            "textAlign": "center",
+                            "textGrowth": "fixed-width",
+                            "width": "fill_container"
+                          },
+                          "type": "text"
+                        }
+                      ],
+                      "cornerRadius": 12,
+                      "height": "fit_content",
+                      "id": "frame-46",
+                      "justifyContent": "center",
+                      "layout": "horizontal",
+                      "name": "小杯 · 350 mL",
+                      "padding": [
+                        12,
+                        3
+                      ],
+                      "stroke": {
+                        "alignment": "inner",
+                        "fill": [
+                          {
+                            "color": "#DFE2DC",
+                            "type": "color"
+                          }
+                        ],
+                        "width": 1
+                      },
+                      "type": "frame",
+                      "width": "fill_container"
+                    },
+                    {
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "fill": [
+                            {
+                              "color": "#2D5136",
+                              "type": "color"
+                            }
+                          ],
+                          "height": 16,
+                          "icon": "check",
+                          "id": "icon-12",
+                          "library": "lucide",
+                          "name": "容量已选",
+                          "type": "icon",
+                          "width": 16
+                        },
+                        {
+                          "fill": [
+                            {
+                              "color": "#24432D",
+                              "type": "color"
+                            }
+                          ],
+                          "id": "text-20",
+                          "name": "中杯容量",
+                          "textStyle": {
+                            "content": "超大容量随行杯 · 适合长途通勤和户外徒步的轻量保温版 750 毫升",
+                            "fontFamily": "Inter",
+                            "fontSize": 14,
+                            "fontWeight": 650,
+                            "lineHeight": 1.5,
+                            "textAlign": "center",
+                            "textGrowth": "fixed-width",
+                            "width": "fill_container"
+                          },
+                          "type": "text"
+                        }
+                      ],
+                      "cornerRadius": 12,
+                      "fill": [
+                        {
+                          "color": "#F0F4EC",
+                          "type": "color"
+                        }
+                      ],
+                      "gap": 8,
+                      "height": "fit_content",
+                      "id": "frame-47",
+                      "justifyContent": "center",
+                      "layout": "horizontal",
+                      "name": "中杯 · 500 mL 已选",
+                      "padding": [
+                        12,
+                        40
+                      ],
+                      "stroke": {
+                        "alignment": "inner",
+                        "fill": [
+                          {
+                            "color": "#385B42",
+                            "type": "color"
+                          }
+                        ],
+                        "width": 1.5
+                      },
+                      "type": "frame",
+                      "width": "fill_container"
+                    },
+                    {
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "fill": [
+                            {
+                              "color": "#373D37",
+                              "type": "color"
+                            }
+                          ],
+                          "id": "text-21",
+                          "name": "大杯容量",
+                          "textStyle": {
+                            "content": "650 mL",
+                            "fontFamily": "Inter",
+                            "fontSize": 14,
+                            "fontWeight": 500,
+                            "lineHeight": 1.4,
+                            "textAlign": "center",
+                            "textGrowth": "fixed-width",
+                            "width": "fill_container"
+                          },
+                          "type": "text"
+                        }
+                      ],
+                      "cornerRadius": 12,
+                      "height": "fit_content",
+                      "id": "frame-48",
+                      "justifyContent": "center",
+                      "layout": "horizontal",
+                      "name": "大杯 · 650 mL",
+                      "padding": [
+                        12,
+                        3
+                      ],
+                      "stroke": {
+                        "alignment": "inner",
+                        "fill": [
+                          {
+                            "color": "#DFE2DC",
+                            "type": "color"
+                          }
+                        ],
+                        "width": 1
+                      },
+                      "type": "frame",
+                      "width": "fill_container"
+                    }
+                  ],
+                  "gap": 10,
+                  "height": "fit_content",
+                  "id": "frame-29",
+                  "layout": "vertical",
+                  "name": "三档容量",
+                  "type": "frame",
+                  "width": "fill_container"
+                }
+              ],
+              "gap": 10,
+              "height": "fit_content",
+              "id": "frame-12",
+              "layout": "vertical",
+              "name": "容量选择与尺寸指南",
+              "padding": [
+                17,
+                0,
+                0,
+                0
+              ],
+              "type": "frame",
+              "width": "fill_container"
+            },
+            {
+              "alignItems": "center",
+              "children": [
+                {
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "fill": [
+                        {
+                          "color": "#6D776A",
+                          "type": "color"
+                        }
+                      ],
+                      "height": 16,
+                      "icon": "truck",
+                      "id": "icon-4",
+                      "library": "lucide",
+                      "name": "配送",
+                      "type": "icon",
+                      "width": 16
+                    },
+                    {
+                      "fill": [
+                        {
+                          "color": "#636C62",
+                          "type": "color"
+                        }
+                      ],
+                      "id": "text-9",
+                      "name": "包邮承诺",
+                      "textStyle": {
+                        "content": "48 小时内包邮发货",
+                        "fontSize": 12,
+                        "fontWeight": 400,
+                        "lineHeight": 1.5,
+                        "textGrowth": "fixed-width",
+                        "width": 105
+                      },
+                      "type": "text"
+                    }
+                  ],
+                  "gap": 6,
+                  "height": "fit_content",
+                  "id": "frame-30",
+                  "layout": "horizontal",
+                  "name": "发货与运费政策",
+                  "type": "frame",
+                  "width": "fit_content"
+                },
+                {
+                  "fill": [
+                    {
+                      "color": "#C1C7BF",
+                      "type": "color"
+                    }
+                  ],
+                  "height": 3,
+                  "id": "ellipse-7",
+                  "name": "服务分隔点",
+                  "type": "ellipse",
+                  "width": 3
+                },
+                {
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "fill": [
+                        {
+                          "color": "#6D776A",
+                          "type": "color"
+                        }
+                      ],
+                      "height": 16,
+                      "icon": "shield-check",
+                      "id": "icon-5",
+                      "library": "lucide",
+                      "name": "售后服务",
+                      "type": "icon",
+                      "width": 16
+                    },
+                    {
+                      "fill": [
+                        {
+                          "color": "#636C62",
+                          "type": "color"
+                        }
+                      ],
+                      "id": "text-10",
+                      "name": "退货承诺",
+                      "textStyle": {
+                        "content": "7 天无理由退货",
+                        "fontSize": 12,
+                        "fontWeight": 400,
+                        "lineHeight": 1.5,
+                        "textGrowth": "fixed-width",
+                        "width": "fill_container"
+                      },
+                      "type": "text"
+                    }
+                  ],
+                  "gap": 6,
+                  "height": "fit_content",
+                  "id": "frame-31",
+                  "layout": "horizontal",
+                  "name": "售后保障",
+                  "type": "frame",
+                  "width": "fill_container"
+                },
+                {
+                  "fill": [
+                    {
+                      "color": "#909990",
+                      "type": "color"
+                    }
+                  ],
+                  "height": 15,
+                  "icon": "chevron-right",
+                  "id": "icon-6",
+                  "library": "lucide",
+                  "name": "查看配送与售后说明",
+                  "type": "icon",
+                  "width": 15
+                }
+              ],
+              "gap": 12,
+              "height": "fit_content",
+              "id": "frame-13",
+              "layout": "horizontal",
+              "name": "配送及退货服务",
+              "padding": [
+                16,
+                0,
+                16,
+                0
+              ],
+              "type": "frame",
+              "width": "fill_container"
+            }
+          ],
+          "cornerRadius": [
+            26,
+            26,
+            0,
+            0
+          ],
+          "fill": [
+            {
+              "color": "#FFFFFF",
+              "type": "color"
+            }
+          ],
+          "height": "fit_content",
+          "id": "frame-3",
+          "layout": "vertical",
+          "name": "商品信息与规格选购",
+          "padding": [
+            20,
+            22,
+            0,
+            22
+          ],
+          "type": "frame",
+          "width": "fill_container"
+        },
+        {
+          "alignItems": "center",
+          "children": [
+            {
+              "fill": [
+                {
+                  "color": "#EBECE8",
+                  "type": "color"
+                }
+              ],
+              "height": 1,
+              "id": "rectangle-2",
+              "name": "操作栏上分隔线",
+              "type": "rectangle",
+              "width": "fill_container"
+            },
+            {
+              "alignItems": "center",
+              "children": [
+                {
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "fill": [
+                        {
+                          "color": "#2C4A33",
+                          "type": "color"
+                        }
+                      ],
+                      "height": 18,
+                      "icon": "shopping-cart",
+                      "id": "icon-7",
+                      "library": "lucide",
+                      "name": "加购图标",
+                      "type": "icon",
+                      "width": 18
+                    },
+                    {
+                      "fill": [
+                        {
+                          "color": "#294A31",
+                          "type": "color"
+                        }
+                      ],
+                      "id": "text-11",
+                      "name": "加购按钮文案",
+                      "textStyle": {
+                        "content": "加入购物车",
+                        "fontSize": 16,
+                        "fontWeight": 600,
+                        "lineHeight": 1.4,
+                        "textAlign": "center",
+                        "textGrowth": "fixed-width",
+                        "width": 84
+                      },
+                      "type": "text"
+                    }
+                  ],
+                  "cornerRadius": 26,
+                  "fill": [
+                    {
+                      "color": "#EDF1E9",
+                      "type": "color"
+                    }
+                  ],
+                  "gap": 8,
+                  "height": "fit_content",
+                  "id": "frame-32",
+                  "justifyContent": "center",
+                  "layout": "horizontal",
+                  "name": "加入购物车",
+                  "padding": [
+                    13,
+                    10
+                  ],
+                  "type": "frame",
+                  "width": "fill_container"
+                },
+                {
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "fill": [
+                        {
+                          "color": "#FFFFFF",
+                          "type": "color"
+                        }
+                      ],
+                      "id": "text-12",
+                      "name": "购买按钮文案",
+                      "textStyle": {
+                        "content": "立即购买",
+                        "fontSize": 16,
+                        "fontWeight": 600,
+                        "lineHeight": 1.4,
+                        "textAlign": "center",
+                        "textGrowth": "fixed-width",
+                        "width": "fill_container"
+                      },
+                      "type": "text"
+                    }
+                  ],
+                  "cornerRadius": 26,
+                  "fill": [
+                    {
+                      "color": "#284835",
+                      "type": "color"
+                    }
+                  ],
+                  "height": "fit_content",
+                  "id": "frame-33",
+                  "justifyContent": "center",
+                  "layout": "horizontal",
+                  "name": "立即购买",
+                  "padding": [
+                    13,
+                    10
+                  ],
+                  "type": "frame",
+                  "width": "fill_container"
+                }
+              ],
+              "gap": 12,
+              "height": "fit_content",
+              "id": "frame-14",
+              "layout": "horizontal",
+              "name": "购买方式",
+              "padding": [
+                11,
+                20,
+                0,
+                20
+              ],
+              "type": "frame",
+              "width": "fill_container"
+            },
+            {
+              "alignItems": "end",
+              "children": [
+                {
+                  "cornerRadius": 3,
+                  "fill": [
+                    {
+                      "color": "#171A16",
+                      "type": "color"
+                    }
+                  ],
+                  "height": 5,
+                  "id": "rectangle-5",
+                  "name": "系统手势指示条",
+                  "type": "rectangle",
+                  "width": 134
+                }
+              ],
+              "height": 32,
+              "id": "frame-15",
+              "justifyContent": "center",
+              "layout": "horizontal",
+              "name": "底部手势安全区",
+              "padding": [
+                0,
+                0,
+                8,
+                0
+              ],
+              "type": "frame",
+              "width": "fill_container"
+            }
+          ],
+          "fill": [
+            {
+              "color": "#FFFFFF",
+              "type": "color"
+            }
+          ],
+          "height": "fit_content",
+          "id": "frame-4",
+          "layout": "vertical",
+          "name": "购买操作栏与底部安全区",
+          "type": "frame",
+          "width": "fill_container"
+        }
+      ],
+      "fill": [
+        {
+          "color": "#EDEAE2",
+          "type": "color"
+        }
+      ],
+      "height": "fit_content",
+      "id": "frame-1",
+      "layout": "vertical",
+      "name": "Mori 漫游随行杯 · 手机商品详情",
+      "type": "frame",
+      "width": 390,
+      "x": 0,
+      "y": 0
+    }
+  ],
+  "variables": {},
+  "version": 2
+}

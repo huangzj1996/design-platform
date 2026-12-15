@@ -1,0 +1,70 @@
+请检查并修复整个客户管理页的分页越界。保留全部客户数据、业务文案和标志，复查分页及最后一行。
+Codex
+已结束
+
+我会用 design 和 design-review 检查整页，定位并修复分页越界，再核对最后一行、分页和原有内容。
+
+get_editor_state
+成功
+review_checkpoint
+成功
+inspect_layout
+成功
+get_screenshot
+成功
+batch_get
+成功
+snapshot_layout
+成功
+get_screenshot
+失败
+
+get_screenshot 调用失败
+
+get_screenshot
+成功
+review_checkpoint
+失败
+
+review_checkpoint 调用失败
+
+review_checkpoint
+成功
+
+分页超出页面底边 42 像素，最后一行完整。我会只调整页面和工作区的高度，让它们随内容伸展，保留原有行高、客户数据、文案和标志。
+
+batch_design
+成功
+review_checkpoint
+成功
+inspect_layout
+成功
+get_screenshot
+成功
+get_screenshot
+成功
+snapshot_layout
+成功
+snapshot_layout
+成功
+snapshot_layout
+成功
+review_checkpoint
+成功
+review_checkpoint
+失败
+
+review_checkpoint 调用失败
+
+get_editor_state
+成功
+
+已修复客户管理页分页越界问题，页面高度改为随内容自适应，消除了 42 像素的溢出。
+
+已完成整页复查，分页和最后一行均完整显示，无重叠、无遮挡。全部客户数据、业务文案和标志均已保留。
+
+视觉检查已核实 484 项，修复 1 轮。
+已提交修复，复查确认 1 项。
+整页已复查。页面和客户工作区改为随内容自适应，高度由 1034 增至 1076 px。分页底边与页面底边对齐，左右控件组下留 19.5 px，原先 42 px 越界消除。最后一行拓维数字技术有限公司内容完整，与分页无重叠。客户数据、业务文案、品牌标志、头像及星标均原样保留。
+
+设计稿已修改

@@ -1,0 +1,126 @@
+[
+  {
+    "name": "review_checkpoint\n成功",
+    "details": [
+      "{\n  \"action\": \"start\",\n  \"mode\": \"repair\",\n  \"scope\": \"elements\",\n  \"elementIds\": [\n    \"page\"\n  ],\n  \"restrictTo\": [\n    \"page\"\n  ],\n  \"full\": true\n}",
+      "{\n  \"phase\": \"check\",\n  \"round\": 0,\n  \"revision\": 0,\n  \"version\": \"2f7cf8d3e603324f3bf05999df2524783a386e65047bcc094ac938d3512154d8\",\n  \"pendingIds\": [\n    \"page\",\n    \"brand1\",\n    \"brand2\",\n    \"decor\",\n    \"rule\",\n    \"title\",\n    \"row0\",\n    \"row1\",\n    \"row2\",\n    \"button\",\n    \"buy\",\n    \"overlay\"\n  ],\n  \"reusedIds\": [],\n  \"mayRepair\": true,\n  \"remaining\": 3\n}"
+    ]
+  },
+  {
+    "name": "inspect_layout\n成功",
+    "details": [
+      "{\n  \"review\": true,\n  \"limit\": 200\n}",
+      "{\n  \"version\": \"2f7cf8d3e603324f3bf05999df2524783a386e65047bcc094ac938d3512154d8\",\n  \"revision\": 0,\n  \"coveredIds\": [\n    \"page\",\n    \"brand1\",\n    \"brand2\",\n    \"decor\",\n    \"rule\",\n    \"title\",\n    \"row0\",\n    \"row1\",\n    \"row2\",\n    \"button\",\n    \"buy\",\n    \"overlay\"\n  ],\n  \"findings\": [\n    {\n      \"type\": \"overlap\",\n      \"elementId\": \"brand1\",\n      \"relatedIds\": [\n        \"brand2\"\n      ],\n      \"containerId\": \"page\",\n      \"bounds\": {\n        \"x\": 46,\n        \"y\": 27.033389,\n        \"width\": 16,\n        \"height\": 29.933223\n      },\n      \"area\": 335.829917,\n      \"estimated\": true\n    },\n    {\n      \"elementId\": \"decor\",\n      \"containerId\": \"page\",\n      \"bounds\": {\n        \"x\": 448,\n        \"y\": -50,\n        \"width\": 160,\n        \"height\": 160\n      },\n      \"relatedIds\": [\n        \"page\"\n      ],\n      \"type\": \"overflow\",\n      \"containerBounds\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"width\": 540,\n        \"height\": 480\n      },\n      \"overflow\": {\n        \"left\": 0,\n        \"top\": 50,\n        \"right\": 68,\n        \"bottom\": 0\n      }\n    },\n    {\n      \"type\": \"clipping\",\n      \"elementId\": \"decor\",\n      \"bounds\": {\n        \"x\": 448,\n        \"y\": -50,\n        \"width\": 160,\n        \"height\": 160\n      },\n      \"containerId\": \"page\",\n      \"relatedIds\": [\n        \"page\"\n      ],\n      \"source\": \"ancestor\",\n      \"visibility\": \"partial\",\n      \"beforeArea\": 20073.910339,\n      \"visibleArea\": 8674.574411,\n      \"visibleBounds\": {\n        \"x\": 448,\n        \"y\": 0,\n        \"width\": 92,\n        \"height\": 110\n      },\n      \"estimated\": true\n    },\n    {\n      \"elementId\": \"rule\",\n      \"containerId\": \"page\",\n      \"bounds\": {\n        \"x\": 300,\n        \"y\": 168,\n        \"width\": 0,\n        \"height\": 124\n      },\n      \"relatedIds\": [],\n      \"type\": \"zero_size\",\n      \"width\": 0,\n      \"height\": 124\n    },\n    {\n      \"elementId\": \"title\",\n      \"containerId\": \"page\",\n      \"bounds\": {\n        \"x\": 26,\n        \"y\": 91,\n        \"width\": 128,\n        \"height\": 32\n      },\n      \"relatedIds\": [],\n      \"type\": \"text_overflow\",\n      \"estimated\": true,\n      \"required\": {\n        \"width\": 120,\n        \"height\": 57.6\n      },\n      \"available\": {\n        \"width\": 128,\n        \"height\": 32\n      },\n      \"lineCount\": 2\n    },\n    {\n      \"type\": \"clipping\",\n      \"elementId\": \"title\",\n      \"bounds\": {\n        \"x\": 26,\n        \"y\": 91,\n        \"width\": 128,\n        \"height\": 32\n      },\n      \"containerId\": \"title\",\n      \"relatedIds\": [],\n      \"source\": \"self\",\n      \"visibility\": \"partial\",\n      \"beforeArea\": 6912,\n      \"visibleArea\": 3840,\n      \"visibleBounds\": {\n        \"x\": 26,\n        \"y\": 91,\n        \"width\": 120,\n        \"height\": 32\n      },\n      \"estimated\": true\n    },\n    {\n      \"type\": \"overlap\",\n      \"elementId\": \"button\",\n      \"relatedIds\": [\n        \"buy\"\n      ],\n      \"containerId\": \"page\",\n      \"bounds\": {\n        \"x\": 226,\n        \"y\": 391,\n        \"width\": 84,\n        \"height\": 25.2\n      },\n      \"area\": 2116.8,\n      \"estimated\": true\n    },\n    {\n      \"type\": \"overlap\",\n      \"elementId\": \"button\",\n      \"relatedIds\": [\n        \"overlay\"\n      ],\n      \"containerId\": \"page\",\n      \"bounds\": {\n        \"x\": 254,\n        \"y\": 376,\n        \"width\": 170,\n        \"height\": 58\n      },\n      \"area\": 9735.662983,\n      \"estimated\": true\n    },\n    {\n      \"type\": \"overlap\",\n      \"elementId\": \"buy\",\n      \"relatedIds\": [\n        \"overlay\"\n      ],\n      \"containerId\": \"page\",\n      \"bounds\": {\n        \"x\": 254,\n        \"y\": 391,\n        \"width\": 56,\n        \"height\": 25.2\n      },\n      \"area\": 1411.2,\n      \"estimated\": true\n    }\n  ],\n  \"total\": 9,\n  \"truncated\": false,\n  \"nextCursor\": null\n}"
+    ]
+  },
+  {
+    "name": "get_screenshot\n成功",
+    "details": [
+      "{\n  \"region\": {\n    \"x\": -16,\n    \"y\": -64,\n    \"width\": 640,\n    \"height\": 560\n  },\n  \"scale\": 2\n}",
+      "{\n  \"revision\": 0,\n  \"version\": \"2f7cf8d3e603324f3bf05999df2524783a386e65047bcc094ac938d3512154d8\",\n  \"bounds\": {\n    \"x\": -16,\n    \"y\": -64,\n    \"width\": 640,\n    \"height\": 560\n  },\n  \"width\": 1280,\n  \"height\": 1120,\n  \"scale\": 2,\n  \"warnings\": [],\n  \"incomplete\": false,\n  \"total\": 0,\n  \"truncated\": false,\n  \"nextCursor\": null\n}"
+    ]
+  },
+  {
+    "name": "review_checkpoint\n成功",
+    "details": [
+      "{\n  \"action\": \"repair\",\n  \"round\": 0,\n  \"issues\": [\n    {\n      \"elementId\": \"button\",\n      \"relatedIds\": [\n        \"buy\",\n        \"overlay\"\n      ],\n      \"problem\": \"优惠浮层挡住购买按钮和“立即购买”文案。\",\n      \"evidence\": \"按钮从 y=374 到 436，浮层从 y=376 到 434，重叠范围为 170×58 px。购买文案 84 px 中有 56 px 被覆盖，场景图里只露出“立”和部分“即”。\",\n      \"suggestion\": \"将优惠浮层移至 x=344、y=304，与按钮右边缘对齐，在按钮上方留 12 px 间距。\",\n      \"targets\": [\n        \"overlay\"\n      ],\n      \"reason\": \"遮挡源是优惠浮层，移动它即可保留按钮、文字和浮层本身的尺寸及样式。\"\n    },\n    {\n      \"elementId\": \"title\",\n      \"problem\": \"标题后半句被固定文本框截断。\",\n      \"evidence\": \"标题框为 128×32 px，换行后需 57.6 px 高，场景图仅显示“请核对订单”，缺少“和收货地址”。\",\n      \"suggestion\": \"将标题文本框宽度增至 274 px，保留原高度和字号，足以单行显示 10 个汉字。\",\n      \"targets\": [\n        \"title\"\n      ]\n    },\n    {\n      \"elementId\": \"row1\",\n      \"relatedIds\": [\n        \"row0\",\n        \"row2\"\n      ],\n      \"problem\": \"费用列表中间的“运费”未与上下两行左对齐。\",\n      \"evidence\": \"场景中“运费”明显右缩，实测其左端为 x=87，上下两行均为 x=26，相差 61 px。行距均为 48 px。\",\n      \"suggestion\": \"仅将“运费”的 x 改为 26，保留原有行距。\",\n      \"targets\": [\n        \"row1\"\n      ]\n    }\n  ]\n}",
+      "{\n  \"phase\": \"repair\",\n  \"round\": 1,\n  \"approvedIds\": [\n    \"overlay\",\n    \"title\"\n  ],\n  \"rejected\": [\n    {\n      \"elementId\": \"row1\",\n      \"reason\": \"缺少布局关联 row0\"\n    }\n  ],\n  \"remaining\": 2\n}"
+    ]
+  },
+  {
+    "name": "batch_design\n成功",
+    "details": [
+      "{\n  \"batchId\": \"order-fix-title-overlay-1\",\n  \"operations\": [\n    {\n      \"type\": \"update\",\n      \"id\": \"overlay\",\n      \"properties\": {\n        \"x\": 344,\n        \"y\": 304\n      }\n    },\n    {\n      \"type\": \"update\",\n      \"id\": \"title\",\n      \"properties\": {\n        \"textStyle\": {\n          \"width\": 274\n        }\n      }\n    }\n  ]\n}",
+      "{\n  \"success\": true,\n  \"revision\": 1,\n  \"references\": {},\n  \"summary\": {\n    \"created\": 0,\n    \"updated\": 2,\n    \"deleted\": 0\n  }\n}"
+    ]
+  },
+  {
+    "name": "review_checkpoint\n成功",
+    "details": [
+      "{\n  \"action\": \"recheck\",\n  \"round\": 1\n}",
+      "{\n  \"phase\": \"recheck\",\n  \"round\": 1,\n  \"revision\": 1,\n  \"version\": \"148d7524a96da66ebe0a4ed6b45d4a7720b676b013d1e05f87f84a75a1231103\",\n  \"pendingIds\": [\n    \"page\",\n    \"brand1\",\n    \"brand2\",\n    \"decor\",\n    \"rule\",\n    \"title\",\n    \"row0\",\n    \"row1\",\n    \"row2\",\n    \"button\",\n    \"buy\",\n    \"overlay\"\n  ],\n  \"reusedIds\": [],\n  \"mayRepair\": true,\n  \"remaining\": 2\n}"
+    ]
+  },
+  {
+    "name": "inspect_layout\n成功",
+    "details": [
+      "{\n  \"review\": true,\n  \"limit\": 200\n}",
+      "{\n  \"version\": \"148d7524a96da66ebe0a4ed6b45d4a7720b676b013d1e05f87f84a75a1231103\",\n  \"revision\": 1,\n  \"coveredIds\": [\n    \"page\",\n    \"brand1\",\n    \"brand2\",\n    \"decor\",\n    \"rule\",\n    \"title\",\n    \"row0\",\n    \"row1\",\n    \"row2\",\n    \"button\",\n    \"buy\",\n    \"overlay\"\n  ],\n  \"findings\": [\n    {\n      \"type\": \"overlap\",\n      \"elementId\": \"brand1\",\n      \"relatedIds\": [\n        \"brand2\"\n      ],\n      \"containerId\": \"page\",\n      \"bounds\": {\n        \"x\": 46,\n        \"y\": 27.033389,\n        \"width\": 16,\n        \"height\": 29.933223\n      },\n      \"area\": 335.829917,\n      \"estimated\": true\n    },\n    {\n      \"elementId\": \"decor\",\n      \"containerId\": \"page\",\n      \"bounds\": {\n        \"x\": 448,\n        \"y\": -50,\n        \"width\": 160,\n        \"height\": 160\n      },\n      \"relatedIds\": [\n        \"page\"\n      ],\n      \"type\": \"overflow\",\n      \"containerBounds\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"width\": 540,\n        \"height\": 480\n      },\n      \"overflow\": {\n        \"left\": 0,\n        \"top\": 50,\n        \"right\": 68,\n        \"bottom\": 0\n      }\n    },\n    {\n      \"type\": \"clipping\",\n      \"elementId\": \"decor\",\n      \"bounds\": {\n        \"x\": 448,\n        \"y\": -50,\n        \"width\": 160,\n        \"height\": 160\n      },\n      \"containerId\": \"page\",\n      \"relatedIds\": [\n        \"page\"\n      ],\n      \"source\": \"ancestor\",\n      \"visibility\": \"partial\",\n      \"beforeArea\": 20073.910339,\n      \"visibleArea\": 8674.574411,\n      \"visibleBounds\": {\n        \"x\": 448,\n        \"y\": 0,\n        \"width\": 92,\n        \"height\": 110\n      },\n      \"estimated\": true\n    },\n    {\n      \"elementId\": \"rule\",\n      \"containerId\": \"page\",\n      \"bounds\": {\n        \"x\": 300,\n        \"y\": 168,\n        \"width\": 0,\n        \"height\": 124\n      },\n      \"relatedIds\": [],\n      \"type\": \"zero_size\",\n      \"width\": 0,\n      \"height\": 124\n    },\n    {\n      \"type\": \"overlap\",\n      \"elementId\": \"button\",\n      \"relatedIds\": [\n        \"buy\"\n      ],\n      \"containerId\": \"page\",\n      \"bounds\": {\n        \"x\": 226,\n        \"y\": 391,\n        \"width\": 84,\n        \"height\": 25.2\n      },\n      \"area\": 2116.8,\n      \"estimated\": true\n    }\n  ],\n  \"total\": 5,\n  \"truncated\": false,\n  \"nextCursor\": null\n}"
+    ]
+  },
+  {
+    "name": "get_screenshot\n成功",
+    "details": [
+      "{\n  \"region\": {\n    \"x\": -16,\n    \"y\": -64,\n    \"width\": 640,\n    \"height\": 560\n  },\n  \"scale\": 2\n}",
+      "{\n  \"revision\": 1,\n  \"version\": \"148d7524a96da66ebe0a4ed6b45d4a7720b676b013d1e05f87f84a75a1231103\",\n  \"bounds\": {\n    \"x\": -16,\n    \"y\": -64,\n    \"width\": 640,\n    \"height\": 560\n  },\n  \"width\": 1280,\n  \"height\": 1120,\n  \"scale\": 2,\n  \"warnings\": [],\n  \"incomplete\": false,\n  \"total\": 0,\n  \"truncated\": false,\n  \"nextCursor\": null\n}"
+    ]
+  },
+  {
+    "name": "review_checkpoint\n成功",
+    "details": [
+      "{\n  \"action\": \"repair\",\n  \"round\": 1,\n  \"issues\": [\n    {\n      \"elementId\": \"row1\",\n      \"problem\": \"“运费”一行有多余的左侧缩进。\",\n      \"evidence\": \"复查整页场景图可见“运费”向右偏，未沿页面左边距排列。布局快照测得其位置为 (87,214)，相对页面的 26 px 左边距偏右 61 px。该行与其余费用项同为 18 px 字号、48 px 行距，属于视觉对齐问题，没有几何碰撞。\",\n      \"suggestion\": \"仅将本行的 x 从 87 更新为 26，与页面文字左边缘对齐。\",\n      \"targets\": [\n        \"row1\"\n      ]\n    }\n  ]\n}",
+      "{\n  \"phase\": \"repair\",\n  \"round\": 2,\n  \"approvedIds\": [\n    \"row1\"\n  ],\n  \"rejected\": [],\n  \"remaining\": 1\n}"
+    ]
+  },
+  {
+    "name": "batch_design\n成功",
+    "details": [
+      "{\n  \"batchId\": \"order-shipping-label-left-2\",\n  \"operations\": [\n    {\n      \"type\": \"update\",\n      \"id\": \"row1\",\n      \"properties\": {\n        \"x\": 26\n      }\n    }\n  ]\n}",
+      "{\n  \"success\": true,\n  \"revision\": 2,\n  \"references\": {},\n  \"summary\": {\n    \"created\": 0,\n    \"updated\": 1,\n    \"deleted\": 0\n  }\n}"
+    ]
+  },
+  {
+    "name": "review_checkpoint\n成功",
+    "details": [
+      "{\n  \"action\": \"recheck\",\n  \"round\": 2\n}",
+      "{\n  \"phase\": \"recheck\",\n  \"round\": 2,\n  \"revision\": 2,\n  \"version\": \"68eaf1e09e52b331e204bcafa746d5d9a6479a66bdc9dbe760855f80317cf596\",\n  \"pendingIds\": [\n    \"page\",\n    \"brand1\",\n    \"brand2\",\n    \"decor\",\n    \"rule\",\n    \"title\",\n    \"row0\",\n    \"row1\",\n    \"row2\",\n    \"button\",\n    \"buy\",\n    \"overlay\"\n  ],\n  \"reusedIds\": [],\n  \"mayRepair\": true,\n  \"remaining\": 1\n}"
+    ]
+  },
+  {
+    "name": "inspect_layout\n成功",
+    "details": [
+      "{\n  \"review\": true,\n  \"limit\": 200\n}",
+      "{\n  \"version\": \"68eaf1e09e52b331e204bcafa746d5d9a6479a66bdc9dbe760855f80317cf596\",\n  \"revision\": 2,\n  \"coveredIds\": [\n    \"page\",\n    \"brand1\",\n    \"brand2\",\n    \"decor\",\n    \"rule\",\n    \"title\",\n    \"row0\",\n    \"row1\",\n    \"row2\",\n    \"button\",\n    \"buy\",\n    \"overlay\"\n  ],\n  \"findings\": [\n    {\n      \"type\": \"overlap\",\n      \"elementId\": \"brand1\",\n      \"relatedIds\": [\n        \"brand2\"\n      ],\n      \"containerId\": \"page\",\n      \"bounds\": {\n        \"x\": 46,\n        \"y\": 27.033389,\n        \"width\": 16,\n        \"height\": 29.933223\n      },\n      \"area\": 335.829917,\n      \"estimated\": true\n    },\n    {\n      \"elementId\": \"decor\",\n      \"containerId\": \"page\",\n      \"bounds\": {\n        \"x\": 448,\n        \"y\": -50,\n        \"width\": 160,\n        \"height\": 160\n      },\n      \"relatedIds\": [\n        \"page\"\n      ],\n      \"type\": \"overflow\",\n      \"containerBounds\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"width\": 540,\n        \"height\": 480\n      },\n      \"overflow\": {\n        \"left\": 0,\n        \"top\": 50,\n        \"right\": 68,\n        \"bottom\": 0\n      }\n    },\n    {\n      \"type\": \"clipping\",\n      \"elementId\": \"decor\",\n      \"bounds\": {\n        \"x\": 448,\n        \"y\": -50,\n        \"width\": 160,\n        \"height\": 160\n      },\n      \"containerId\": \"page\",\n      \"relatedIds\": [\n        \"page\"\n      ],\n      \"source\": \"ancestor\",\n      \"visibility\": \"partial\",\n      \"beforeArea\": 20073.910339,\n      \"visibleArea\": 8674.574411,\n      \"visibleBounds\": {\n        \"x\": 448,\n        \"y\": 0,\n        \"width\": 92,\n        \"height\": 110\n      },\n      \"estimated\": true\n    },\n    {\n      \"elementId\": \"rule\",\n      \"containerId\": \"page\",\n      \"bounds\": {\n        \"x\": 300,\n        \"y\": 168,\n        \"width\": 0,\n        \"height\": 124\n      },\n      \"relatedIds\": [],\n      \"type\": \"zero_size\",\n      \"width\": 0,\n      \"height\": 124\n    },\n    {\n      \"type\": \"overlap\",\n      \"elementId\": \"button\",\n      \"relatedIds\": [\n        \"buy\"\n      ],\n      \"containerId\": \"page\",\n      \"bounds\": {\n        \"x\": 226,\n        \"y\": 391,\n        \"width\": 84,\n        \"height\": 25.2\n      },\n      \"area\": 2116.8,\n      \"estimated\": true\n    }\n  ],\n  \"total\": 5,\n  \"truncated\": false,\n  \"nextCursor\": null\n}"
+    ]
+  },
+  {
+    "name": "get_screenshot\n成功",
+    "details": [
+      "{\n  \"region\": {\n    \"x\": -16,\n    \"y\": -64,\n    \"width\": 640,\n    \"height\": 560\n  },\n  \"scale\": 2\n}",
+      "{\n  \"revision\": 2,\n  \"version\": \"68eaf1e09e52b331e204bcafa746d5d9a6479a66bdc9dbe760855f80317cf596\",\n  \"bounds\": {\n    \"x\": -16,\n    \"y\": -64,\n    \"width\": 640,\n    \"height\": 560\n  },\n  \"width\": 1280,\n  \"height\": 1120,\n  \"scale\": 2,\n  \"warnings\": [],\n  \"incomplete\": false,\n  \"total\": 0,\n  \"truncated\": false,\n  \"nextCursor\": null\n}"
+    ]
+  },
+  {
+    "name": "review_checkpoint\n成功",
+    "details": [
+      "{\n  \"action\": \"finish\",\n  \"round\": 2,\n  \"conclusion\": \"已复查订单页全部 12 个元素。标题完整显示，三项费用左对齐，优惠浮层在购买按钮上方留出 12 px，“立即购买”清晰可见。标志叠放、右上装饰裁剪、零宽分隔线描边及按钮文字叠在底色上的效果均正常保留。业务文案未改。\",\n  \"issues\": [],\n  \"unverifiedIds\": []\n}",
+      "{\n  \"phase\": \"done\",\n  \"round\": 2,\n  \"verifiedIds\": [\n    \"page\",\n    \"brand1\",\n    \"brand2\",\n    \"decor\",\n    \"rule\",\n    \"title\",\n    \"row0\",\n    \"row1\",\n    \"row2\",\n    \"button\",\n    \"buy\",\n    \"overlay\"\n  ],\n  \"repairedIds\": [\n    \"title\",\n    \"row1\",\n    \"button\"\n  ],\n  \"unverified\": [],\n  \"issues\": [],\n  \"conclusion\": \"已复查订单页全部 12 个元素。标题完整显示，三项费用左对齐，优惠浮层在购买按钮上方留出 12 px，“立即购买”清晰可见。标志叠放、右上装饰裁剪、零宽分隔线描边及按钮文字叠在底色上的效果均正常保留。业务文案未改。\"\n}"
+    ]
+  },
+  {
+    "name": "review_checkpoint\n失败",
+    "details": [
+      "{\n  \"action\": \"start\",\n  \"mode\": \"repair\",\n  \"scope\": \"conversation\",\n  \"restrictTo\": [\n    \"page\"\n  ],\n  \"full\": true\n}"
+    ]
+  },
+  {
+    "name": "review_checkpoint\n失败",
+    "details": [
+      "{\n  \"action\": \"start\",\n  \"mode\": \"repair\",\n  \"scope\": \"conversation\"\n}"
+    ]
+  },
+  {
+    "name": "inspect_layout\n成功",
+    "details": [
+      "{\n  \"elementId\": \"page\",\n  \"limit\": 200\n}",
+      "{\n  \"version\": \"68eaf1e09e52b331e204bcafa746d5d9a6479a66bdc9dbe760855f80317cf596\",\n  \"revision\": 2,\n  \"coveredIds\": [\n    \"page\",\n    \"brand1\",\n    \"brand2\",\n    \"decor\",\n    \"rule\",\n    \"title\",\n    \"row0\",\n    \"row1\",\n    \"row2\",\n    \"button\",\n    \"buy\",\n    \"overlay\"\n  ],\n  \"findings\": [\n    {\n      \"type\": \"overlap\",\n      \"elementId\": \"brand1\",\n      \"relatedIds\": [\n        \"brand2\"\n      ],\n      \"containerId\": \"page\",\n      \"bounds\": {\n        \"x\": 46,\n        \"y\": 27.033389,\n        \"width\": 16,\n        \"height\": 29.933223\n      },\n      \"area\": 335.829917,\n      \"estimated\": true\n    },\n    {\n      \"elementId\": \"decor\",\n      \"containerId\": \"page\",\n      \"bounds\": {\n        \"x\": 448,\n        \"y\": -50,\n        \"width\": 160,\n        \"height\": 160\n      },\n      \"relatedIds\": [\n        \"page\"\n      ],\n      \"type\": \"overflow\",\n      \"containerBounds\": {\n        \"x\": 0,\n        \"y\": 0,\n        \"width\": 540,\n        \"height\": 480\n      },\n      \"overflow\": {\n        \"left\": 0,\n        \"top\": 50,\n        \"right\": 68,\n        \"bottom\": 0\n      }\n    },\n    {\n      \"type\": \"clipping\",\n      \"elementId\": \"decor\",\n      \"bounds\": {\n        \"x\": 448,\n        \"y\": -50,\n        \"width\": 160,\n        \"height\": 160\n      },\n      \"containerId\": \"page\",\n      \"relatedIds\": [\n        \"page\"\n      ],\n      \"source\": \"ancestor\",\n      \"visibility\": \"partial\",\n      \"beforeArea\": 20073.910339,\n      \"visibleArea\": 8674.574411,\n      \"visibleBounds\": {\n        \"x\": 448,\n        \"y\": 0,\n        \"width\": 92,\n        \"height\": 110\n      },\n      \"estimated\": true\n    },\n    {\n      \"elementId\": \"rule\",\n      \"containerId\": \"page\",\n      \"bounds\": {\n        \"x\": 300,\n        \"y\": 168,\n        \"width\": 0,\n        \"height\": 124\n      },\n      \"relatedIds\": [],\n      \"type\": \"zero_size\",\n      \"width\": 0,\n      \"height\": 124\n    },\n    {\n      \"type\": \"overlap\",\n      \"elementId\": \"button\",\n      \"relatedIds\": [\n        \"buy\"\n      ],\n      \"containerId\": \"page\",\n      \"bounds\": {\n        \"x\": 226,\n        \"y\": 391,\n        \"width\": 84,\n        \"height\": 25.2\n      },\n      \"area\": 2116.8,\n      \"estimated\": true\n    }\n  ],\n  \"total\": 5,\n  \"truncated\": false,\n  \"nextCursor\": null\n}"
+    ]
+  },
+  {
+    "name": "get_screenshot\n成功",
+    "details": [
+      "{\n  \"region\": {\n    \"x\": -16,\n    \"y\": -64,\n    \"width\": 640,\n    \"height\": 560\n  },\n  \"scale\": 1,\n  \"background\": \"#EEF1F6\"\n}",
+      "{\n  \"revision\": 2,\n  \"version\": \"68eaf1e09e52b331e204bcafa746d5d9a6479a66bdc9dbe760855f80317cf596\",\n  \"bounds\": {\n    \"x\": -16,\n    \"y\": -64,\n    \"width\": 640,\n    \"height\": 560\n  },\n  \"width\": 640,\n  \"height\": 560,\n  \"scale\": 1,\n  \"warnings\": [],\n  \"incomplete\": false,\n  \"total\": 0,\n  \"truncated\": false,\n  \"nextCursor\": null\n}"
+    ]
+  }
+]

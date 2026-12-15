@@ -1,0 +1,1082 @@
+[
+  {
+    "run": "live1",
+    "sample": "crm",
+    "editableNodes": 484,
+    "sameText": true,
+    "reopened": true,
+    "changed": [
+      {
+        "id": "frame-1",
+        "name": "Orbit CRM · 客户管理",
+        "keys": [
+          "height"
+        ]
+      },
+      {
+        "id": "frame-3",
+        "name": "客户工作区",
+        "keys": [
+          "height"
+        ]
+      }
+    ],
+    "calls": {
+      "review_checkpoint 成功": 4,
+      "inspect_layout 成功": 5,
+      "get_screenshot 成功": 7,
+      "get_screenshot 失败": 1,
+      "review_checkpoint 失败": 3,
+      "batch_design 成功": 1
+    },
+    "before": {
+      "frame-1": {
+        "x": 0,
+        "y": 0,
+        "width": 1440,
+        "height": 1034
+      },
+      "frame-3": {
+        "x": 216,
+        "y": 0,
+        "width": 1224,
+        "height": 1034
+      },
+      "frame-35": {
+        "x": 248,
+        "y": 1001,
+        "width": 1160,
+        "height": 75
+      },
+      "text-33": {
+        "x": 248,
+        "y": 1028.7,
+        "width": 66.5,
+        "height": 19.6
+      }
+    },
+    "after": {
+      "frame-1": {
+        "x": 0,
+        "y": 0,
+        "width": 1440,
+        "height": 1076
+      },
+      "frame-3": {
+        "x": 216,
+        "y": 0,
+        "width": 1224,
+        "height": 1076
+      },
+      "frame-35": {
+        "x": 248,
+        "y": 1001,
+        "width": 1160,
+        "height": 75
+      },
+      "text-33": {
+        "x": 248,
+        "y": 1028.7,
+        "width": 66.5,
+        "height": 19.6
+      }
+    },
+    "originalFindings": [
+      {
+        "type": "overflow",
+        "elementId": "frame-35",
+        "relatedIds": [
+          "frame-1"
+        ],
+        "overflow": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 42
+        }
+      },
+      {
+        "type": "overflow",
+        "elementId": "frame-35",
+        "relatedIds": [
+          "frame-3"
+        ],
+        "overflow": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 42
+        }
+      },
+      {
+        "type": "overflow",
+        "elementId": "text-33",
+        "relatedIds": [
+          "frame-1"
+        ],
+        "overflow": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 14.3
+        }
+      },
+      {
+        "type": "overflow",
+        "elementId": "text-33",
+        "relatedIds": [
+          "frame-3"
+        ],
+        "overflow": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 14.3
+        }
+      }
+    ],
+    "remaining": []
+  },
+  {
+    "run": "live1",
+    "sample": "mobile",
+    "editableNodes": 161,
+    "sameText": true,
+    "reopened": true,
+    "changed": [
+      {
+        "id": "frame-29",
+        "name": "三档容量",
+        "keys": [
+          "layout"
+        ]
+      },
+      {
+        "id": "frame-47",
+        "name": "中杯 · 500 mL 已选",
+        "keys": [
+          "gap",
+          "padding"
+        ]
+      },
+      {
+        "id": "text-20",
+        "name": "中杯容量",
+        "keys": [
+          "textStyle"
+        ]
+      }
+    ],
+    "calls": {
+      "review_checkpoint 成功": 8,
+      "inspect_layout 成功": 10,
+      "get_screenshot 失败": 1,
+      "get_screenshot 成功": 14,
+      "review_checkpoint 失败": 3,
+      "batch_design 成功": 3
+    },
+    "before": {
+      "text-3": {
+        "x": 114.768905,
+        "y": 151.587985,
+        "width": 141.694637,
+        "height": 56.806787
+      },
+      "text-4": {
+        "x": 218.631482,
+        "y": 175.208946,
+        "width": 4.783918,
+        "height": 8.190788
+      },
+      "text-20": {
+        "x": 177.5,
+        "y": 670,
+        "width": 56,
+        "height": 156.8
+      },
+      "text-12": {
+        "x": 211,
+        "y": 913.8,
+        "width": 149,
+        "height": 22.4
+      }
+    },
+    "after": {
+      "text-3": {
+        "x": 114.768905,
+        "y": 151.587985,
+        "width": 141.694637,
+        "height": 56.806787
+      },
+      "text-4": {
+        "x": 218.631482,
+        "y": 175.208946,
+        "width": 4.783918,
+        "height": 8.190788
+      },
+      "text-20": {
+        "x": 54,
+        "y": 723.6,
+        "width": 306,
+        "height": 39.2
+      },
+      "text-12": {
+        "x": 211,
+        "y": 903.4,
+        "width": 149,
+        "height": 22.4
+      }
+    },
+    "originalFindings": [],
+    "remaining": []
+  },
+  {
+    "run": "live1",
+    "sample": "controls",
+    "editableNodes": 12,
+    "sameText": true,
+    "reopened": true,
+    "changed": [
+      {
+        "id": "title",
+        "name": "标题",
+        "keys": [
+          "textStyle"
+        ]
+      },
+      {
+        "id": "row1",
+        "name": "运费",
+        "keys": [
+          "x"
+        ]
+      },
+      {
+        "id": "overlay",
+        "name": "优惠浮层",
+        "keys": [
+          "x",
+          "y"
+        ]
+      }
+    ],
+    "calls": {
+      "review_checkpoint 成功": 6,
+      "inspect_layout 成功": 6,
+      "get_screenshot 成功": 7,
+      "batch_design 成功": 2,
+      "review_checkpoint 失败": 2
+    },
+    "before": {
+      "page": {
+        "x": 0,
+        "y": 0,
+        "width": 540,
+        "height": 480
+      },
+      "brand1": {
+        "x": 26,
+        "y": 24,
+        "width": 36,
+        "height": 36
+      },
+      "brand2": {
+        "x": 46,
+        "y": 24,
+        "width": 36,
+        "height": 36
+      },
+      "decor": {
+        "x": 448,
+        "y": -50,
+        "width": 160,
+        "height": 160
+      },
+      "rule": {
+        "x": 300,
+        "y": 168,
+        "width": 0,
+        "height": 124
+      },
+      "title": {
+        "x": 26,
+        "y": 91,
+        "width": 128,
+        "height": 32
+      },
+      "row0": {
+        "x": 26,
+        "y": 166,
+        "width": 72,
+        "height": 21.6
+      },
+      "row1": {
+        "x": 87,
+        "y": 214,
+        "width": 36,
+        "height": 21.6
+      },
+      "row2": {
+        "x": 26,
+        "y": 262,
+        "width": 72,
+        "height": 21.6
+      },
+      "buy": {
+        "x": 226,
+        "y": 391,
+        "width": 84,
+        "height": 25.2
+      },
+      "overlay": {
+        "x": 254,
+        "y": 376,
+        "width": 170,
+        "height": 58
+      }
+    },
+    "after": {
+      "page": {
+        "x": 0,
+        "y": 0,
+        "width": 540,
+        "height": 480
+      },
+      "brand1": {
+        "x": 26,
+        "y": 24,
+        "width": 36,
+        "height": 36
+      },
+      "brand2": {
+        "x": 46,
+        "y": 24,
+        "width": 36,
+        "height": 36
+      },
+      "decor": {
+        "x": 448,
+        "y": -50,
+        "width": 160,
+        "height": 160
+      },
+      "rule": {
+        "x": 300,
+        "y": 168,
+        "width": 0,
+        "height": 124
+      },
+      "title": {
+        "x": 26,
+        "y": 91,
+        "width": 274,
+        "height": 32
+      },
+      "row0": {
+        "x": 26,
+        "y": 166,
+        "width": 72,
+        "height": 21.6
+      },
+      "row1": {
+        "x": 26,
+        "y": 214,
+        "width": 36,
+        "height": 21.6
+      },
+      "row2": {
+        "x": 26,
+        "y": 262,
+        "width": 72,
+        "height": 21.6
+      },
+      "buy": {
+        "x": 226,
+        "y": 391,
+        "width": 84,
+        "height": 25.2
+      },
+      "overlay": {
+        "x": 344,
+        "y": 304,
+        "width": 170,
+        "height": 58
+      }
+    },
+    "originalFindings": [
+      {
+        "type": "overlap",
+        "elementId": "brand1",
+        "relatedIds": [
+          "brand2"
+        ]
+      },
+      {
+        "type": "overflow",
+        "elementId": "decor",
+        "relatedIds": [
+          "page"
+        ],
+        "overflow": {
+          "left": 0,
+          "top": 50,
+          "right": 68,
+          "bottom": 0
+        }
+      },
+      {
+        "type": "clipping",
+        "elementId": "decor",
+        "relatedIds": [
+          "page"
+        ]
+      },
+      {
+        "type": "zero_size",
+        "elementId": "rule",
+        "relatedIds": []
+      },
+      {
+        "type": "text_overflow",
+        "elementId": "title",
+        "relatedIds": []
+      },
+      {
+        "type": "clipping",
+        "elementId": "title",
+        "relatedIds": []
+      },
+      {
+        "type": "overlap",
+        "elementId": "buy",
+        "relatedIds": [
+          "overlay"
+        ]
+      }
+    ],
+    "remaining": [
+      {
+        "type": "overlap",
+        "elementId": "brand1",
+        "relatedIds": [
+          "brand2"
+        ]
+      },
+      {
+        "type": "overflow",
+        "elementId": "decor",
+        "relatedIds": [
+          "page"
+        ],
+        "overflow": {
+          "left": 0,
+          "top": 50,
+          "right": 68,
+          "bottom": 0
+        }
+      },
+      {
+        "type": "clipping",
+        "elementId": "decor",
+        "relatedIds": [
+          "page"
+        ]
+      },
+      {
+        "type": "zero_size",
+        "elementId": "rule",
+        "relatedIds": []
+      }
+    ]
+  },
+  {
+    "run": "live2",
+    "sample": "crm",
+    "editableNodes": 484,
+    "sameText": true,
+    "reopened": true,
+    "changed": [
+      {
+        "id": "frame-1",
+        "name": "Orbit CRM · 客户管理",
+        "keys": [
+          "height"
+        ]
+      },
+      {
+        "id": "frame-3",
+        "name": "客户工作区",
+        "keys": [
+          "height"
+        ]
+      }
+    ],
+    "calls": {
+      "review_checkpoint 成功": 4,
+      "inspect_layout 成功": 2,
+      "get_screenshot 成功": 4,
+      "get_screenshot 失败": 1,
+      "review_checkpoint 失败": 2,
+      "batch_design 成功": 1
+    },
+    "before": {
+      "frame-1": {
+        "x": 0,
+        "y": 0,
+        "width": 1440,
+        "height": 1034
+      },
+      "frame-3": {
+        "x": 216,
+        "y": 0,
+        "width": 1224,
+        "height": 1034
+      },
+      "frame-35": {
+        "x": 248,
+        "y": 1001,
+        "width": 1160,
+        "height": 75
+      },
+      "text-33": {
+        "x": 248,
+        "y": 1028.7,
+        "width": 66.5,
+        "height": 19.6
+      }
+    },
+    "after": {
+      "frame-1": {
+        "x": 0,
+        "y": 0,
+        "width": 1440,
+        "height": 1076
+      },
+      "frame-3": {
+        "x": 216,
+        "y": 0,
+        "width": 1224,
+        "height": 1076
+      },
+      "frame-35": {
+        "x": 248,
+        "y": 1001,
+        "width": 1160,
+        "height": 75
+      },
+      "text-33": {
+        "x": 248,
+        "y": 1028.7,
+        "width": 66.5,
+        "height": 19.6
+      }
+    },
+    "originalFindings": [
+      {
+        "type": "overflow",
+        "elementId": "frame-35",
+        "relatedIds": [
+          "frame-1"
+        ],
+        "overflow": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 42
+        }
+      },
+      {
+        "type": "overflow",
+        "elementId": "frame-35",
+        "relatedIds": [
+          "frame-3"
+        ],
+        "overflow": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 42
+        }
+      },
+      {
+        "type": "overflow",
+        "elementId": "text-33",
+        "relatedIds": [
+          "frame-1"
+        ],
+        "overflow": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 14.3
+        }
+      },
+      {
+        "type": "overflow",
+        "elementId": "text-33",
+        "relatedIds": [
+          "frame-3"
+        ],
+        "overflow": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 14.3
+        }
+      }
+    ],
+    "remaining": []
+  },
+  {
+    "run": "live2",
+    "sample": "mobile",
+    "editableNodes": 161,
+    "sameText": true,
+    "reopened": null,
+    "changed": [
+      {
+        "id": "text-2",
+        "name": "材质与保温防漏性能",
+        "keys": [
+          "fill"
+        ]
+      },
+      {
+        "id": "frame-29",
+        "name": "三档容量",
+        "keys": [
+          "layout"
+        ]
+      },
+      {
+        "id": "frame-47",
+        "name": "中杯 · 500 mL 已选",
+        "keys": [
+          "gap",
+          "padding"
+        ]
+      },
+      {
+        "id": "text-20",
+        "name": "中杯容量",
+        "keys": [
+          "textStyle"
+        ]
+      }
+    ],
+    "calls": {},
+    "before": {
+      "text-3": {
+        "x": 114.768905,
+        "y": 151.587985,
+        "width": 141.694637,
+        "height": 56.806787
+      },
+      "text-4": {
+        "x": 218.631482,
+        "y": 175.208946,
+        "width": 4.783918,
+        "height": 8.190788
+      },
+      "text-20": {
+        "x": 177.5,
+        "y": 670,
+        "width": 56,
+        "height": 156.8
+      },
+      "text-12": {
+        "x": 211,
+        "y": 913.8,
+        "width": 149,
+        "height": 22.4
+      }
+    },
+    "after": {
+      "text-3": {
+        "x": 114.768905,
+        "y": 151.587985,
+        "width": 141.694637,
+        "height": 56.806787
+      },
+      "text-4": {
+        "x": 218.631482,
+        "y": 175.208946,
+        "width": 4.783918,
+        "height": 8.190788
+      },
+      "text-20": {
+        "x": 86,
+        "y": 723.6,
+        "width": 242,
+        "height": 63
+      },
+      "text-12": {
+        "x": 211,
+        "y": 927.2,
+        "width": 149,
+        "height": 22.4
+      }
+    },
+    "originalFindings": [],
+    "remaining": []
+  },
+  {
+    "run": "live2",
+    "sample": "controls",
+    "editableNodes": 12,
+    "sameText": true,
+    "reopened": true,
+    "changed": [
+      {
+        "id": "title",
+        "name": "标题",
+        "keys": [
+          "textStyle"
+        ]
+      },
+      {
+        "id": "row1",
+        "name": "运费",
+        "keys": [
+          "x"
+        ]
+      },
+      {
+        "id": "overlay",
+        "name": "优惠浮层",
+        "keys": [
+          "x",
+          "y"
+        ]
+      }
+    ],
+    "calls": {
+      "review_checkpoint 成功": 6,
+      "inspect_layout 成功": 4,
+      "get_screenshot 成功": 4,
+      "batch_design 成功": 2,
+      "review_checkpoint 失败": 2
+    },
+    "before": {
+      "page": {
+        "x": 0,
+        "y": 0,
+        "width": 540,
+        "height": 480
+      },
+      "brand1": {
+        "x": 26,
+        "y": 24,
+        "width": 36,
+        "height": 36
+      },
+      "brand2": {
+        "x": 46,
+        "y": 24,
+        "width": 36,
+        "height": 36
+      },
+      "decor": {
+        "x": 448,
+        "y": -50,
+        "width": 160,
+        "height": 160
+      },
+      "rule": {
+        "x": 300,
+        "y": 168,
+        "width": 0,
+        "height": 124
+      },
+      "title": {
+        "x": 26,
+        "y": 91,
+        "width": 128,
+        "height": 32
+      },
+      "row0": {
+        "x": 26,
+        "y": 166,
+        "width": 72,
+        "height": 21.6
+      },
+      "row1": {
+        "x": 87,
+        "y": 214,
+        "width": 36,
+        "height": 21.6
+      },
+      "row2": {
+        "x": 26,
+        "y": 262,
+        "width": 72,
+        "height": 21.6
+      },
+      "buy": {
+        "x": 226,
+        "y": 391,
+        "width": 84,
+        "height": 25.2
+      },
+      "overlay": {
+        "x": 254,
+        "y": 376,
+        "width": 170,
+        "height": 58
+      }
+    },
+    "after": {
+      "page": {
+        "x": 0,
+        "y": 0,
+        "width": 540,
+        "height": 480
+      },
+      "brand1": {
+        "x": 26,
+        "y": 24,
+        "width": 36,
+        "height": 36
+      },
+      "brand2": {
+        "x": 46,
+        "y": 24,
+        "width": 36,
+        "height": 36
+      },
+      "decor": {
+        "x": 448,
+        "y": -50,
+        "width": 160,
+        "height": 160
+      },
+      "rule": {
+        "x": 300,
+        "y": 168,
+        "width": 0,
+        "height": 124
+      },
+      "title": {
+        "x": 26,
+        "y": 91,
+        "width": 274,
+        "height": 32
+      },
+      "row0": {
+        "x": 26,
+        "y": 166,
+        "width": 72,
+        "height": 21.6
+      },
+      "row1": {
+        "x": 26,
+        "y": 214,
+        "width": 36,
+        "height": 21.6
+      },
+      "row2": {
+        "x": 26,
+        "y": 262,
+        "width": 72,
+        "height": 21.6
+      },
+      "buy": {
+        "x": 226,
+        "y": 391,
+        "width": 84,
+        "height": 25.2
+      },
+      "overlay": {
+        "x": 344,
+        "y": 304,
+        "width": 170,
+        "height": 58
+      }
+    },
+    "originalFindings": [
+      {
+        "type": "overlap",
+        "elementId": "brand1",
+        "relatedIds": [
+          "brand2"
+        ]
+      },
+      {
+        "type": "overflow",
+        "elementId": "decor",
+        "relatedIds": [
+          "page"
+        ],
+        "overflow": {
+          "left": 0,
+          "top": 50,
+          "right": 68,
+          "bottom": 0
+        }
+      },
+      {
+        "type": "clipping",
+        "elementId": "decor",
+        "relatedIds": [
+          "page"
+        ]
+      },
+      {
+        "type": "zero_size",
+        "elementId": "rule",
+        "relatedIds": []
+      },
+      {
+        "type": "text_overflow",
+        "elementId": "title",
+        "relatedIds": []
+      },
+      {
+        "type": "clipping",
+        "elementId": "title",
+        "relatedIds": []
+      },
+      {
+        "type": "overlap",
+        "elementId": "buy",
+        "relatedIds": [
+          "overlay"
+        ]
+      }
+    ],
+    "remaining": [
+      {
+        "type": "overlap",
+        "elementId": "brand1",
+        "relatedIds": [
+          "brand2"
+        ]
+      },
+      {
+        "type": "overflow",
+        "elementId": "decor",
+        "relatedIds": [
+          "page"
+        ],
+        "overflow": {
+          "left": 0,
+          "top": 50,
+          "right": 68,
+          "bottom": 0
+        }
+      },
+      {
+        "type": "clipping",
+        "elementId": "decor",
+        "relatedIds": [
+          "page"
+        ]
+      },
+      {
+        "type": "zero_size",
+        "elementId": "rule",
+        "relatedIds": []
+      }
+    ]
+  },
+  {
+    "run": "live4",
+    "sample": "mobile",
+    "editableNodes": 161,
+    "sameText": true,
+    "reopened": true,
+    "changed": [
+      {
+        "id": "text-2",
+        "name": "材质与保温防漏性能",
+        "keys": [
+          "fill"
+        ]
+      },
+      {
+        "id": "frame-29",
+        "name": "三档容量",
+        "keys": [
+          "layout"
+        ]
+      },
+      {
+        "id": "frame-47",
+        "name": "中杯 · 500 mL 已选",
+        "keys": [
+          "gap",
+          "padding"
+        ]
+      },
+      {
+        "id": "text-20",
+        "name": "中杯容量",
+        "keys": [
+          "textStyle",
+          "layoutOffset"
+        ]
+      }
+    ],
+    "calls": {
+      "review_checkpoint 成功": 6,
+      "inspect_layout 成功": 6,
+      "get_screenshot 成功": 7,
+      "review_checkpoint 失败": 1,
+      "batch_design 成功": 7
+    },
+    "before": {
+      "text-3": {
+        "x": 114.768905,
+        "y": 151.587985,
+        "width": 141.694637,
+        "height": 56.806787
+      },
+      "text-4": {
+        "x": 218.631482,
+        "y": 175.208946,
+        "width": 4.783918,
+        "height": 8.190788
+      },
+      "text-20": {
+        "x": 177.5,
+        "y": 670,
+        "width": 56,
+        "height": 156.8
+      },
+      "text-12": {
+        "x": 211,
+        "y": 913.8,
+        "width": 149,
+        "height": 22.4
+      }
+    },
+    "after": {
+      "text-3": {
+        "x": 114.768905,
+        "y": 151.587985,
+        "width": 141.694637,
+        "height": 56.806787
+      },
+      "text-4": {
+        "x": 218.631482,
+        "y": 175.208946,
+        "width": 4.783918,
+        "height": 8.190788
+      },
+      "text-20": {
+        "x": 86,
+        "y": 732.6,
+        "width": 218,
+        "height": 63
+      },
+      "text-12": {
+        "x": 211,
+        "y": 924.2,
+        "width": 149,
+        "height": 22.4
+      }
+    },
+    "originalFindings": [],
+    "remaining": []
+  }
+]

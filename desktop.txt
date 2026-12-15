@@ -30,3 +30,53 @@
 修正复测记录
 首次窗口测试 19 项通过，3 项失败。新建标签关闭按钮改用稳定定位，拖动画框前等待画布就绪，两份截图样本均显式请求建卡片。保留原断言。跨对话和长页复测通过，截图对话在第二次明确建卡片要求后通过。
 三组 CLI 的原始请求核对结果见 cli-requests.json。
+
+后续验证
+
+live1
+  ok 1 [e2e] › apps\desktop\test\playwright\agent-review-live.e2e.spec.ts:43:3 › M6 真实检查与修复 crm (2.6m)
+  ok 2 [e2e] › apps\desktop\test\playwright\agent-review-live.e2e.spec.ts:43:3 › M6 真实检查与修复 mobile (6.1m)
+  ok 3 [e2e] › apps\desktop\test\playwright\agent-review-live.e2e.spec.ts:43:3 › M6 真实检查与修复 controls (3.5m)
+  3 passed (12.3m)
+
+live2
+  ok 1 [e2e] › apps\desktop\test\playwright\agent-review-live.e2e.spec.ts:149:3 › M6 真实检查与修复 crm (1.7m)
+  x  2 [e2e] › apps\desktop\test\playwright\agent-review-live.e2e.spec.ts:149:3 › M6 真实检查与修复 mobile (4.1m)
+  ok 3 [e2e] › apps\desktop\test\playwright\agent-review-live.e2e.spec.ts:149:3 › M6 真实检查与修复 controls (2.2m)
+  1 failed
+  2 passed (8.0m)
+
+live3
+  x  1 [e2e] › apps\desktop\test\playwright\agent-review-live.e2e.spec.ts:149:3 › M6 真实检查与修复 mobile (37.7s)
+  1 failed
+
+live4
+  ok 1 [e2e] › apps\desktop\test\playwright\agent-review-live.e2e.spec.ts:149:3 › M6 真实检查与修复 mobile (5.2m)
+  1 passed (5.2m)
+
+post-cases
+  ok 1 [e2e] › apps\desktop\test\playwright\agent-review-handoff.e2e.spec.ts:255:3 › 手改标题后切换对话，给客户列表增加一列负责人 (5.1s)
+  ok 2 [e2e] › apps\desktop\test\playwright\agent-review-handoff.e2e.spec.ts:255:3 › 手改标题后切换对话，只给客户列表加列，其他地方不要动 (3.5s)
+  ok 3 [e2e] › apps\desktop\test\playwright\agent-review-handoff.e2e.spec.ts:452:1 › 新增页面遮住旧页按钮，只移动新页面并复查露出区域 (3.6s)
+  ok 4 [e2e] › apps\desktop\test\playwright\agent-review.e2e.spec.ts:83:1 › 指定按钮只读检查不受选区影响，保留整稿与重做历史，歧义或证据不足不会改稿 (3.6s)
+  ok 5 [e2e] › apps\desktop\test\playwright\agent-review.e2e.spec.ts:162:1 › 三轮多批修复均需复查，第四次申请和迟到批次被拒，整轮可撤销 (3.9s)
+  ok 6 [e2e] › apps\desktop\test\playwright\agent-review.e2e.spec.ts:238:1 › 三页一处资源缺失，独立修复两页，跳过第三页和依赖该页的问题 (2.5s)
+  ok 7 [e2e] › apps\desktop\test\playwright\agent-review.e2e.spec.ts:312:1 › 十页只重查变动的卡片、被推移的分页和上次缺图的页面，完整重查覆盖全部十页 (2.9s)
+  ok 8 [e2e] › apps\desktop\test\playwright\agent-skill.e2e.spec.ts:127:1 › 真实 Codex 在创建、查询和局部修改时向模型提供设计与检查指南、限定工具和截图像素 (9.6s)
+  8 passed (35.6s)
+
+forge3-skills
+  ok 1 [e2e] › test\playwright\agent-skill.e2e.spec.ts:127:1 › 真实 Codex 在创建、查询和局部修改时向模型提供设计与检查指南、限定工具和截图像素 (9.1s)
+  1 passed (9.6s)
+
+properties
+ Test Files  8 passed (8)
+      Tests  19 passed (19)
+
+scope-green
+ Test Files  1 passed (1)
+      Tests  8 passed (8)
+
+fragments-green
+ Test Files  2 passed (2)
+      Tests  10 passed (10)
