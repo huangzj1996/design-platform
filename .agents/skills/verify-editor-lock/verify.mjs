@@ -145,7 +145,9 @@ async function verify() {
     session.staleWrite !== violations.includes('NoStalePublish') ||
     session.foreignFinish !== violations.includes('NoForeignRelease') ||
     (revoke.revision > 0) !== violations.includes('NoPublishAfterRevoke') ||
-    (mutation === 'path' && !routes.junction.bothPublished) ||
+    // 只移除目录规范化时，正常文件号仍应拦住双写。缺少文件号时必须检出反例。
+    (mutation === 'path' && (routes.junction.bothPublished ||
+      !routes.junctionWithoutIdentity.bothPublished || !violations.includes('OneEffectiveWriter'))) ||
     (mutation === 'writer' && !session.staleWrite) ||
     (mutation === 'finish' && !session.foreignFinish);
   if (mismatch) throw new Error('模型、源码回放或变异预期不一致，请核对证据');

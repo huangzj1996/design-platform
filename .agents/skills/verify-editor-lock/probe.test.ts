@@ -15,6 +15,7 @@ import { readDesignFile } from '../../../apps/desktop/src/electron-main/read-des
 import { AgentRuns } from '../../../apps/desktop/src/electron-main/mcp/agent';
 import { McpEditor } from '../../../apps/desktop/src/electron-main/mcp/editor';
 import type { DesignAiApi } from '../../../apps/desktop/src/electron-preload/contract';
+import { publicPrompt } from '../../../apps/desktop/src/electron-preload/conversations';
 import type { TaskRequest } from '../../../apps/desktop/src/electron-preload/tasks';
 import type { StartLocalTask } from '../../../apps/desktop/src/electron-render/App';
 import { startEditorTask } from '../../../apps/desktop/src/electron-render/editor-state';
@@ -86,11 +87,13 @@ it('实测 writer 身份和旧 finish，独立回放停止后立即重开时迟�
 });
 
 // 只接管 IPC 的排队/投递和 Codex 进程。两个标签都已加载，省去 App 的输入框和保存 UI。
-async function desktop(file: string, alias: string) {
+async function desktop(file: string, alias: string, omitIdentity = false) {
   let workspace = initialWorkspaceState;
   for (const name of [file, alias]) {
     const result = await readDesignFile(name);
     expect(result.status).toBe('opened');
+    // 文件系统可能不提供文件号。单独验证这时目录规范化仍能保证互斥。
+    if (omitIdentity && result.status === 'opened') delete result.linkIdentity;
     workspace = applyOpenToWorkspace(workspace, result);
   }
   const first = workspace.projects[0];
@@ -144,6 +147,7 @@ async function desktop(file: string, alias: string) {
   let checkedAfterRevoke = false;
   const allowAdoption = Promise.withResolvers<void>();
   vi.stubGlobal('designAi', {
+    publicPrompt,
     syncEditor: (sync) => editor.sync(sender, sync),
     onTaskRequest(listener) { receive = listener; return () => {}; },
     confirmExternalWrite(binding) {
@@ -279,6 +283,7 @@ it('同一文件的路径与并发写入，逐条实测设备号和文件号', (
     const upper = path.join(dir, 'DRAFT.json');
     const paths = {
       same: file, junction: path.join(junction, 'draft.json'),
+      junctionWithoutIdentity: path.join(junction, 'draft.json'),
       ...(existsSync(upper) && { case: upper }), hardlink,
     };
     const routes: Record<string, unknown> = {};
@@ -290,7 +295,7 @@ it('同一文件的路径与并发写入，逐条实测设备号和文件号', (
     for (const [kind, name] of Object.entries(paths)) {
       if (kind === 'hardlink') linkSync(file, hardlink);
       expect(identity(name)).toEqual(identity(file));
-      const app = await desktop(file, name);
+      const app = await desktop(file, name, kind === 'junctionWithoutIdentity');
       try { routes[kind] = await app.race(); }
       finally { await app.stop(); }
     }
