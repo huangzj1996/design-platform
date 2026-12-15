@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import type { LayoutFinding } from '@design-ai/editor-core';
 import { type Page } from '@playwright/test';
 import { test, type Round } from './agent-client';
 import { expect } from './desktop';
@@ -39,31 +40,43 @@ const button = (n: number) => ({
     fill: fill('#1563C8'),
   },
 });
-const issue = (id: string) => ({
-  elementId: id,
-  problem: '购买按钮底部越界',
-  evidence: '底边位于 200，截图中按钮下部在画框外',
-  suggestion: '向上移动按钮',
-  targets: [id],
-});
+function issue(findings: LayoutFinding[], id: string, name = '购买按钮') {
+  const match = findings.find(
+    (f) => f.type === 'overflow' && f.elementId === id,
+  );
+  if (!match || match.type !== 'overflow' || match.overflow.bottom <= 0) {
+    throw new Error('未检测到预期的底部越界 ' + id);
+  }
+  const { y, height } = match.bounds;
+  return {
+    elementId: id,
+    problem: name + '底部越界',
+    evidence: `底边位于 ${y + height}，超出画框 ${match.overflow.bottom}`,
+    suggestion:
+      name === '分页' ? '缩短上方卡片，给分页留出空间' : '向上移动按钮',
+    targets: [id],
+  };
+}
 const update = (id: string, y: number) => ({
   type: 'update',
   id,
   properties: { y },
 });
-const request = (round: number, id: string) => ({
+const request = (round: number, problem: ReturnType<typeof issue>) => ({
   action: 'repair',
   round,
-  issues: [issue(id)],
+  issues: [problem],
 });
 const inspect = async (run: Round, n = 0) => {
   const layout = (await run.read('inspect_layout', { review: true })) as {
     version: string;
+    findings: LayoutFinding[];
   };
   const image = await run.read('get_screenshot', {
     region: { ...region, x: n * 340 - 5 },
   });
   expect(image).toMatchObject({ version: layout.version, incomplete: false });
+  return layout.findings;
 };
 const start = { action: 'start', mode: 'repair', scope: 'conversation' };
 const closing = { action: 'finish', round: 0, conclusion: '已核对按钮位置' };
@@ -122,12 +135,12 @@ test('指定按钮只读检查不受选区影响，保留整稿与重做历史�
       elementIds: [ids.button0],
     }),
   ).toMatchObject({ pendingIds: [ids.button0], mayRepair: false });
-  await inspect(query);
-  expect((await query.call(checkpoint, request(0, ids.button0))).isError).toBe(
+  const problem = issue(await inspect(query), ids.button0);
+  expect((await query.call(checkpoint, request(0, problem))).isError).toBe(
     true,
   );
   expect(
-    await query.read(checkpoint, { ...closing, issues: [issue(ids.button0)] }),
+    await query.read(checkpoint, { ...closing, issues: [problem] }),
   ).toMatchObject({ verifiedIds: [ids.button0], repairedIds: [] });
   await end(page, query);
   await expect(note(page)).toContainText('购买按钮底部越界');
@@ -170,8 +183,7 @@ test('三轮多批修复均需复查，第四次申请和迟到批次被拒，�
   } = await run.batch('seed', [pageFrame(0), button(0)]);
   await run.read(checkpoint, start);
   for (let n = 1; n <= 3; n++) {
-    await inspect(run);
-    const ask = request(n - 1, id);
+    const ask = request(n - 1, issue(await inspect(run), id));
     expect(await run.read(checkpoint, ask)).toMatchObject({
       round: n,
       approvedIds: [id],
@@ -204,13 +216,16 @@ test('三轮多批修复均需复查，第四次申请和迟到批次被拒，�
         .isError,
     ).toBe(true);
   }
-  await inspect(run);
-  expect((await run.call(checkpoint, request(3, id))).isError).toBe(true);
+  const remaining = issue(await inspect(run), id);
+  expect((await run.call(checkpoint, request(3, remaining))).isError).toBe(
+    true,
+  );
   expect(
-    await run.read(checkpoint, { ...closing, round: 3, issues: [issue(id)] }),
+    await run.read(checkpoint, { ...closing, round: 3, issues: [remaining] }),
   ).toMatchObject({ repairedIds: [], round: 3 });
   await end(page, run);
   await expect(note(page)).toContainText('修复 3 轮');
+  await expect(note(page)).toContainText('底边位于 188');
   await evidence(page, '169-rounds');
   const final = await save(page, projectDir);
   expect(final.children[0].children[0].y).toBe(140);
@@ -220,8 +235,8 @@ test('三轮多批修复均需复查，第四次申请和迟到批次被拒，�
   expect(await save(page, projectDir)).toEqual(final);
   const abort = await agent.start(page, '修复当前对话的购买按钮越界');
   await abort.read(checkpoint, start);
-  await inspect(abort);
-  await abort.read(checkpoint, request(0, id));
+  const unresolved = issue(await inspect(abort), id);
+  await abort.read(checkpoint, request(0, unresolved));
   await abort.batch('one', [update(id, 130)]);
   await stop(page).click();
   await expect.poll(abort.status).toBe(401);
@@ -247,7 +262,7 @@ test('三页一处资源缺失，独立修复两页，跳过第三页和依赖�
   );
   await run.read(checkpoint, start);
   const proof = async () => {
-    await inspect(run, 0);
+    const findings = await inspect(run, 0);
     await inspect(run, 1);
     expect(
       await run.read('get_screenshot', { region: { ...region, x: 675 } }),
@@ -255,13 +270,19 @@ test('三页一处资源缺失，独立修复两页，跳过第三页和依赖�
       incomplete: true,
       warnings: expect.arrayContaining([expect.any(String)]),
     });
+    return findings;
   };
-  await proof();
+  const initial = await proof();
   const issues = [
-    issue(ids.button0),
-    issue(ids.button1),
-    issue(ids.button2),
-    { ...issue(ids.page0), relatedIds: [ids.button2] },
+    issue(initial, ids.button0),
+    issue(initial, ids.button1),
+    issue(initial, ids.button2),
+    {
+      ...issue(initial, ids.button0),
+      elementId: ids.page0,
+      targets: [ids.page0],
+      relatedIds: [ids.button2],
+    },
   ];
   expect(
     await run.read(checkpoint, { action: 'repair', round: 0, issues }),
@@ -279,12 +300,12 @@ test('三页一处资源缺失，独立修复两页，跳过第三页和依赖�
   ).toBe(true);
   await run.batch('fix', [update(ids.button0, 104), update(ids.button1, 104)]);
   await run.read(checkpoint, { action: 'recheck', round: 1 });
-  await proof();
+  const rechecked = await proof();
   expect(
     await run.read(checkpoint, {
       ...closing,
       round: 1,
-      issues: [issue(ids.button2)],
+      issues: [issue(rechecked, ids.button2)],
     }),
   ).toMatchObject({
     repairedIds: [ids.button0, ids.button1],
@@ -363,7 +384,7 @@ test('十页只重查变动的卡片、被推移的分页和上次缺图的页�
   expect(next.reusedIds).toHaveLength(24);
   const report = (await change.read('inspect_layout', { review: true })) as {
     coveredIds: string[];
-    findings: unknown[];
+    findings: LayoutFinding[];
   };
   expect(report.coveredIds).toEqual(next.pendingIds);
   expect(report.findings).toContainEqual(
@@ -378,9 +399,14 @@ test('十页只重查变动的卡片、被推移的分页和上次缺图的页�
       region: { ...region, x: n * 340 - 5 },
     });
   expect(
-    await change.read(checkpoint, { ...closing, issues: [issue(ids.button0)] }),
+    await change.read(checkpoint, {
+      ...closing,
+      issues: [issue(report.findings, ids.button0, '分页')],
+    }),
   ).toMatchObject({ unverified: [] });
   await end(page, change);
+  await expect(note(page)).toContainText('分页底部越界');
+  await expect(note(page)).toContainText('底边位于 198');
   await evidence(page, '172-incremental');
   const full = await agent.start(page, '完整重查当前对话生成的全部页面');
   const result = (await full.read(checkpoint, {
@@ -390,11 +416,20 @@ test('十页只重查变动的卡片、被推移的分页和上次缺图的页�
   })) as { pendingIds: string[]; reusedIds: string[] };
   expect(result.pendingIds).toHaveLength(30);
   expect(result.reusedIds).toEqual([]);
-  await full.read('inspect_layout', { review: true });
+  const all = (await full.read('inspect_layout', { review: true })) as {
+    findings: LayoutFinding[];
+  };
   await full.read('get_screenshot', { region: { ...region, width: 3400 } });
-  expect(await full.read(checkpoint, closing)).toMatchObject({
+  expect(
+    await full.read(checkpoint, {
+      ...closing,
+      issues: [issue(all.findings, ids.button0, '分页')],
+    }),
+  ).toMatchObject({
     unverified: [],
   });
   await end(page, full);
+  await expect(note(page)).toContainText('分页底部越界');
+  await expect(note(page)).toContainText('底边位于 198');
   await evidence(page, '172-full');
 });
