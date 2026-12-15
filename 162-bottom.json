@@ -1,0 +1,44 @@
+{
+  "meta": {
+    "revision": 0,
+    "version": "970838fc4351fcc9a61f4e30edeff6ae471631b455068433739b9bc68c99f675",
+    "bounds": {
+      "x": 0,
+      "y": 5800,
+      "width": 240,
+      "height": 200
+    },
+    "width": 360,
+    "height": 300,
+    "scale": 1.5,
+    "warnings": [],
+    "incomplete": false,
+    "total": 0,
+    "truncated": false,
+    "nextCursor": null
+  },
+  "points": [
+    [
+      120,
+      50
+    ],
+    [
+      120,
+      270
+    ]
+  ],
+  "pixels": [
+    [
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      255,
+      255
+    ]
+  ]
+}

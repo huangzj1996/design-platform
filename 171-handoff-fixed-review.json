@@ -1,0 +1,69 @@
+{
+  "phase": "recheck",
+  "round": 1,
+  "revision": 4,
+  "version": "0d7721aa8bdd02bd5abedd9921d8b9da1c568bc7b23bc2252707862fbdfd6f9b",
+  "pendingIds": [
+    "frame-1",
+    "frame-2",
+    "frame-3",
+    "text-2",
+    "text-3",
+    "text-10",
+    "frame-4",
+    "text-4",
+    "text-5",
+    "text-11",
+    "frame-5",
+    "text-6",
+    "text-7",
+    "text-12",
+    "text-8"
+  ],
+  "reusedIds": [],
+  "mayRepair": true,
+  "remaining": 2,
+  "layout": {
+    "version": "0d7721aa8bdd02bd5abedd9921d8b9da1c568bc7b23bc2252707862fbdfd6f9b",
+    "revision": 4,
+    "coveredIds": [
+      "frame-1",
+      "frame-2",
+      "frame-3",
+      "text-2",
+      "text-3",
+      "text-10",
+      "frame-4",
+      "text-4",
+      "text-5",
+      "text-11",
+      "frame-5",
+      "text-6",
+      "text-7",
+      "text-12",
+      "text-8"
+    ],
+    "findings": [],
+    "total": 0,
+    "truncated": false,
+    "nextCursor": null
+  },
+  "screenshot": {
+    "revision": 4,
+    "version": "0d7721aa8bdd02bd5abedd9921d8b9da1c568bc7b23bc2252707862fbdfd6f9b",
+    "bounds": {
+      "x": 0,
+      "y": 0,
+      "width": 680,
+      "height": 280
+    },
+    "width": 680,
+    "height": 280,
+    "scale": 1,
+    "warnings": [],
+    "incomplete": false,
+    "total": 0,
+    "truncated": false,
+    "nextCursor": null
+  }
+}

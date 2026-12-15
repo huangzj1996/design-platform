@@ -1,0 +1,326 @@
+{
+  "children": [
+    {
+      "children": [
+        {
+          "fill": [
+            {
+              "color": "#183531",
+              "type": "color"
+            }
+          ],
+          "id": "text-1",
+          "name": "标题",
+          "textStyle": {
+            "content": "华东区客户",
+            "fontSize": 24,
+            "lineHeight": 1.5
+          },
+          "type": "text"
+        },
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "fill": [
+                    {
+                      "color": "#183531",
+                      "type": "color"
+                    }
+                  ],
+                  "id": "text-2",
+                  "name": "客户名称",
+                  "textStyle": {
+                    "content": "客户名称",
+                    "fontSize": 16,
+                    "lineHeight": 1.5,
+                    "textGrowth": "fixed-width",
+                    "width": "fill_container"
+                  },
+                  "type": "text"
+                },
+                {
+                  "fill": [
+                    {
+                      "color": "#183531",
+                      "type": "color"
+                    }
+                  ],
+                  "id": "text-3",
+                  "name": "跟进状态",
+                  "textStyle": {
+                    "content": "跟进状态",
+                    "fontSize": 16,
+                    "lineHeight": 1.5,
+                    "textGrowth": "fixed-width",
+                    "width": 68
+                  },
+                  "type": "text"
+                },
+                {
+                  "fill": [
+                    {
+                      "color": "#183531",
+                      "type": "color"
+                    }
+                  ],
+                  "id": "text-10",
+                  "name": "负责人",
+                  "textStyle": {
+                    "content": "负责人",
+                    "fontSize": 16,
+                    "lineHeight": 1.5,
+                    "textGrowth": "fixed-width",
+                    "width": 192
+                  },
+                  "type": "text"
+                }
+              ],
+              "fill": [
+                {
+                  "color": "#CCE9DF",
+                  "type": "color"
+                }
+              ],
+              "gap": 12,
+              "height": "fit_content",
+              "id": "frame-3",
+              "layout": "horizontal",
+              "name": "表头",
+              "padding": [
+                10,
+                12
+              ],
+              "type": "frame",
+              "width": "fill_container"
+            },
+            {
+              "children": [
+                {
+                  "fill": [
+                    {
+                      "color": "#183531",
+                      "type": "color"
+                    }
+                  ],
+                  "id": "text-4",
+                  "name": "东亭食品供应链管理服务有限公司",
+                  "textStyle": {
+                    "content": "东亭食品供应链管理服务有限公司",
+                    "fontSize": 16,
+                    "lineHeight": 1.5,
+                    "textGrowth": "fixed-width",
+                    "width": "fill_container"
+                  },
+                  "type": "text"
+                },
+                {
+                  "fill": [
+                    {
+                      "color": "#183531",
+                      "type": "color"
+                    }
+                  ],
+                  "id": "text-5",
+                  "name": "洽谈中",
+                  "textStyle": {
+                    "content": "洽谈中",
+                    "fontSize": 16,
+                    "lineHeight": 1.5,
+                    "textGrowth": "fixed-width",
+                    "width": 68
+                  },
+                  "type": "text"
+                },
+                {
+                  "fill": [
+                    {
+                      "color": "#183531",
+                      "type": "color"
+                    }
+                  ],
+                  "id": "text-11",
+                  "name": "陈楠",
+                  "textStyle": {
+                    "content": "陈楠",
+                    "fontSize": 16,
+                    "lineHeight": 1.5,
+                    "textGrowth": "fixed-width",
+                    "width": 192
+                  },
+                  "type": "text"
+                }
+              ],
+              "fill": [
+                {
+                  "color": "#F2F7F5",
+                  "type": "color"
+                }
+              ],
+              "gap": 12,
+              "height": "fit_content",
+              "id": "frame-4",
+              "layout": "horizontal",
+              "name": "记录1",
+              "padding": [
+                10,
+                12
+              ],
+              "type": "frame",
+              "width": "fill_container"
+            },
+            {
+              "children": [
+                {
+                  "fill": [
+                    {
+                      "color": "#183531",
+                      "type": "color"
+                    }
+                  ],
+                  "id": "text-6",
+                  "name": "海棠仓储",
+                  "textStyle": {
+                    "content": "海棠仓储",
+                    "fontSize": 16,
+                    "lineHeight": 1.5,
+                    "textGrowth": "fixed-width",
+                    "width": "fill_container"
+                  },
+                  "type": "text"
+                },
+                {
+                  "fill": [
+                    {
+                      "color": "#183531",
+                      "type": "color"
+                    }
+                  ],
+                  "id": "text-7",
+                  "name": "已签约",
+                  "textStyle": {
+                    "content": "已签约",
+                    "fontSize": 16,
+                    "lineHeight": 1.5,
+                    "textGrowth": "fixed-width",
+                    "width": 68
+                  },
+                  "type": "text"
+                },
+                {
+                  "fill": [
+                    {
+                      "color": "#183531",
+                      "type": "color"
+                    }
+                  ],
+                  "id": "text-12",
+                  "name": "李彤",
+                  "textStyle": {
+                    "content": "李彤",
+                    "fontSize": 16,
+                    "lineHeight": 1.5,
+                    "textGrowth": "fixed-width",
+                    "width": 192
+                  },
+                  "type": "text"
+                }
+              ],
+              "fill": [
+                {
+                  "color": "#F2F7F5",
+                  "type": "color"
+                }
+              ],
+              "gap": 12,
+              "height": "fit_content",
+              "id": "frame-5",
+              "layout": "horizontal",
+              "name": "记录2",
+              "padding": [
+                10,
+                12
+              ],
+              "type": "frame",
+              "width": "fill_container"
+            }
+          ],
+          "height": "fit_content",
+          "id": "frame-2",
+          "layout": "vertical",
+          "name": "客户列表",
+          "type": "frame",
+          "width": "fill_container"
+        },
+        {
+          "fill": [
+            {
+              "color": "#183531",
+              "type": "color"
+            }
+          ],
+          "id": "text-8",
+          "name": "分页",
+          "textStyle": {
+            "content": "上一页    1    2    下一页",
+            "fontSize": 16,
+            "lineHeight": 1.5
+          },
+          "type": "text"
+        }
+      ],
+      "fill": [
+        {
+          "color": "#FFFFFF",
+          "type": "color"
+        }
+      ],
+      "gap": 16,
+      "height": 252,
+      "id": "frame-1",
+      "layout": "vertical",
+      "name": "客户页",
+      "padding": 16,
+      "type": "frame",
+      "width": 480
+    },
+    {
+      "children": [
+        {
+          "fill": [
+            {
+              "color": "#183531",
+              "type": "color"
+            }
+          ],
+          "id": "text-9",
+          "name": "附页图例",
+          "textStyle": {
+            "content": "附页图例",
+            "fontSize": 16,
+            "lineHeight": 1.5
+          },
+          "type": "text",
+          "x": 12,
+          "y": 158
+        }
+      ],
+      "fill": [
+        {
+          "color": "#FBF2E5",
+          "type": "color"
+        }
+      ],
+      "height": 170,
+      "id": "frame-6",
+      "layout": "none",
+      "name": "附页",
+      "type": "frame",
+      "width": 140,
+      "x": 520
+    }
+  ],
+  "variables": {},
+  "version": 2
+}

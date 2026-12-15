@@ -1,0 +1,38 @@
+{
+  "children": [
+    {
+      "children": [
+        {
+          "cornerRadius": 8,
+          "fill": [
+            {
+              "color": "#096458",
+              "type": "color"
+            }
+          ],
+          "height": 44,
+          "id": "rectangle-1",
+          "name": "保存按钮",
+          "type": "rectangle",
+          "width": 80,
+          "x": 200,
+          "y": 96
+        }
+      ],
+      "fill": [
+        {
+          "color": "#FFFFFF",
+          "type": "color"
+        }
+      ],
+      "height": 160,
+      "id": "frame-1",
+      "layout": "none",
+      "name": "客户页",
+      "type": "frame",
+      "width": 300
+    }
+  ],
+  "variables": {},
+  "version": 2
+}

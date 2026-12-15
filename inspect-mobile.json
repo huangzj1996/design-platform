@@ -1,0 +1,31 @@
+{
+  "inspection": {
+    "version": "d4cee1217f1c20a30abcc1cbee0cd904b46d242826955f8881ad12c6df70599a",
+    "revision": 0,
+    "coveredIds": [
+      "text-20"
+    ],
+    "findings": [],
+    "total": 0,
+    "truncated": false,
+    "nextCursor": null
+  },
+  "screenshot": {
+    "revision": 0,
+    "version": "d4cee1217f1c20a30abcc1cbee0cd904b46d242826955f8881ad12c6df70599a",
+    "bounds": {
+      "x": 80,
+      "y": 640,
+      "width": 230,
+      "height": 320
+    },
+    "width": 460,
+    "height": 640,
+    "scale": 2,
+    "warnings": [],
+    "incomplete": false,
+    "total": 0,
+    "truncated": false,
+    "nextCursor": null
+  }
+}

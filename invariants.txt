@@ -1,0 +1,48 @@
+Finished computing initial states: 3 distinct states generated at 2026-12-15 23:14:37.
+Progress(35) at 2026-12-15 23:14:37: 12,738 states generated, 6,408 distinct states found, 0 states left on queue.
+Model checking completed. No error has been found.
+12738 states generated, 6408 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 35.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 6 and the 95th percentile is 4).
+
+noConfirm 13 Error: Action property AuthorizedWrites is violated. Error: The behavior up to this point is:
+lostRetry 12 Error: Invariant OneCommitPerId is violated. Error: The behavior up to this point is:
+fourthRepair 12 Error: Invariant PhaseSafety is violated. Error: The behavior up to this point is:
+stalePermit 12 Error: Invariant PhaseSafety is violated. Error: The behavior up to this point is:
+doubleWrite 12 Error: Invariant OneWriter is violated. Error: The behavior up to this point is:
+ignoredMixed 13 Error: Action property AuthorizedWrites is violated. Error: The behavior up to this point is:
+lateCheckpoint 13 Error: Action property PhaseChanges is violated. Error: The behavior up to this point is:
+emptyUndo 12 Error: Invariant OneUndoGroup is violated. Error: The behavior up to this point is:
+missingCleanupFairness 13 Error: Temporal properties were violated. Error: The following behavior constitutes a counter-example:
+staleRound 13 Error: Action property PhaseChanges is violated. Error: The behavior up to this point is:
+delayedRelease 13 Error: Action property SuccessorProtected is violated. Error: The behavior up to this point is:
+thirdCheckWitness 12 Error: Invariant ThirdCheckReached is violated. Error: The behavior up to this point is:
+
+ Test Files  1 passed (1)
+      Tests  4 passed (4)
+shared 6613 个不同状态 通过
+revoke 1579 个不同状态 通过
+
+撤权完成后收到异步许可的应用回放
+修正前
+{
+  "result": {
+    "success": true,
+    "revision": 1,
+    "references": {},
+    "summary": {
+      "created": 1,
+      "updated": 0,
+      "deleted": 0
+    }
+  },
+  "revision": 1
+}
+修正后
+{
+  "result": {
+    "success": false,
+    "error": "TASK_INACTIVE"
+  },
+  "revision": 0
+}

@@ -1,0 +1,32 @@
+ Test Files  95 passed (95)
+      Tests  1328 passed (1328)
+
+[e2e] › apps/desktop/test/playwright/agent-origins.e2e.spec.ts:37:1 › 停止保留已提交的同 ID 新元素，按整轮撤销和重做时归属切换 (3.8s)
+[e2e] › apps/desktop/test/playwright/agent-review.e2e.spec.ts:83:1 › 指定按钮只读检查不受选区影响，保留整稿与重做历史，歧义或证据不足不会改稿 (4.6s)
+[e2e] › apps/desktop/test/playwright/agent-review.e2e.spec.ts:162:1 › 三轮多批修复均需复查，第四次申请和迟到批次被拒，整轮可撤销 (4.9s)
+[e2e] › apps/desktop/test/playwright/agent-review.e2e.spec.ts:238:1 › 三页一处资源缺失，独立修复两页，跳过第三页和依赖该页的问题 (2.5s)
+[e2e] › apps/desktop/test/playwright/agent-review.e2e.spec.ts:312:1 › 十页只重查变动的卡片、被推移的分页和上次缺图的页面，完整重查覆盖全部十页 (2.6s)
+[e2e] › test/playwright/agent-skill.e2e.spec.ts:127:1 › 真实 Codex 在创建、查询和局部修改时向模型提供设计与检查指南、限定工具和截图像素 (17.2s)
+[e2e] › apps/desktop/test/playwright/agent-tools.e2e.spec.ts:80:1 › 逐次核对被拒批次、修正与重试，脱敏工具详情可重开，设置页只有摘要 (4.3s)
+[e2e] › apps/desktop/test/playwright/agent-tools.e2e.spec.ts:302:1 › 停止截图后立即重发，迟到图片不进入旧轮，新轮仍可写入 (2.3s)
+[e2e] › apps/desktop/test/playwright/inspect-layout.e2e.spec.ts:167:3 › 只读检查和真实画布截图核实 crm，缩放、选择与原稿保持独立 (4.4s)
+[e2e] › apps/desktop/test/playwright/inspect-layout.e2e.spec.ts:167:3 › 只读检查和真实画布截图核实 mobile，缩放、选择与原稿保持独立 (3.8s)
+[e2e] › apps/desktop/test/playwright/inspect-layout.e2e.spec.ts:167:3 › 只读检查和真实画布截图核实 logo，缩放、选择与原稿保持独立 (2.2s)
+[visual] › apps/desktop/test/playwright/mcp-region.visual.spec.ts:50:1 › 负坐标区域保留祖先翻转、裁剪和遮挡，独立按钮截图仍只含按钮 (1.7s)
+[visual] › apps/desktop/test/playwright/mcp-region.visual.spec.ts:284:1 › 后台稿区域预览随原稿关闭释放，重开后保留取景和版本 (1.9s)
+[visual] › apps/desktop/test/playwright/mcp-screenshot.visual.spec.ts:12:1 › 按可见绘制边界截取未打开的整稿，保留负坐标与透明间隙 (1.6s)
+[visual] › apps/desktop/test/playwright/mcp-screenshot.visual.spec.ts:68:1 › 截图等待文字使用的字体，字体损坏时返回替代字体与警告 (1.5s)
+[visual] › apps/desktop/test/playwright/mcp-screenshot.visual.spec.ts:100:1 › 本机字体缺失时截图仍返回 PNG，仅对使用替代字体的子树报告警告 (1.6s)
+[visual] › apps/desktop/test/playwright/mcp-screenshot.visual.spec.ts:132:1 › 图片和着色器目录链接不能扩大读取范围 (1.4s)
+[visual] › apps/desktop/test/playwright/mcp-screenshot.visual.spec.ts:172:1 › 等待远程图片解码和图标加载，缺失或损坏的资源逐项占位并报告脱敏警告 (1.6s)
+[visual] › apps/desktop/test/playwright/mcp-screenshot.visual.spec.ts:241:1 › 只绘制目标子树，支持指定背景与倍率，保留当前选区和视口 (2.3s)
+[e2e] › apps/desktop/test/playwright/agent-origins.e2e.spec.ts:83:1 › 按创建对话检查混合来源画框，跨十轮、停止、复制、替换、撤销重做和改名重开 (9.3s)
+[e2e] › apps/desktop/test/playwright/agent-review-handoff.e2e.spec.ts:256:3 › 手改标题后切换对话，给客户列表增加一列负责人 (4.0s)
+[e2e] › apps/desktop/test/playwright/agent-review-handoff.e2e.spec.ts:256:3 › 手改标题后切换对话，只给客户列表加列，其他地方不要动 (3.0s)
+[e2e] › apps/desktop/test/playwright/agent-review-handoff.e2e.spec.ts:453:1 › 新增页面遮住旧页按钮，只移动新页面并复查露出区域 (3.3s)
+[visual] › apps/desktop/test/playwright/mcp-region.visual.spec.ts:155:1 › 未打开的长页可分段放大，缺失资源仅使所涉区域不完整，前台视口和选区不变 (2.5s)
+[e2e] › apps/desktop/test/playwright/agent-tools.e2e.spec.ts:195:1 › 核对截图与实际图像、资源警告和失败，切换设计稿各自保留，关闭重开只留元信息 (4.0s)
+
+修正复测记录
+首次窗口测试 19 项通过，3 项失败。新建标签关闭按钮改用稳定定位，拖动画框前等待画布就绪，两份截图样本均显式请求建卡片。保留原断言。跨对话和长页复测通过，截图对话在第二次明确建卡片要求后通过。
+三组 CLI 的原始请求核对结果见 cli-requests.json。

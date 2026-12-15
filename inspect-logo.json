@@ -1,0 +1,147 @@
+{
+  "inspection": {
+    "version": "d518b1c83c4e21a91d45208abfb1615fb7547f6440d32facffca0d777cfa66b2",
+    "revision": 0,
+    "coveredIds": [
+      "badge",
+      "red",
+      "foreground",
+      "blue",
+      "title"
+    ],
+    "findings": [
+      {
+        "elementId": "red",
+        "containerId": "badge",
+        "bounds": {
+          "x": 10,
+          "y": 10,
+          "width": 40,
+          "height": 20
+        },
+        "relatedIds": [
+          "badge"
+        ],
+        "type": "overflow",
+        "containerBounds": {
+          "x": 0,
+          "y": 0,
+          "width": 40,
+          "height": 40
+        },
+        "overflow": {
+          "left": 0,
+          "top": 0,
+          "right": 10,
+          "bottom": 0
+        }
+      },
+      {
+        "type": "clipping",
+        "elementId": "red",
+        "bounds": {
+          "x": 10,
+          "y": 10,
+          "width": 40,
+          "height": 20
+        },
+        "containerId": "badge",
+        "relatedIds": [
+          "badge"
+        ],
+        "source": "ancestor",
+        "visibility": "partial",
+        "beforeArea": 800,
+        "visibleArea": 600,
+        "visibleBounds": {
+          "x": 10,
+          "y": 10,
+          "width": 30,
+          "height": 20
+        },
+        "estimated": false
+      },
+      {
+        "type": "overlap",
+        "elementId": "red",
+        "relatedIds": [
+          "blue"
+        ],
+        "containerId": "badge",
+        "bounds": {
+          "x": 20,
+          "y": 10,
+          "width": 10,
+          "height": 20
+        },
+        "area": 200,
+        "estimated": false
+      },
+      {
+        "elementId": "title",
+        "bounds": {
+          "x": 60,
+          "y": 0,
+          "width": 24,
+          "height": 24
+        },
+        "relatedIds": [],
+        "type": "text_overflow",
+        "estimated": true,
+        "required": {
+          "width": 8,
+          "height": 48
+        },
+        "available": {
+          "width": 24,
+          "height": 24
+        },
+        "lineCount": 2
+      },
+      {
+        "type": "clipping",
+        "elementId": "title",
+        "bounds": {
+          "x": 60,
+          "y": 0,
+          "width": 24,
+          "height": 24
+        },
+        "containerId": "title",
+        "relatedIds": [],
+        "source": "self",
+        "visibility": "partial",
+        "beforeArea": 384,
+        "visibleArea": 192,
+        "visibleBounds": {
+          "x": 60,
+          "y": 0,
+          "width": 8,
+          "height": 24
+        },
+        "estimated": true
+      }
+    ],
+    "total": 5,
+    "truncated": false,
+    "nextCursor": null
+  },
+  "screenshot": {
+    "revision": 0,
+    "version": "d518b1c83c4e21a91d45208abfb1615fb7547f6440d32facffca0d777cfa66b2",
+    "bounds": {
+      "x": 0,
+      "y": 0,
+      "width": 100,
+      "height": 60
+    },
+    "width": 200,
+    "height": 120,
+    "scale": 2,
+    "warnings": [],
+    "incomplete": false,
+    "total": 0,
+    "truncated": false,
+    "nextCursor": null
+  }
+}

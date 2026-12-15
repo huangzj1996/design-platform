@@ -1,0 +1,45 @@
+{
+  "phase": "check",
+  "round": 0,
+  "revision": 0,
+  "version": "ea4937940c569ea5fcb9fa976cba33b20f7b2139d5c7f6c3cc01a332577a6e54",
+  "pendingIds": [
+    "text-10",
+    "text-11",
+    "text-12"
+  ],
+  "reusedIds": [],
+  "mayRepair": false,
+  "remaining": 0,
+  "layout": {
+    "version": "ea4937940c569ea5fcb9fa976cba33b20f7b2139d5c7f6c3cc01a332577a6e54",
+    "revision": 0,
+    "coveredIds": [
+      "text-10",
+      "text-11",
+      "text-12"
+    ],
+    "findings": [],
+    "total": 0,
+    "truncated": false,
+    "nextCursor": null
+  },
+  "screenshot": {
+    "revision": 0,
+    "version": "ea4937940c569ea5fcb9fa976cba33b20f7b2139d5c7f6c3cc01a332577a6e54",
+    "bounds": {
+      "x": 0,
+      "y": 0,
+      "width": 680,
+      "height": 280
+    },
+    "width": 680,
+    "height": 280,
+    "scale": 1,
+    "warnings": [],
+    "incomplete": false,
+    "total": 0,
+    "truncated": false,
+    "nextCursor": null
+  }
+}

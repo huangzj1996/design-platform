@@ -1,0 +1,37 @@
+{
+  "meta": {
+    "revision": 0,
+    "version": "970838fc4351fcc9a61f4e30edeff6ae471631b455068433739b9bc68c99f675",
+    "bounds": {
+      "x": 0,
+      "y": 2650,
+      "width": 240,
+      "height": 200
+    },
+    "width": 240,
+    "height": 200,
+    "scale": 1,
+    "warnings": [
+      "图片加载失败，已显示占位图",
+      "字体加载失败，已使用替代字体"
+    ],
+    "incomplete": true,
+    "total": 2,
+    "truncated": false,
+    "nextCursor": null
+  },
+  "points": [
+    [
+      5,
+      55
+    ]
+  ],
+  "pixels": [
+    [
+      137,
+      146,
+      163,
+      255
+    ]
+  ]
+}

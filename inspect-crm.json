@@ -1,0 +1,84 @@
+{
+  "inspection": {
+    "version": "3b585c0d5749680008b7182ed551dd5b40058cfd9decd9a6a63dbac71bf788f2",
+    "revision": 0,
+    "coveredIds": [
+      "text-33"
+    ],
+    "findings": [
+      {
+        "elementId": "text-33",
+        "containerId": "frame-1",
+        "bounds": {
+          "x": 248,
+          "y": 1028.7,
+          "width": 66.5,
+          "height": 19.6
+        },
+        "relatedIds": [
+          "frame-1"
+        ],
+        "type": "overflow",
+        "containerBounds": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 1034
+        },
+        "overflow": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 14.3
+        }
+      },
+      {
+        "elementId": "text-33",
+        "containerId": "frame-3",
+        "bounds": {
+          "x": 248,
+          "y": 1028.7,
+          "width": 66.5,
+          "height": 19.6
+        },
+        "relatedIds": [
+          "frame-3"
+        ],
+        "type": "overflow",
+        "containerBounds": {
+          "x": 216,
+          "y": 0,
+          "width": 1224,
+          "height": 1034
+        },
+        "overflow": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 14.3
+        }
+      }
+    ],
+    "total": 2,
+    "truncated": false,
+    "nextCursor": null
+  },
+  "screenshot": {
+    "revision": 0,
+    "version": "3b585c0d5749680008b7182ed551dd5b40058cfd9decd9a6a63dbac71bf788f2",
+    "bounds": {
+      "x": 220,
+      "y": 1000,
+      "width": 280,
+      "height": 64
+    },
+    "width": 560,
+    "height": 128,
+    "scale": 2,
+    "warnings": [],
+    "incomplete": false,
+    "total": 0,
+    "truncated": false,
+    "nextCursor": null
+  }
+}

@@ -1,0 +1,458 @@
+[
+  {
+    "build": "Playwright",
+    "mode": "1",
+    "prompt": "用中文设计一个客户管理页面。",
+    "round": [
+      {
+        "promptReceived": true,
+        "design": {
+          "explicit": true,
+          "listed": true,
+          "marker": true,
+          "body": true
+        },
+        "review": {
+          "explicit": true,
+          "listed": true,
+          "marker": true,
+          "body": true
+        },
+        "tools": [
+          "list_mcp_resource_templates",
+          "list_mcp_resources",
+          "mcp__design__batch_design",
+          "mcp__design__batch_get",
+          "mcp__design__get_editor_state",
+          "mcp__design__get_schema",
+          "mcp__design__get_screenshot",
+          "mcp__design__get_variables",
+          "mcp__design__inspect_layout",
+          "mcp__design__review_checkpoint",
+          "mcp__design__search_elements",
+          "mcp__design__snapshot_layout",
+          "read_mcp_resource",
+          "request_user_input"
+        ]
+      },
+      {
+        "promptReceived": true,
+        "design": {
+          "explicit": true,
+          "listed": true,
+          "marker": true,
+          "body": true
+        },
+        "review": {
+          "explicit": true,
+          "listed": true,
+          "marker": true,
+          "body": true
+        },
+        "tools": [
+          "list_mcp_resource_templates",
+          "list_mcp_resources",
+          "mcp__design__batch_design",
+          "mcp__design__batch_get",
+          "mcp__design__get_editor_state",
+          "mcp__design__get_schema",
+          "mcp__design__get_screenshot",
+          "mcp__design__get_variables",
+          "mcp__design__inspect_layout",
+          "mcp__design__review_checkpoint",
+          "mcp__design__search_elements",
+          "mcp__design__snapshot_layout",
+          "read_mcp_resource",
+          "request_user_input"
+        ]
+      }
+    ],
+    "otherCalls": 0,
+    "capture": {
+      "inputImage": true,
+      "hasBounds": true
+    }
+  },
+  {
+    "build": "Playwright",
+    "mode": "1",
+    "prompt": "页面标题的字号是多少？",
+    "round": [
+      {
+        "promptReceived": true,
+        "design": {
+          "explicit": true,
+          "listed": true,
+          "marker": true,
+          "body": true
+        },
+        "review": {
+          "explicit": true,
+          "listed": true,
+          "marker": true,
+          "body": true
+        },
+        "tools": [
+          "list_mcp_resource_templates",
+          "list_mcp_resources",
+          "mcp__design__batch_design",
+          "mcp__design__batch_get",
+          "mcp__design__get_editor_state",
+          "mcp__design__get_schema",
+          "mcp__design__get_screenshot",
+          "mcp__design__get_variables",
+          "mcp__design__inspect_layout",
+          "mcp__design__review_checkpoint",
+          "mcp__design__search_elements",
+          "mcp__design__snapshot_layout",
+          "read_mcp_resource",
+          "request_user_input"
+        ]
+      }
+    ],
+    "otherCalls": 0
+  },
+  {
+    "build": "Playwright",
+    "mode": "1",
+    "prompt": "只把新增客户按钮的圆角改成 8。",
+    "round": [
+      {
+        "promptReceived": true,
+        "design": {
+          "explicit": true,
+          "listed": true,
+          "marker": true,
+          "body": true
+        },
+        "review": {
+          "explicit": true,
+          "listed": true,
+          "marker": true,
+          "body": true
+        },
+        "tools": [
+          "list_mcp_resource_templates",
+          "list_mcp_resources",
+          "mcp__design__batch_design",
+          "mcp__design__batch_get",
+          "mcp__design__get_editor_state",
+          "mcp__design__get_schema",
+          "mcp__design__get_screenshot",
+          "mcp__design__get_variables",
+          "mcp__design__inspect_layout",
+          "mcp__design__review_checkpoint",
+          "mcp__design__search_elements",
+          "mcp__design__snapshot_layout",
+          "read_mcp_resource",
+          "request_user_input"
+        ]
+      }
+    ],
+    "otherCalls": 0
+  },
+  {
+    "build": "Playwright",
+    "mode": "control",
+    "prompt": "用中文设计一个客户管理页面。",
+    "round": [
+      {
+        "promptReceived": true,
+        "design": {
+          "explicit": false,
+          "listed": false,
+          "marker": false,
+          "body": false
+        },
+        "review": {
+          "explicit": false,
+          "listed": false,
+          "marker": false,
+          "body": false
+        },
+        "tools": [
+          "list_mcp_resource_templates",
+          "list_mcp_resources",
+          "mcp__design__batch_design",
+          "mcp__design__batch_get",
+          "mcp__design__get_editor_state",
+          "mcp__design__get_schema",
+          "mcp__design__get_screenshot",
+          "mcp__design__get_variables",
+          "mcp__design__inspect_layout",
+          "mcp__design__review_checkpoint",
+          "mcp__design__search_elements",
+          "mcp__design__snapshot_layout",
+          "read_mcp_resource",
+          "request_user_input"
+        ]
+      },
+      {
+        "promptReceived": true,
+        "design": {
+          "explicit": false,
+          "listed": false,
+          "marker": false,
+          "body": false
+        },
+        "review": {
+          "explicit": false,
+          "listed": false,
+          "marker": false,
+          "body": false
+        },
+        "tools": [
+          "list_mcp_resource_templates",
+          "list_mcp_resources",
+          "mcp__design__batch_design",
+          "mcp__design__batch_get",
+          "mcp__design__get_editor_state",
+          "mcp__design__get_schema",
+          "mcp__design__get_screenshot",
+          "mcp__design__get_variables",
+          "mcp__design__inspect_layout",
+          "mcp__design__review_checkpoint",
+          "mcp__design__search_elements",
+          "mcp__design__snapshot_layout",
+          "read_mcp_resource",
+          "request_user_input"
+        ]
+      }
+    ],
+    "otherCalls": 0,
+    "capture": {
+      "inputImage": true,
+      "hasBounds": true
+    }
+  },
+  {
+    "build": "Playwright",
+    "mode": "control",
+    "prompt": "页面标题的字号是多少？",
+    "round": [
+      {
+        "promptReceived": true,
+        "design": {
+          "explicit": false,
+          "listed": false,
+          "marker": false,
+          "body": false
+        },
+        "review": {
+          "explicit": false,
+          "listed": false,
+          "marker": false,
+          "body": false
+        },
+        "tools": [
+          "list_mcp_resource_templates",
+          "list_mcp_resources",
+          "mcp__design__batch_design",
+          "mcp__design__batch_get",
+          "mcp__design__get_editor_state",
+          "mcp__design__get_schema",
+          "mcp__design__get_screenshot",
+          "mcp__design__get_variables",
+          "mcp__design__inspect_layout",
+          "mcp__design__review_checkpoint",
+          "mcp__design__search_elements",
+          "mcp__design__snapshot_layout",
+          "read_mcp_resource",
+          "request_user_input"
+        ]
+      }
+    ],
+    "otherCalls": 0
+  },
+  {
+    "build": "Playwright",
+    "mode": "control",
+    "prompt": "只把新增客户按钮的圆角改成 8。",
+    "round": [
+      {
+        "promptReceived": true,
+        "design": {
+          "explicit": false,
+          "listed": false,
+          "marker": false,
+          "body": false
+        },
+        "review": {
+          "explicit": false,
+          "listed": false,
+          "marker": false,
+          "body": false
+        },
+        "tools": [
+          "list_mcp_resource_templates",
+          "list_mcp_resources",
+          "mcp__design__batch_design",
+          "mcp__design__batch_get",
+          "mcp__design__get_editor_state",
+          "mcp__design__get_schema",
+          "mcp__design__get_screenshot",
+          "mcp__design__get_variables",
+          "mcp__design__inspect_layout",
+          "mcp__design__review_checkpoint",
+          "mcp__design__search_elements",
+          "mcp__design__snapshot_layout",
+          "read_mcp_resource",
+          "request_user_input"
+        ]
+      }
+    ],
+    "otherCalls": 0
+  },
+  {
+    "build": "Forge",
+    "mode": "1",
+    "prompt": "用中文设计一个客户管理页面。",
+    "round": [
+      {
+        "promptReceived": true,
+        "design": {
+          "explicit": true,
+          "listed": true,
+          "marker": true,
+          "body": true
+        },
+        "review": {
+          "explicit": true,
+          "listed": true,
+          "marker": true,
+          "body": true
+        },
+        "tools": [
+          "list_mcp_resource_templates",
+          "list_mcp_resources",
+          "mcp__design__batch_design",
+          "mcp__design__batch_get",
+          "mcp__design__get_editor_state",
+          "mcp__design__get_schema",
+          "mcp__design__get_screenshot",
+          "mcp__design__get_variables",
+          "mcp__design__inspect_layout",
+          "mcp__design__review_checkpoint",
+          "mcp__design__search_elements",
+          "mcp__design__snapshot_layout",
+          "read_mcp_resource",
+          "request_user_input"
+        ]
+      },
+      {
+        "promptReceived": true,
+        "design": {
+          "explicit": true,
+          "listed": true,
+          "marker": true,
+          "body": true
+        },
+        "review": {
+          "explicit": true,
+          "listed": true,
+          "marker": true,
+          "body": true
+        },
+        "tools": [
+          "list_mcp_resource_templates",
+          "list_mcp_resources",
+          "mcp__design__batch_design",
+          "mcp__design__batch_get",
+          "mcp__design__get_editor_state",
+          "mcp__design__get_schema",
+          "mcp__design__get_screenshot",
+          "mcp__design__get_variables",
+          "mcp__design__inspect_layout",
+          "mcp__design__review_checkpoint",
+          "mcp__design__search_elements",
+          "mcp__design__snapshot_layout",
+          "read_mcp_resource",
+          "request_user_input"
+        ]
+      }
+    ],
+    "otherCalls": 0,
+    "capture": {
+      "inputImage": true,
+      "hasBounds": true
+    }
+  },
+  {
+    "build": "Forge",
+    "mode": "1",
+    "prompt": "页面标题的字号是多少？",
+    "round": [
+      {
+        "promptReceived": true,
+        "design": {
+          "explicit": true,
+          "listed": true,
+          "marker": true,
+          "body": true
+        },
+        "review": {
+          "explicit": true,
+          "listed": true,
+          "marker": true,
+          "body": true
+        },
+        "tools": [
+          "list_mcp_resource_templates",
+          "list_mcp_resources",
+          "mcp__design__batch_design",
+          "mcp__design__batch_get",
+          "mcp__design__get_editor_state",
+          "mcp__design__get_schema",
+          "mcp__design__get_screenshot",
+          "mcp__design__get_variables",
+          "mcp__design__inspect_layout",
+          "mcp__design__review_checkpoint",
+          "mcp__design__search_elements",
+          "mcp__design__snapshot_layout",
+          "read_mcp_resource",
+          "request_user_input"
+        ]
+      }
+    ],
+    "otherCalls": 0
+  },
+  {
+    "build": "Forge",
+    "mode": "1",
+    "prompt": "只把新增客户按钮的圆角改成 8。",
+    "round": [
+      {
+        "promptReceived": true,
+        "design": {
+          "explicit": true,
+          "listed": true,
+          "marker": true,
+          "body": true
+        },
+        "review": {
+          "explicit": true,
+          "listed": true,
+          "marker": true,
+          "body": true
+        },
+        "tools": [
+          "list_mcp_resource_templates",
+          "list_mcp_resources",
+          "mcp__design__batch_design",
+          "mcp__design__batch_get",
+          "mcp__design__get_editor_state",
+          "mcp__design__get_schema",
+          "mcp__design__get_screenshot",
+          "mcp__design__get_variables",
+          "mcp__design__inspect_layout",
+          "mcp__design__review_checkpoint",
+          "mcp__design__search_elements",
+          "mcp__design__snapshot_layout",
+          "read_mcp_resource",
+          "request_user_input"
+        ]
+      }
+    ],
+    "otherCalls": 0
+  }
+]

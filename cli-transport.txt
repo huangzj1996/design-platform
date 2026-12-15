@@ -1,0 +1,9 @@
+tool result function_call_output string 
+MCP observer saw metadata and PNG. Model request: { metadata: true, inputImage: false, png: false }
+
+tool result function_call_output object [
+  [ 'input_text', [ 'text' ] ],
+  [ 'input_image', [ 'image_url', 'detail' ] ],
+  [ 'input_text', [ 'text' ] ]
+]
+MCP observer saw metadata and PNG. Model request: { metadata: true, inputImage: true, png: true }
