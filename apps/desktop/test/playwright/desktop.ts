@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createTestProfile } from '../../scripts/test-profile.mjs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
@@ -118,13 +119,7 @@ export const test = base.extend<{
     };
 
     try {
-      if (preferredPort !== undefined) {
-        await mkdir(profile);
-        await writeFile(
-          path.join(profile, 'mcp-settings.json'),
-          JSON.stringify({ preferredPort }),
-        );
-      }
+      await createTestProfile(profile, preferredPort);
       const initial = await restart();
       await expect(initial.getByTestId('home-empty')).toBeVisible();
       await use({

@@ -3,6 +3,7 @@ import { createTestWindow } from './test-window';
 
 const window = createTestWindow();
 
+vi.mock('../src/electron-main/mcp/service');
 vi.mock('electron-squirrel-startup', () => ({ default: false }));
 vi.mock('electron', () => ({
   app: {

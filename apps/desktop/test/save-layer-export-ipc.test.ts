@@ -60,6 +60,7 @@ vi.mock('electron', () => ({
   },
 }));
 
+vi.mock('../src/electron-main/mcp/service');
 vi.mock('electron-squirrel-startup', () => ({ default: false }));
 
 let directory: string;

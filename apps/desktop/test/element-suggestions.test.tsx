@@ -132,6 +132,7 @@ vi.mock('electron', () => ({
       events.off(channel, listener),
   },
 }));
+vi.mock('../src/electron-main/mcp/service');
 vi.mock('electron-squirrel-startup', () => ({ default: false }));
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
@@ -276,6 +277,16 @@ afterAll(async () => {
   vi.unstubAllGlobals();
   await rm(appDirectory, { recursive: true, force: true });
 });
+
+function promptAlert() {
+  return container.querySelector('[aria-label="提示词面板"] [role="alert"]')
+    ?.textContent;
+}
+
+function agentAlert() {
+  return container.querySelector('[aria-label="Codex 运行记录"] [role="alert"]')
+    ?.textContent;
+}
 
 function button(label: string): HTMLButtonElement {
   const element = container.querySelector<HTMLButtonElement>(
@@ -467,9 +478,7 @@ it('explains missing selection, empty requirements and multiple selected element
   await act(async () => {
     button('发送提示词').click();
   });
-  expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-    '请先选中一个元素',
-  );
+  expect(promptAlert()).toBe('请先选中一个元素');
   await act(async () => {
     canvas.engine?.tap('button');
   });
@@ -477,9 +486,7 @@ it('explains missing selection, empty requirements and multiple selected element
   await act(async () => {
     button('发送提示词').click();
   });
-  expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-    '请输入修改需求',
-  );
+  expect(promptAlert()).toBe('请输入修改需求');
   await act(async () => {
     canvas.engine?.selectMany(['button', 'label']);
   });
@@ -487,9 +494,7 @@ it('explains missing selection, empty requirements and multiple selected element
   await act(async () => {
     button('发送提示词').click();
   });
-  expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-    '请只选中一个元素后再发送',
-  );
+  expect(promptAlert()).toBe('请只选中一个元素后再发送');
   await expect(
     readFile(path.join(directory, 'request.json')),
   ).rejects.toMatchObject({ code: 'ENOENT' });
@@ -505,9 +510,7 @@ it('reports a failed local call and replaces that record with a new successful s
     button('发送提示词').click();
   });
   await waitForText('执行失败');
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-    '本地 Codex 调用失败',
-  );
+  expect(agentAlert()).toContain('本地 Codex 调用失败');
 
   await input('把宽度改成 160');
   await writeFile(
@@ -1008,9 +1011,7 @@ it('reports cleanup failure after cancelling rather than claiming the task was c
     button('取消任务').click();
   });
   await waitForText('执行失败');
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-    '临时目录清理失败',
-  );
+  expect(agentAlert()).toContain('临时目录清理失败');
   expect(container.querySelector('[role="status"]')?.textContent).toBe(
     '执行失败',
   );
@@ -1121,9 +1122,7 @@ it.each([
       button('发送提示词').click();
     });
     await waitForText('执行失败');
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-      'Codex 建议生成失败',
-    );
+    expect(agentAlert()).toContain('Codex 建议生成失败');
     expect(
       container
         .querySelector('[aria-label="Codex 运行记录"]')
@@ -1154,9 +1153,7 @@ it('rejects conflicting suggestions for the same property on the same nested tar
     button('发送提示词').click();
   });
   await waitForText('执行失败');
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-    '同一目标的同一属性',
-  );
+  expect(agentAlert()).toContain('同一目标的同一属性');
   expect(
     findSceneNode(canvas.engine?.scene ?? null, 'label').element,
   ).toMatchObject({

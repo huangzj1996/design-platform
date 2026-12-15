@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createTestProfile } from './test-profile.mjs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -74,15 +75,20 @@ async function call({ name, arguments: args }) {
   if (session) return failure('Call stop_app before starting another session.');
   if (!existsSync(main)) return failure('Run pnpm build:driver first.');
   session = await mkdtemp(path.join(tmpdir(), 'design-ai-driver-'));
+  const profile = path.join(session, 'profile');
+  try {
+    await createTestProfile(profile);
+  } catch (error) {
+    await rm(session, { recursive: true, force: true });
+    session = undefined;
+    throw error;
+  }
   const result = await driver.callTool({
     name,
     arguments: {
       main,
       cwd: desktop,
-      args: [
-        `--user-data-dir=${path.join(session, 'profile')}`,
-        '--force-device-scale-factor=1',
-      ],
+      args: [`--user-data-dir=${profile}`, '--force-device-scale-factor=1'],
       env: { DESIGN_AI_PROJECT_DIR: path.join(session, 'projects') },
       screenshotsDir: path.join(
         desktop,

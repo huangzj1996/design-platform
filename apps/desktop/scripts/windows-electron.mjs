@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, globSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -10,6 +11,23 @@ import checksums from 'electron/checksums.json' with { type: 'json' };
 import electron from 'electron/package.json' with { type: 'json' };
 
 const run = promisify(execFile);
+
+// Forge may use a different cache key from the installed Electron package.
+// cspell:ignore LOCALAPPDATA
+export function verifiedWindowsZipDir() {
+  if (process.platform !== 'win32' || !process.env.LOCALAPPDATA) return;
+  const cwd = path.join(process.env.LOCALAPPDATA, 'electron', 'Cache');
+  if (!existsSync(cwd)) return;
+  const name = `electron-v${electron.version}-win32-${process.arch}.zip`;
+  for (const file of globSync(`*/${name}`, { cwd })) {
+    const zip = path.join(cwd, file);
+    const hash = createHash('sha256').update(readFileSync(zip)).digest('hex');
+    if (hash === checksums[name]) {
+      console.log(`Verified ${name}`);
+      return path.dirname(zip);
+    }
+  }
+}
 
 export class WindowsElectronPlugin extends PluginBase {
   name = 'windows-electron';

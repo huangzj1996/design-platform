@@ -6,11 +6,18 @@ import { MakerRpm } from '@electron-forge/maker-rpm';
 import { VitePlugin } from '@electron-forge/plugin-vite';
 import { FusesPlugin } from '@electron-forge/plugin-fuses';
 import { FuseV1Options, FuseVersion } from '@electron/fuses';
-import { WindowsElectronPlugin } from './scripts/windows-electron.mjs';
+import {
+  verifiedWindowsZipDir,
+  WindowsElectronPlugin,
+} from './scripts/windows-electron.mjs';
 
 const config: ForgeConfig = {
   packagerConfig: {
     asar: true,
+    electronZipDir:
+      process.env.DESIGN_AI_VERIFY_PACKAGE === '1'
+        ? verifiedWindowsZipDir()
+        : undefined,
   },
   rebuildConfig: {},
   makers: [
