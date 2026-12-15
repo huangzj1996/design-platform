@@ -3,13 +3,29 @@ import type { CommittedSnapshot } from '../contracts/editor';
 import type { TaskSession } from '../contracts/tasks';
 import { TaskBatches } from '../tasks/batches';
 
+export type AgentToolCall = {
+  id: string;
+  name: string;
+  args: unknown;
+} & (
+  | { status: 'running' }
+  | {
+      status: 'completed' | 'failed';
+      durationMs: number;
+      result?: unknown;
+      error?: string;
+      png?: string;
+    }
+);
+
 /** The editor owns the lock and idle deadline for this exact session. */
 export interface AgentTask {
   taskId: string;
   session: TaskSession;
-  read(): Promise<CommittedSnapshot & { filePath: string }>;
+  read(): Promise<Omit<CommittedSnapshot, 'selection'> & { filePath: string }>;
   isActive(): boolean;
   onActivity(): void;
+  onTool?(call: AgentToolCall): void;
 }
 
 export interface AgentGrant {

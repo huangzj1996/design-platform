@@ -49,7 +49,7 @@ export function useMcpEditor(
       result: {
         document,
         revision,
-        selection: selectedElementIds,
+        selection: payload.taskId ? [] : selectedElementIds,
         isActive: project.id === workspace.activeTabId,
         task: { status: session.canWrite() ? 'idle' : 'running' },
       },
@@ -68,6 +68,7 @@ export function useMcpEditor(
         filePath: projectPath(tab) ?? '',
         documentId: tab.id,
         sessionId: tab.state.sessionId,
+        linkIdentity: tab.state.linkIdentity,
         taskId: running?.binding.taskId,
         agent: running?.agent,
       };

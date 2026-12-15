@@ -56,6 +56,14 @@ async function connect(socket: Socket) {
         references: Record<string, string>;
       };
     },
+    message(text: string) {
+      write({
+        event: {
+          type: 'item.completed',
+          item: { type: 'agent_message', text },
+        },
+      });
+    },
     finish(reply: string) {
       write({ reply });
     },
@@ -68,7 +76,10 @@ async function connect(socket: Socket) {
 export type Round = Awaited<ReturnType<typeof connect>>;
 
 export const test = base.extend<{
-  agent: { bin: string; start(page: Page, prompt: string): Promise<Round> };
+  agent: {
+    bin: string;
+    start(page: Page, prompt: string, viaKeyboard?: boolean): Promise<Round>;
+  };
 }>({
   // eslint-disable-next-line no-empty-pattern
   agent: async ({}, use) => {
@@ -104,9 +115,13 @@ export const test = base.extend<{
         );
       await use({
         bin,
-        async start(page, prompt) {
+        async start(page, prompt, viaKeyboard) {
           const incoming = once(server, 'connection');
-          await ask(page, prompt);
+          if (viaKeyboard) {
+            const input = page.getByRole('textbox', { name: '设计提示词' });
+            await input.fill(prompt);
+            await input.press('Enter');
+          } else await ask(page, prompt);
           await expect(stop(page)).toBeVisible();
           const [socket] = await incoming;
           const round = await connect(socket);

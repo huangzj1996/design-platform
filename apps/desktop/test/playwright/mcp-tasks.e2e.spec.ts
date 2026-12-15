@@ -4,6 +4,7 @@ import { expect, test } from './desktop';
 import type { Page } from '@playwright/test';
 import { TASK_CAN_PUBLISH } from '../../src/electron-preload/tasks';
 import {
+  link,
   mkdir,
   readFile,
   rename,
@@ -185,6 +186,42 @@ test('删除后由 MCP 在同一路径重建设计稿，写入相同内容并关
     await expect(tab).toHaveAttribute('aria-selected', 'true');
     await page.getByTestId('sidebar-tab-layers').click();
     await expect(page.getByText('登录卡片', { exact: true })).toBeVisible();
+  } finally {
+    await close();
+  }
+});
+
+test('外部客户端直接从硬链接开始写入，与原路径共用编辑锁', async ({
+  desktop: { page, projectDir },
+}) => {
+  const { owner, documentId, settings, close } = await setup(page);
+  try {
+    await settings.getByRole('button', { name: '关闭设置' }).click();
+    await link(
+      path.join(projectDir, '登录.json'),
+      path.join(projectDir, '硬链接.json'),
+    );
+    const search = await owner('search_documents', { query: '硬链接' });
+    const { documents } = search.structuredContent as {
+      documents: { documentId: string }[];
+    };
+    const alias = documents[0].documentId;
+    const started = await owner('begin_task', {
+      documentId: alias,
+      scope: 'document',
+    });
+    expect(started.isError).toBeFalsy();
+    const { taskId } = started.structuredContent as { taskId: string };
+    const state = await owner('get_editor_state', { documentId });
+    expect(state.structuredContent).toMatchObject({
+      isOpen: true,
+      task: { status: 'running' },
+    });
+    const denied = await owner('begin_task', { documentId, scope: 'document' });
+    expect(denied.isError).toBe(true);
+    await expect(page.getByRole('tab', { name: /硬链接.json/ })).toHaveCount(1);
+    await expect(page.getByRole('tab', { name: /登录.json/ })).toHaveCount(0);
+    expect((await owner('end_task', { taskId })).isError).toBeFalsy();
   } finally {
     await close();
   }

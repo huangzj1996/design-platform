@@ -18,6 +18,7 @@ type UnboundTask = Pick<TaskBinding, 'windowId' | 'taskId'> &
 export type BeginTaskPayload = TaskInput &
   UnboundTask & {
     document?: DesignDocument;
+    linkIdentity?: string;
   };
 
 export type TaskRequest = {

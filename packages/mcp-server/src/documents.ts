@@ -55,12 +55,14 @@ export class McpDocuments {
     };
     const { filePath } = authorize();
     let snapshot = await this.readSession?.(filePath);
+    let fromEditor = true;
     if (!snapshot) {
       authorize(filePath);
       const raw = await readFile(filePath, 'utf8').catch(() => '');
       // The editor might have loaded the tab while I/O was pending.
       snapshot = await this.readSession?.(filePath);
       if (!snapshot) {
+        fromEditor = false;
         const parsed = parseDesignDocument(raw);
         if (!parsed.ok) throw new Error('无法读取设计稿');
         snapshot = {
@@ -72,9 +74,9 @@ export class McpDocuments {
         };
       }
     }
-    const isOpen = this.openDocumentPaths().some(
-      (p) => path.relative(p, filePath) === '',
-    );
+    const isOpen =
+      fromEditor ||
+      this.openDocumentPaths().some((p) => path.relative(p, filePath) === '');
     return {
       ...snapshot,
       ...authorize(filePath),

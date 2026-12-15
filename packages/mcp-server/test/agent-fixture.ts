@@ -17,10 +17,12 @@ export function agentTask(
     editor = createEditorSession(createBlankDocument()),
     beforePublish,
     afterCommit,
+    onTool,
   }: {
     editor?: ReturnType<typeof createEditorSession>;
     beforePublish?: (writer: symbol) => Promise<void>;
     afterCommit?: () => Promise<void>;
+    onTool?: AgentTask['onTool'];
   } = {},
 ) {
   const lock = editor.beginWriteTask();
@@ -45,6 +47,7 @@ export function agentTask(
     },
   );
   const task: AgentTask = {
+    onTool,
     taskId,
     session: {
       revision: lock.startRevision,

@@ -5,22 +5,25 @@ import {
   useState,
   type PointerEvent,
   type ReactNode,
+  type RefObject,
 } from 'react';
 
 export function ScrollArea({
   id,
   label,
-  followLatest = false,
+  viewportRef,
+  onScroll,
   children,
 }: {
   id?: string;
   label: string;
-  followLatest?: boolean;
+  viewportRef?: RefObject<HTMLDivElement | null>;
+  onScroll?: (node: HTMLDivElement) => void;
   children: ReactNode;
 }) {
-  const viewport = useRef<HTMLDivElement>(null);
+  const localViewport = useRef<HTMLDivElement>(null);
+  const viewport = viewportRef ?? localViewport;
   const content = useRef<HTMLDivElement>(null);
-  const atEnd = useRef(true);
   const drag = useRef<{ pointerId: number; offset: number } | null>(null);
   const [{ height, offset }, setThumb] = useState({ height: 0, offset: 0 });
 
@@ -41,22 +44,17 @@ export function ScrollArea({
         ? previous
         : { height, offset },
     );
-  }, []);
+  }, [viewport]);
 
   useEffect(() => {
     syncThumb();
     if (typeof ResizeObserver === 'undefined') return;
 
-    const observer = new ResizeObserver(() => {
-      const node = viewport.current;
-      if (node && followLatest && atEnd.current)
-        node.scrollTop = node.scrollHeight;
-      syncThumb();
-    });
+    const observer = new ResizeObserver(syncThumb);
     if (viewport.current !== null) observer.observe(viewport.current);
     if (content.current !== null) observer.observe(content.current);
     return () => observer.disconnect();
-  }, [syncThumb, followLatest]);
+  }, [syncThumb, viewport]);
 
   const scrollFromPointer = (
     event: PointerEvent<HTMLDivElement>,
@@ -82,11 +80,7 @@ export function ScrollArea({
         aria-label={label}
         tabIndex={0}
         onScroll={({ currentTarget }) => {
-          atEnd.current =
-            currentTarget.scrollHeight -
-              currentTarget.clientHeight -
-              currentTarget.scrollTop <
-            2;
+          onScroll?.(currentTarget);
           syncThumb();
         }}
         className="h-full overflow-x-hidden overflow-y-auto overscroll-contain outline-none [scrollbar-width:none] focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"

@@ -30,6 +30,9 @@ vi.mock('electron', () => ({
     requestSingleInstanceLock: () => true,
     getPath: () => directory,
     on: vi.fn(),
+    once: (event: string, listener: () => void) => {
+      if (event === 'will-quit') quit = listener;
+    },
     whenReady: async () => {},
   },
   BrowserWindow: Object.assign(
@@ -64,6 +67,7 @@ vi.mock('../src/electron-main/mcp/service');
 vi.mock('electron-squirrel-startup', () => ({ default: false }));
 
 let directory: string;
+let quit: (() => void) | undefined;
 
 beforeEach(async () => {
   directory = await mkdtemp(path.join(tmpdir(), 'design-ai-layer-export-ipc-'));
@@ -73,6 +77,7 @@ beforeEach(async () => {
 afterEach(async () => {
   // cspell:ignore unstub
   vi.unstubAllGlobals();
+  quit?.();
   await rm(directory, { recursive: true, force: true });
 });
 

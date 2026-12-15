@@ -345,6 +345,13 @@ export function applyOpenToWorkspace(
 
   const filePath =
     result.status === 'opened' ? result.filePath : result.sourcePath;
+  if (result.status === 'opened' && result.linkIdentity) {
+    const same = workspace.projects.find(
+      (tab) => tab.state.linkIdentity === result.linkIdentity,
+    );
+    if (same && projectPath(same) !== filePath)
+      return activateProjectTab(workspace, same.id);
+  }
   // Once an import has a native file, its source opens a new draft.
   const existing = workspace.projects.find(
     (project) => projectPath(project) === filePath,

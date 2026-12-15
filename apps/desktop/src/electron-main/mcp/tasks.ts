@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { linkIdentityOf } from '../design-path';
 import { WriteResultUnknown, type BeginTask } from '@design-ai/mcp-server';
 import type { EditorWorkspace } from '../../electron-preload/editor';
 import {
@@ -65,10 +66,14 @@ export class TaskBridge {
     );
   }
 
-  private tab(filePath: string) {
-    return this.workspace?.tabs.find(
+  tab(filePath: string, linkIdentity?: string) {
+    const tabs = this.workspace?.tabs;
+    const exact = tabs?.find(
       (tab) => tab.filePath && path.relative(tab.filePath, filePath) === '',
     );
+    if (exact || !tabs?.some((tab) => tab.linkIdentity)) return exact;
+    const identity = linkIdentity ?? linkIdentityOf(filePath);
+    if (identity) return tabs.find((tab) => tab.linkIdentity === identity);
   }
 
   canPublish(sender: Sender, binding: TaskBinding) {
@@ -91,7 +96,10 @@ export class TaskBridge {
 
     const tab = this.tab(input.filePath);
     const document = tab?.sessionId ? undefined : await load();
-    const current = this.tab(input.filePath);
+    const linkIdentity = tab?.sessionId
+      ? tab.linkIdentity
+      : linkIdentityOf(input.filePath);
+    const current = this.tab(input.filePath, linkIdentity);
     if (
       this.sender !== sender ||
       this.workspace?.windowId !== windowId ||
@@ -106,6 +114,7 @@ export class TaskBridge {
         windowId,
         ...input,
         filePath: tab?.filePath ?? input.filePath,
+        linkIdentity,
         documentId: tab?.documentId,
         sessionId: tab?.sessionId ?? undefined,
         document,

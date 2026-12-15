@@ -6,12 +6,14 @@ const window = createTestWindow();
 const created = vi.fn();
 
 vi.mock('../src/electron-main/mcp/service');
+vi.mock('../src/electron-main/conversation-store');
 vi.mock('electron-squirrel-startup', () => ({ default: false }));
 vi.mock('electron', () => ({
   app: {
     requestSingleInstanceLock: () => true,
     getPath: () => '.',
     on: vi.fn(),
+    once: vi.fn(),
     whenReady: async () => {},
   },
   BrowserWindow: function (options: unknown) {

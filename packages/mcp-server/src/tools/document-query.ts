@@ -30,12 +30,15 @@ export function agentQuery(agent: AgentGrant) {
   return {
     fields: {},
     async read() {
-      const snapshot = await agent.task.read();
+      const { document, revision, isActive, task, filePath } =
+        await agent.task.read();
       assertReadable();
-      const { filePath } = snapshot;
       return {
-        ...snapshot,
-        document: { ...snapshot.document, filePath },
+        revision,
+        isActive,
+        task,
+        selection: undefined,
+        document: { ...document, filePath },
         documentId: undefined,
         name: path.parse(filePath).name,
         permission: 'read-write',

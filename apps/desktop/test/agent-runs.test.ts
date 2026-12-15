@@ -67,7 +67,8 @@ function setup() {
       binding,
       revision: 2,
       prompt: '查看颜色',
-      selection: ['btn'],
+      conversationId: 'one',
+      document: { version: 2, variables: {}, children: [] },
     });
     await vi.advanceTimersByTimeAsync(0);
     return { binding, result, ...calls.at(-1)! };
@@ -112,6 +113,8 @@ it('连续静默五分钟超时，旧进程迟到事件和重复停止不影响�
   expect(second.revoked()).toBe(true);
   expect(await second.result).toEqual({ status: 'stopped' });
   const third = await start('A', '3');
+  expect(sender.send).toHaveBeenCalledTimes(3);
+  sender.send.mockClear();
   first.request.onActivity();
   second.request.onProgress({ type: 'message', text: '迟到回复' });
   second.process.reject(new Error('old error'));
@@ -132,6 +135,12 @@ it('连续静默五分钟超时，旧进程迟到事件和重复停止不影响�
 it('编辑器提交超时后单独报告未知结果，撤权且不重放', async () => {
   const { start, sender } = setup();
   const a = await start('A', 'a');
+  expect(sender.send).toHaveBeenCalledWith(expect.any(String), {
+    type: 'phase',
+    text: '正在启动本地 Codex',
+    binding: a.binding,
+  });
+  sender.send.mockClear();
   const rejected = expect(
     a.task.session.submit([{ type: 'delete', id: 'x' }]),
   ).rejects.toMatchObject({ code: 'BATCH_RESULT_UNKNOWN' });
@@ -152,7 +161,13 @@ it('拒绝未绑定、后台和被占用的任务，窗口失效立即撤权', a
   const { start, editor, sender, runs, calls, sync } = setup();
   const a = await start('A', 'a');
   const run = (binding: TaskBinding) =>
-    runs.run({ binding, revision: 2, selection: [], prompt: '查阅' });
+    runs.run({
+      binding,
+      revision: 2,
+      conversationId: 'one',
+      document: { version: 2, variables: {}, children: [] },
+      prompt: '查阅',
+    });
   expect(await run(a.binding)).toMatchObject({ status: 'failed' });
   expect(await run({ ...a.binding, taskId: 'other' })).toMatchObject({
     status: 'failed',

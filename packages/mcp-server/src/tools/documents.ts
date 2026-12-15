@@ -17,7 +17,10 @@ export function registerDocumentTools(server: McpServer, query: DocumentQuery) {
   server.registerTool(
     'get_editor_state',
     {
-      description: '读取指定设计稿的已提交版本、选区、顶层元素及任务状态',
+      description:
+        'documentId' in query.fields
+          ? '读取指定设计稿的已提交版本、选区、顶层元素及任务状态'
+          : '读取当前设计稿的已提交版本、顶层元素及任务状态',
       inputSchema: z.strictObject({
         ...query.fields,
         cursor: pagination.cursor,
@@ -49,12 +52,13 @@ export function registerDocumentTools(server: McpServer, query: DocumentQuery) {
       }));
       // The selection can be larger than the set of top-level elements.
       // Page both arrays at the same offset so neither can bypass the cap.
-      const rows = Math.max(selection.length, topLevelElements.length);
-      return paginate<unknown, Record<string, unknown>>(
-        selection.length > topLevelElements.length
+      const rows =
+        selection && selection.length > topLevelElements.length
           ? selection
-          : topLevelElements,
-        { limit: rows, cursor },
+          : topLevelElements;
+      return paginate<unknown, Record<string, unknown>>(
+        rows,
+        { limit: rows.length, cursor },
         (page, start) => ({
           documentId,
           name,
@@ -63,7 +67,9 @@ export function registerDocumentTools(server: McpServer, query: DocumentQuery) {
           isActive,
           permission,
           task,
-          selection: selection.slice(start, start + page.length),
+          ...(selection && {
+            selection: selection.slice(start, start + page.length),
+          }),
           topLevelElements: topLevelElements.slice(start, start + page.length),
         }),
       );

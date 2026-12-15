@@ -72,8 +72,9 @@ const disk = async (dir: string, name = '未命名.json') =>
   JSON.parse(await readFile(path.join(dir, name), 'utf8'));
 async function finish(page: Page, run: Round, reply: string, changed = true) {
   run.finish(reply);
-  await expect(record(page)).toContainText(reply);
-  await expect(record(page)).toContainText(
+  await expect(stop(page)).toBeHidden();
+  await expect(page.getByTestId('agent-turn').last()).toContainText(reply);
+  await expect(page.getByTestId('agent-turn').last()).toContainText(
     changed ? '设计稿已修改' : '设计稿无变化',
   );
   await expect.poll(run.status).toBe(401);
@@ -267,7 +268,9 @@ test('分批创建登录卡片，失败整批拒绝，重试去重，读取后�
     .getByTestId('canvas-stage')
     .click({ position: { x: 450, y: 155 } });
   const style = await agent.start(page, '将登录卡片的圆角改为 12');
-  expect(await style.read()).toMatchObject({ selection: [], revision: 2 });
+  const state = await style.read();
+  expect(state).not.toHaveProperty('selection');
+  expect(state).toMatchObject({ revision: 2 });
   await style.batch('style', [update(id, { cornerRadius: 12 })]);
   await finish(page, style, '已将登录卡片的圆角改为 12');
   await evidence(page, '127-card');
@@ -329,7 +332,10 @@ test('中途停止与异常退出均保留已提交的卡片，下一轮可立�
     update(references.card, { fill: fill('#D6E7FF') }),
   ]);
   await finish(page, retry, '卡片已改为浅蓝色');
-  await expect(record(page)).not.toContainText('运行失败');
+  await expect(page.getByTestId('agent-turn').nth(1)).toContainText('运行失败');
+  await expect(page.getByTestId('agent-turn').last()).not.toContainText(
+    '运行失败',
+  );
   await evidence(page, '133-retry');
   await page.keyboard.press('Control+s');
   await expect
@@ -344,7 +350,7 @@ test('中途停止与异常退出均保留已提交的卡片，下一轮可立�
     });
 });
 
-test('选区仅作指代，参考同稿样式，切换选区后仍可按原多选统一圆角', async ({
+test('按文字指定元素，单选和多选均不进入内置 Agent 查询', async ({
   desktop: { page, projectDir },
   agent,
 }) => {
@@ -380,9 +386,10 @@ test('选区仅作指代，参考同稿样式，切换选区后仍可按原多�
   await finish(page, seed, '已创建登录和注册按钮');
   const row = (id: string) => layer(page, id).locator('.layer-row').first();
   await page.getByTestId('sidebar-tab-layers').click();
-  await row(register).click();
-  const copy = await agent.start(page, '参考登录按钮修改它，保留文案');
-  expect(copy.prompt).toContain(JSON.stringify([register]));
+  await row(login).click();
+  const copy = await agent.start(page, '参考登录按钮修改注册按钮，保留文案');
+  expect(copy.prompt).not.toMatch(/选区|选中的元素|selection/);
+  expect(await copy.read()).not.toHaveProperty('selection');
   const found = await copy.read('search_elements', { name: '登录按钮' });
   expect(found).toMatchObject({
     results: expect.arrayContaining([expect.objectContaining({ id: login })]),
@@ -399,19 +406,21 @@ test('选区仅作指代，参考同稿样式，切换选区后仍可按原多�
   await finish(page, copy, '注册按钮已沿用登录按钮的样式，文案不变');
   await evidence(page, '128-reference');
   await page.getByTestId('sidebar-tab-layers').click();
-  await row(login).click({ modifiers: ['Shift'] });
+  await row(register).click({ modifiers: ['Shift'] });
   await expect(
     page.locator('[data-layer-id][data-selected="true"]'),
   ).toHaveCount(2);
-  const round = await agent.start(page, '将这些按钮的圆角统一为 20');
+  const round = await agent.start(page, '将登录和注册按钮的圆角统一为 20');
+  expect(await round.read()).not.toHaveProperty('selection');
   await page.getByTestId('sidebar-tab-layers').click();
   await row(login).click();
   await expect(
     page.locator('[data-layer-id][data-selected="true"]'),
   ).toHaveCount(1);
-  expect(await round.read()).toMatchObject({
-    selection: expect.arrayContaining([login, register]),
-  });
+  const live = await round.call('get_editor_state');
+  expect(live.structuredContent).not.toHaveProperty('selection');
+  expect(JSON.stringify(live.content)).not.toContain('selection');
+  expect(live.structuredContent).toMatchObject({ total: 2, nextCursor: null });
   await round.batch(
     'corners',
     [login, register].map((id) => update(id, { cornerRadius: 20 })),

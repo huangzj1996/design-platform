@@ -39,7 +39,12 @@ export function useMcpTasks(
         maxCreatedPerBatch: 500,
       },
       async () => {
-        if (!(await window.designAi?.canPublishTask(binding)))
+        const api = window.designAi;
+        if (
+          !api ||
+          !(await api.canPublishTask(binding)) ||
+          (external && !api.confirmExternalWrite(binding))
+        )
           throw new Error('TASK_INACTIVE');
       },
     );
@@ -81,7 +86,7 @@ export function useMcpTasks(
       taskId: crypto.randomUUID(),
     });
     if (!result.ok) return { error: result.error.message } as const;
-    return { ...result, selection: session.getSnapshot().selectedElementIds };
+    return { ...result, session };
   }
 
   const receive = useEffectEvent(

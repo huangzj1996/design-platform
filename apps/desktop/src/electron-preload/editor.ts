@@ -21,6 +21,7 @@ export interface EditorWorkspace {
     filePath: string;
     documentId: string;
     sessionId: string | null;
+    linkIdentity?: string;
     taskId?: string;
     agent?: boolean;
   }[];

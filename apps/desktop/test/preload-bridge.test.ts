@@ -66,11 +66,12 @@ describe('preload bridge', () => {
     expect(electron.invoke).toHaveBeenCalledWith(STOP_AGENT, input);
   });
 
-  it('forwards only the prompt, selection and bound task through the dedicated channel', async () => {
+  it('forwards the prompt, committed document and bound conversation through the dedicated channel', async () => {
     const input = {
       binding,
       revision: 1,
-      selection: ['button'],
+      conversationId: 'topic',
+      document: { version: 2 as const, children: [], variables: {} },
       prompt: '修改宽度',
     };
     const result = { status: 'failed', error: '本地 Codex 无法启动' };

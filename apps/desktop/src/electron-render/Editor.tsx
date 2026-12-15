@@ -18,7 +18,7 @@ import {
   type ReactNode,
 } from 'react';
 import { ControlTooltip } from '@/components/control-tooltip';
-import { AgentPanel } from './AgentPanel';
+import { AgentPanel, type ReadingPositions } from './AgentPanel';
 import { Canvas } from './Canvas';
 import {
   DEFAULT_CANVAS_VIEWPORT,
@@ -239,6 +239,7 @@ export function Editor({
   );
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarView, setSidebarView] = useState<'agent' | 'layers'>('agent');
+  const [readingPositions] = useState<ReadingPositions>(() => new Map());
   const agentPanelId = useId();
   const layersPanelId = useId();
   const [sidebarCardWidth, setSidebarCardWidth] = useState(
@@ -697,6 +698,15 @@ export function Editor({
                       className={SIDEBAR_TAB_CLASS}
                     >
                       Agent
+                      {agent && agent.runningCount > 0 && (
+                        <span
+                          data-testid="agent-running-count"
+                          aria-label={`${agent.runningCount} 个内置 Agent 正在运行`}
+                          className="ml-1.5 min-w-4 rounded-full bg-[#23272F] px-1 text-[10px] leading-4 text-white"
+                        >
+                          {agent.runningCount}
+                        </span>
+                      )}
                     </button>
                     <button
                       type="button"
@@ -715,7 +725,13 @@ export function Editor({
                     hidden={sidebarView !== 'agent'}
                     className="min-h-0 flex-1"
                   >
-                    <AgentPanel run={agent?.run} />
+                    {agent && (
+                      <AgentPanel
+                        key={agent.current.id}
+                        agent={agent}
+                        positions={readingPositions}
+                      />
+                    )}
                   </div>
                   <div
                     id={layersPanelId}
@@ -770,12 +786,9 @@ export function Editor({
                 </section>
 
                 <PromptDock
-                  key={canvasSessionKey}
-                  onStop={
-                    agent?.run?.status === 'running'
-                      ? agent.run.stop
-                      : undefined
-                  }
+                  key={agent?.current.id ?? canvasSessionKey}
+                  agent={agent}
+                  layers={sidebarView === 'layers'}
                   blocked={
                     document === null
                       ? '设计稿尚未加载完成'
@@ -783,14 +796,7 @@ export function Editor({
                         ? '当前设计稿已有写入任务，请等待任务结束'
                         : undefined
                   }
-                  onSend={
-                    agent === undefined
-                      ? undefined
-                      : (requirement) => {
-                          setSidebarView('agent');
-                          return agent.send(requirement);
-                        }
-                  }
+                  onSent={() => setSidebarView('agent')}
                 />
               </div>
             </aside>

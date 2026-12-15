@@ -1,32 +1,72 @@
-import { ArrowUp, ChevronDown, Square, Zap } from 'lucide-react';
-import { useState } from 'react';
+import { ArrowUp, ChevronDown, MessageSquare, Square, Zap } from 'lucide-react';
+import { useRef, useState } from 'react';
+import type { AgentControls } from './use-agent';
 
 export function PromptDock({
-  onStop,
+  agent,
+  layers,
   blocked,
-  onSend,
+  onSent,
 }: {
-  onStop?: () => void;
+  agent?: AgentControls;
+  layers: boolean;
   blocked?: string;
-  onSend?: (requirement: string) => string | undefined;
+  onSent(): void;
 }) {
-  const [requirement, setRequirement] = useState('');
+  const composing = useRef(false);
   const [error, setError] = useState<string>();
-  const notice = onStop ? undefined : (blocked ?? error);
+  const { stop, current } = agent ?? {};
+  const notice = agent?.error ?? (stop ? undefined : (blocked ?? error));
+  const disabled = !current?.id || !!blocked || !!agent?.runningId;
+
+  function send() {
+    if (disabled || !agent || composing.current) return;
+    const reason = current.draft.trim()
+      ? agent.send(current.draft, onSent)
+      : '请输入设计需求';
+    setError(reason);
+  }
   return (
     <section
       aria-label="提示词面板"
       className="flex min-h-[105px] shrink-0 flex-col justify-between rounded-2xl border border-[#ECECEE] bg-white p-2.5 shadow-[0_6px_24px_#00000012]"
     >
+      {layers && current && (
+        <p className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+          <MessageSquare size={12} className="shrink-0" aria-hidden />
+          <span className="truncate" title={current.title}>
+            {current.title}
+          </span>
+        </p>
+      )}
       <textarea
         aria-label="设计提示词"
-        value={requirement}
+        value={current?.draft ?? ''}
+        readOnly={!current?.id}
         onChange={(event) => {
-          setRequirement(event.target.value);
+          agent?.setDraft(event.target.value);
           setError(undefined);
         }}
+        onCompositionStart={() => {
+          composing.current = true;
+        }}
+        onCompositionEnd={() => {
+          composing.current = false;
+        }}
+        onKeyDown={(event) => {
+          if (
+            event.key !== 'Enter' ||
+            event.shiftKey ||
+            event.nativeEvent.isComposing ||
+            event.nativeEvent.keyCode === 229 ||
+            composing.current
+          )
+            return;
+          event.preventDefault();
+          if (!event.repeat) send();
+        }}
         placeholder="Design anything..."
-        className="min-h-9 w-full flex-1 resize-none rounded-sm bg-transparent text-sm text-[#1A1A1A] placeholder:text-[#6C6C72]"
+        className="field-sizing-content max-h-[8lh] min-h-10 w-full resize-none overflow-y-auto overscroll-contain rounded-sm bg-transparent text-sm leading-5 text-[#1A1A1A] placeholder:text-[#6C6C72]"
       />
       <div className="mt-2 flex h-6 shrink-0 items-center justify-between">
         <button
@@ -50,18 +90,13 @@ export function PromptDock({
           </button>
           <button
             type="button"
-            disabled={!onStop && (!!blocked || !onSend)}
+            disabled={!stop && disabled}
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => {
-              if (onStop) return onStop();
-              const message = onSend?.(requirement);
-              setError(message);
-              if (!message) setRequirement('');
-            }}
-            aria-label={onStop ? '停止' : '发送提示词'}
-            className="flex size-[22px] items-center justify-center rounded-full bg-[#23272F] text-white disabled:bg-[#F1F2F4] disabled:text-[#B7B8BF]"
+            onClick={stop ?? send}
+            aria-label={stop ? '停止' : '发送提示词'}
+            className="flex size-[22px] cursor-pointer items-center justify-center rounded-full bg-[#23272F] text-white hover:bg-[#39404B] disabled:cursor-default disabled:bg-[#F1F2F4] disabled:text-[#B7B8BF]"
           >
-            {onStop ? (
+            {stop ? (
               <Square size={10} className="fill-current" aria-hidden="true" />
             ) : (
               <ArrowUp size={14} aria-hidden="true" />

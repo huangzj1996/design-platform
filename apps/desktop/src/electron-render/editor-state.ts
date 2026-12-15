@@ -59,6 +59,7 @@ export interface EditorState {
   session: EditorSession | null;
   /** Reloading the same document in the same tab creates a new session. */
   sessionId: string | null;
+  linkIdentity?: string;
   /** Latest published session snapshot, mirrored into React state. */
   snapshot: EditorSnapshot | null;
   /** Branches collapsed in this tab's layer tree. */
@@ -200,7 +201,10 @@ export function applyOpenResult(
       // The selected file is the save target, so record its path in the
       // snapshot; a moved file may still carry its previous path.
       const document = withDocumentPath(result.document, result.filePath);
-      return withDocument(state, document, { filePath: result.filePath });
+      return withDocument(state, document, {
+        filePath: result.filePath,
+        linkIdentity: result.linkIdentity,
+      });
     }
   }
 }
@@ -694,6 +698,7 @@ export function applySaveResult(
     ...state,
     snapshot: saved.snapshot,
     filePath: result.filePath,
+    linkIdentity: result.status === 'saved' ? undefined : state.linkIdentity,
     dirty: state.dirty && state.editVersion !== savedVersion,
     saveStatus: 'idle',
     saveErrors: [],

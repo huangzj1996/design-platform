@@ -543,13 +543,14 @@ function AppContent({
     editorReady,
     workspace,
     startTask,
-    ({ filePath, document }) => {
+    ({ filePath, document, linkIdentity }) => {
       if (!document || closingWindowRef.current) return;
       flushSync(() =>
         setWorkspace((current) => ({
           ...applyOpenToWorkspace(current, {
             status: 'opened',
             filePath,
+            linkIdentity,
             document,
           }),
           activeTabId: current.activeTabId,
@@ -559,7 +560,7 @@ function AppContent({
     },
   );
   useMcpEditor(windowId, workspace, editorReady, runningTasks);
-  const agent = useAgent(workspace, beginAgent);
+  const agent = useAgent(workspace, beginAgent, editorReady);
   const loadSessionRef = useRef(loadSession);
   loadSessionRef.current = loadSession;
   const saveSessionRef = useRef(saveSession);
