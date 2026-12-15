@@ -24,7 +24,7 @@ import { registerAgentBatch, registerTaskTools } from '../tools/tasks';
 export interface McpHost {
   preferredPort?: number;
   access?: McpAccess;
-  openDocumentPaths?: () => readonly string[];
+  openDocumentState?: (filePath: string) => 'idle' | 'running' | undefined;
   readSession?: ReadSession;
   withRename?: WithRename;
   renderScreenshot?: RenderScreenshot;
@@ -35,7 +35,7 @@ export interface McpHost {
 export async function startMcpServer({
   preferredPort = 17890,
   access = new McpAccess(),
-  openDocumentPaths,
+  openDocumentState,
   readSession,
   withRename,
   renderScreenshot,
@@ -44,7 +44,7 @@ export async function startMcpServer({
 }: McpHost = {}) {
   const documents = new McpDocuments(
     access,
-    openDocumentPaths,
+    openDocumentState,
     readSession,
     withRename,
   );

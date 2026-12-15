@@ -521,6 +521,16 @@ function AppContent({
           flushSync(() => focused.blur());
         }
       }
+      const identity = project.state.linkIdentity;
+      const linkedSessions = identity
+        ? current.projects.flatMap(({ state }) =>
+            state.linkIdentity === identity &&
+            state.session &&
+            state.session !== session
+              ? [state.session]
+              : [],
+          )
+        : [];
       return startEditorTask(
         { ...request, windowId, sessionId, session },
         (update) => {
@@ -533,6 +543,7 @@ function AppContent({
           }
         },
         beforePublish,
+        linkedSessions,
       );
     };
     return Object.assign(start, { targetFor });
@@ -547,17 +558,22 @@ function AppContent({
       if (!document || closingWindowRef.current) return;
       flushSync(() =>
         setWorkspace((current) => ({
-          ...applyOpenToWorkspace(current, {
-            status: 'opened',
-            filePath,
-            linkIdentity,
-            document,
-          }),
+          ...applyOpenToWorkspace(
+            current,
+            {
+              status: 'opened',
+              filePath,
+              linkIdentity,
+              document,
+            },
+            'write-path',
+          ),
           activeTabId: current.activeTabId,
           homeDiagnostics: current.homeDiagnostics,
         })),
       );
     },
+    (id) => saves.get(id)?.flush(),
   );
   useMcpEditor(windowId, workspace, editorReady, runningTasks);
   const agent = useAgent(workspace, beginAgent, editorReady);

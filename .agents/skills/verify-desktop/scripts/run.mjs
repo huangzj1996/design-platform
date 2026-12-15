@@ -34,16 +34,16 @@ const cli = createRequire(import.meta.url).resolve('@playwright/test/cli');
 const args = [
   'test',
   '-c',
-  specs.length
-    ? 'apps/desktop/playwright.config.ts'
-    : '.agents/skills/verify-desktop/scripts',
+  'apps/desktop/playwright.config.ts',
   '--workers=1',
   '--reporter=list',
   '--output',
   path.join(dir, 'results'),
   // 只有无凭据的空白稿流程开启追踪，避免记录 MCP 设置里的令牌。
   specs.length ? '--trace=off' : '--trace=on',
-  ...specs.map((name) => name.replaceAll('.', '\\.') + '$'),
+  ...(specs.length ? specs : ['journey.e2e.spec.ts']).map(
+    (name) => name.replaceAll('.', '\\.') + '$',
+  ),
   ...(values.grep ? ['-g', values.grep] : []),
 ];
 const git = (...args) =>

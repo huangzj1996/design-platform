@@ -227,6 +227,74 @@ test('外部客户端直接从硬链接开始写入，与原路径共用编辑�
   }
 });
 
+test('打开后新增的硬链接共享锁，保存时只替换任务指定的路径', async ({
+  desktop: { app, page, projectDir },
+}) => {
+  const { owner, documentId, settings, close } = await setup(page);
+  try {
+    await settings.getByRole('button', { name: '关闭设置' }).click();
+    const original = path.join(projectDir, '登录.json');
+    const alias = path.join(projectDir, '别名.json');
+    await app.evaluate(({ dialog }, file) => {
+      dialog.showOpenDialog = async () => ({
+        canceled: false,
+        filePaths: [file],
+      });
+    }, original);
+    await page.getByTestId('home-empty').getByTestId('home-open').click();
+    await expect(
+      page.getByRole('tab', { name: '登录.json', selected: true }),
+    ).toBeVisible();
+    await link(original, alias);
+    const before = await readFile(original, 'utf8');
+    const begin = (id: string) =>
+      owner('begin_task', { documentId: id, scope: 'document' });
+    const task = (await begin(documentId)).structuredContent as {
+      taskId: string;
+    };
+    const search = await owner('search_documents', { query: '别名' });
+    const { documents } = search.structuredContent as {
+      documents: { documentId: string; isOpen: boolean }[];
+    };
+    const other = documents[0].documentId;
+    expect(other).not.toBe(documentId);
+    expect(documents[0].isOpen).toBe(true);
+    expect(
+      (await owner('get_editor_state', { documentId: other }))
+        .structuredContent,
+    ).toMatchObject({
+      isOpen: true,
+      task: { status: 'running' },
+    });
+    expect((await begin(other)).isError).toBe(true);
+    expect(
+      (await owner('end_task', { taskId: task.taskId })).isError,
+    ).toBeFalsy();
+    const { taskId } = (await begin(other)).structuredContent as {
+      taskId: string;
+    };
+    expect((await begin(documentId)).isError).toBe(true);
+    const batch = await owner('batch_design', cardBatch(taskId, '仅写别名'));
+    expect(batch.structuredContent).toMatchObject({
+      success: true,
+      revision: 1,
+    });
+    expect((await owner('end_task', { taskId })).isError).toBeFalsy();
+    expect(JSON.parse(await readFile(alias, 'utf8'))).toMatchObject({
+      children: [{ name: '仅写别名' }],
+    });
+    expect(await readFile(original, 'utf8')).toBe(before);
+    expect(
+      (await owner('get_editor_state', { documentId })).structuredContent,
+    ).toMatchObject({
+      topLevelElements: [],
+      task: { status: 'idle' },
+    });
+  } finally {
+    await close();
+  }
+});
+
 test('通过目录联接打开的设计稿与真实路径上的 MCP 任务共享会话和编辑锁', async ({
   desktop: { page, app, projectDir },
 }) => {

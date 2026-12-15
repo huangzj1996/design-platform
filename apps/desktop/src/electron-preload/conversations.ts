@@ -1,13 +1,24 @@
 import type { DesignDocument, ElementType } from '@design-ai/design-schema';
 import type { TaskBinding } from './tasks';
 import type { AgentResult } from './contract';
+import { sanitizeText } from './redact';
 
 export const HISTORY = 'design-ai:conversation';
 export const HISTORY_WRITE = 'design-ai:conversation-write';
 export const TOOL_DETAIL = 'design-ai:tool-detail';
 
+export function conversationTitle(prompt: string): string {
+  return [...prompt].slice(0, 20).join('');
+}
+
+export function publicPrompt(prompt: string) {
+  const text = sanitizeText(prompt);
+  return { text, title: conversationTitle(text) };
+}
+
 export type HistoryWrite =
   | { type: 'draft'; sessionId: string; id: string; text: string }
+  | { type: 'retire'; sessionId: string; ids: readonly string[] }
   | { type: 'release'; sessionId: string }
   | {
       type: 'finish';
@@ -36,15 +47,14 @@ export type ToolDetail = {
   };
 };
 export type TurnEvent = { type: 'message' | 'error'; text: string } | ToolEvent;
+export type TurnOutcome =
+  | { status: 'interrupted' }
+  | (AgentResult & { changed: boolean });
 export type Turn = {
   taskId: string;
   prompt: string;
   events: TurnEvent[];
-} & (
-  | { status: 'running'; phase?: string }
-  | { status: 'interrupted' }
-  | (AgentResult & { changed: boolean })
-);
+} & ({ status: 'running'; phase?: string } | TurnOutcome);
 export type Conversation = { id: string; title: string; draft: string };
 export type HistoryPage = {
   current: Conversation;
@@ -59,12 +69,14 @@ export type HistoryCommand = {
   conversationLimit?: number;
 } & (
   | { type: 'open'; filePath: string }
-  | { type: 'new' | 'read' }
+  | { type: 'new'; occupied?: string }
+  | { type: 'read' }
   | { type: 'select' | 'delete'; id: string }
   | { type: 'rename'; id: string; title: string }
 );
 export type Change = {
   id: string;
+  retired?: boolean;
   name: string;
   type?: ElementType;
   parentId?: string | null;

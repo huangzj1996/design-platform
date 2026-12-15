@@ -26,6 +26,7 @@ export function useMcpTasks(
   workspace: WorkspaceState,
   start: StartLocalTask,
   open: (payload: BeginTaskPayload) => void,
+  flush: (id: string) => Promise<unknown> | undefined,
 ) {
   const [running, setRunning] = useState(new Map<string, RunningTask>());
 
@@ -110,6 +111,7 @@ export function useMcpTasks(
           });
           return { binding: entry.binding, revision: batch.revision, batch };
         }
+        if (entry.task.hasLinkedSessions) await flush(entry.binding.documentId);
         entry.task.complete();
         return { binding: entry.binding, revision: entry.task.startRevision };
       }

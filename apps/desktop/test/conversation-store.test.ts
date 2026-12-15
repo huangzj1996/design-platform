@@ -8,9 +8,16 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
-import { createBlankDocument } from '@design-ai/editor-core';
+import {
+  createBlankDocument,
+  createEditorSession,
+} from '@design-ai/editor-core';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { ConversationStore } from '../src/electron-main/conversation-store';
+import {
+  changesBetween,
+  historyContext,
+} from '../src/electron-main/mcp/agent-history';
 import { DesignFileSaver } from '../src/electron-main/save-design-file';
 import {
   renameDesignFile,
@@ -70,6 +77,42 @@ const screenshot = {
   warnings: ['图片缺失'],
 };
 const dataUrl = 'data:image/png;base64,neverStoredAsText';
+
+it('手动删除元素后重开设计稿，复用 ID 不继承旧属性，其他稿不受影响', () => {
+  const page = (width: number) => ({
+    ...createBlankDocument(),
+    children: [
+      { id: 'rectangle-1', type: 'rectangle' as const, width, height: 40 },
+    ],
+  });
+  const original = open().current.id;
+  const other = open('b', second).current.id;
+  const outcome = { status: 'completed', reply: '已调整' } as const;
+  for (const [session, conversation] of [
+    ['a', original],
+    ['b', other],
+  ]) {
+    store.begin(session, conversation, session, '调整宽度');
+    store.finish(session, outcome, changesBetween(page(110), page(200)), true);
+  }
+  const session = createEditorSession(page(200));
+  session.onElementsRemoved((ids) => store.retire('a', ids));
+  session.dispatch({ type: 'delete-element', elementId: 'rectangle-1' });
+  restart();
+  open();
+  open('b', second);
+  const context = historyContext(store.recent('a', original), page(200));
+  expect(context).toContain('请先澄清');
+  expect(context).not.toContain('110 → 200');
+  expect(historyContext(store.recent('b', other), page(200))).toContain(
+    '110 → 200',
+  );
+  store.begin('a', original, 'new', '新矩形再宽一些');
+  store.finish('new', outcome, changesBetween(page(200), page(240)), true);
+  const updated = historyContext(store.recent('a', original), page(240));
+  expect(updated).toContain('200 → 240');
+  expect(updated).not.toContain('110 → 200');
+});
 
 it('alternates saves and keeps histories through the desktop and MCP rename path', async () => {
   const saver = new DesignFileSaver({
@@ -254,7 +297,7 @@ it('restores recent activity, draft, UTF-8 titles and paged turns independently 
   store.begin('a', id, 'first', prompt);
   expect(read().current).toEqual({
     id,
-    title: [...prompt].slice(0, 20).join(''),
+    title: '设计一个登录界面，使用蓝色背景。😊设计一',
     draft: '',
   });
   store.draft('a', id, '下一条');
@@ -305,6 +348,14 @@ it('restores recent activity, draft, UTF-8 titles and paged turns independently 
   expect(blank.conversations).toHaveLength(1);
   expect(blank.current).toMatchObject({ title: '新对话', draft: '' });
   expect(blank.turns).toHaveLength(0);
+});
+
+it('restores a design token draft verbatim after restart', () => {
+  const id = open().current.id;
+  const draft = '将主要按钮填充改为 design token: brand.primary，标题不变';
+  store.draft('a', id, draft);
+  restart();
+  expect(open('b').current.draft).toBe(draft);
 });
 
 it('keeps tool details separate from transient previews and refuses cross-session reads', () => {
@@ -376,6 +427,40 @@ it('keeps tool details separate from transient previews and refuses cross-sessio
   expect(
     readFileSync(database).includes(Buffer.from('neverStoredAsText')),
   ).toBe(false);
+});
+
+it('keeps explicit stops but marks an unfinished turn interrupted on renderer detach', () => {
+  const id = open().current.id;
+  store.begin('a', id, 'stop', '调整颜色');
+  store.finish('stop', { status: 'stopped' }, changes, true);
+  store.begin('a', id, 'reload', '添加一个卡片');
+  const batch: ToolEvent = {
+    type: 'tool',
+    id: 'card',
+    text: 'batch_design',
+    status: 'completed',
+  };
+  store.event('reload', batch);
+  store.release('a', 'interrupted');
+  const reopened = open('b');
+  expect(reopened.turns).toEqual([
+    {
+      taskId: 'stop',
+      prompt: '调整颜色',
+      status: 'stopped',
+      changed: true,
+      events: [],
+    },
+    {
+      taskId: 'reload',
+      prompt: '添加一个卡片',
+      status: 'interrupted',
+      events: [batch],
+    },
+  ]);
+  store.finish('reload', { status: 'stopped' }, [], false);
+  restart();
+  expect(open('c').turns).toEqual(reopened.turns);
 });
 
 it('marks orphaned turns interrupted without replay, while preserving all known terminal outcomes', () => {

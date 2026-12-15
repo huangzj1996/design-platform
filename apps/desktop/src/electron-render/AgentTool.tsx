@@ -1,7 +1,12 @@
-import { ChevronRight, CodeXml, Maximize2, X } from 'lucide-react';
+import { CodeXml, Maximize2, X } from 'lucide-react';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { cn } from '@/lib/utils';
+import {
+  TraceLine,
+  TraceCollapsible,
+  TraceCollapsibleContent,
+  TraceCollapsibleTrigger,
+} from '@/components/ui/trace';
 import type { ToolDetail, ToolEvent } from '../electron-preload/conversations';
 import type { AgentControls } from './use-agent';
 
@@ -26,7 +31,7 @@ function Json({ label, value }: { label: string; value: unknown }) {
 function Capture({ image }: { image: NonNullable<ToolDetail['screenshot']> }) {
   const dialog = useRef<HTMLDialogElement>(null);
   return (
-    <div className="space-y-1.5">
+    <div className="flex flex-col gap-1.5">
       <p>
         截图 {image.width} × {image.height} · {image.scale}x
       </p>
@@ -108,7 +113,10 @@ function Details({ event, load }: ToolProps) {
       </p>
     );
   return (
-    <div data-testid="agent-tool-detail" className="space-y-2 p-2 pt-0">
+    <div
+      data-testid="agent-tool-detail"
+      className="flex flex-col gap-2 p-2 pt-0"
+    >
       {detail.durationMs !== undefined && (
         <p className="text-muted-foreground">耗时 {detail.durationMs} ms</p>
       )}
@@ -125,33 +133,28 @@ function Details({ event, load }: ToolProps) {
 }
 
 export function AgentTool({ event, load }: ToolProps) {
-  const [open, setOpen] = useState(false);
   return (
-    <div className="min-w-0 rounded-lg bg-[#F6F7F9] text-[11px] text-[#596273]">
-      <button
-        type="button"
-        data-testid="agent-tool"
-        aria-expanded={open}
-        className="flex w-full cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1.5 text-left hover:bg-secondary"
-        onClick={() => setOpen(!open)}
-      >
-        <CodeXml size={13} className="shrink-0" aria-hidden />
-        <span className="flex-1 font-mono">{event.text}</span>
-        <span
-          className={cn(
-            'shrink-0',
-            event.status === 'failed' && 'text-destructive',
-          )}
+    <TraceCollapsible>
+      <TraceCollapsibleTrigger data-testid="agent-tool">
+        <TraceLine
+          status={
+            event.status === 'failed'
+              ? 'error'
+              : event.status === 'running'
+                ? 'running'
+                : undefined
+          }
         >
-          {status[event.status]}
-        </span>
-        <ChevronRight
-          size={12}
-          className={cn('shrink-0', open && 'rotate-90')}
-          aria-hidden
-        />
-      </button>
-      {open && <Details event={event} load={load} />}
-    </div>
+          <CodeXml size={13} className="shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1 truncate font-mono">
+            {event.text}
+          </span>
+          <span className="shrink-0">{status[event.status]}</span>
+        </TraceLine>
+      </TraceCollapsibleTrigger>
+      <TraceCollapsibleContent>
+        <Details event={event} load={load} />
+      </TraceCollapsibleContent>
+    </TraceCollapsible>
   );
 }

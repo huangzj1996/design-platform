@@ -72,6 +72,7 @@ agentTest(
 
 test('再次启动时恢复已有窗口', async ({ desktop: { app, page, profile } }) => {
   const win = await app.browserWindow(page);
+  await expect.poll(() => win.evaluate((win) => win.isVisible())).toBe(true);
   await win.evaluate((win) => win.minimize());
   await expect.poll(() => win.evaluate((win) => win.isMinimized())).toBe(true);
   const second = spawn(

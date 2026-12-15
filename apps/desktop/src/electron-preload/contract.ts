@@ -83,7 +83,12 @@ export type OpenDesignFileResult =
   | { status: 'failed'; filePath: string; errors: Diagnostic[] };
 
 export type CreateDesignFileResult =
-  | { status: 'created'; filePath: string; document: DesignDocument }
+  | {
+      status: 'created';
+      filePath: string;
+      document: DesignDocument;
+      linkIdentity?: string;
+    }
   | { status: 'failed'; errors: Diagnostic[] };
 
 export interface SaveDesignFileInput {
@@ -95,7 +100,12 @@ export interface SaveDesignFileInput {
 }
 
 export type SaveDesignFileResult =
-  | { status: 'saved'; filePath: string; fingerprint: string }
+  | {
+      status: 'saved';
+      filePath: string;
+      fingerprint: string;
+      linkIdentity?: string;
+    }
   | { status: 'skipped'; filePath: string; fingerprint: string }
   | { status: 'failed'; filePath: string | null; errors: Diagnostic[] };
 
@@ -260,7 +270,7 @@ export interface DesignAiApi {
     id: string,
     toolId: string,
   ): Promise<ToolDetail | undefined>;
-  publicPrompt(text: string): string;
+  publicPrompt(text: string): { text: string; title: string };
   runAgent(input: AgentInput): Promise<AgentResult>;
   stopAgent(binding: TaskBinding): Promise<void>;
   onAgentProgress(listener: (progress: AgentProgress) => void): () => void;

@@ -16,6 +16,7 @@ import {
   resolveProjectDirectory,
 } from './create-design-file';
 import { readDesignFile } from './read-design-file';
+import { fileIdentity } from './design-path';
 import { exportPageDescription } from './export-page-description';
 import { DesignFileSaver } from './save-design-file';
 import { ConversationStore } from './conversation-store';
@@ -203,6 +204,7 @@ const registerDesignFileHandlers = (
       const result = await createDesignFile(projectDirectory);
       if (result.status === 'created') {
         saver.rememberSaved(result.filePath, result.document);
+        result.linkIdentity = fileIdentity(result.filePath);
       }
       return result;
     },
@@ -231,7 +233,10 @@ const registerDesignFileHandlers = (
           ],
         };
       }
-      return saver.save(input);
+      const result = await saver.save(input);
+      if (result.status === 'saved')
+        result.linkIdentity = fileIdentity(result.filePath);
+      return result;
     },
   );
 

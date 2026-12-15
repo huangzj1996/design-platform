@@ -43,7 +43,8 @@ it('磁盘改名进行中超时，明确报告结果未定，迟到提交仍同�
   expect(await committing).toBe(true);
   editor.sync(sender, { ...workspace, tabs: [{ ...tab, filePath: 'b.json' }] });
   editor.renames.receive(sender, requestId, true);
-  expect(editor.paths()).toEqual(['b.json']);
+  expect(editor.tasks.openState('b.json')).toBe('idle');
+  expect(editor.tasks.openState(filePath)).toBeUndefined();
   expect(await editor.renames.commit(sender, requestId)).toBe(false);
 });
 

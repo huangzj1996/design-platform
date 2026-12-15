@@ -1,11 +1,12 @@
 import { ArrowDown, LoaderCircle } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import type { Turn } from '../electron-preload/conversations';
+import { Trace } from '@/components/ui/trace';
+import type { Turn, ToolEvent } from '../electron-preload/conversations';
 import { AgentMessage } from './AgentMessage';
 import { AgentTool } from './AgentTool';
 import { ConversationMenu } from './ConversationMenu';
-import { ScrollArea } from './ScrollArea';
+import { MessageScroller } from '@shadcn/react/message-scroller';
 import type { AgentControls } from './use-agent';
 
 const statuses = {
@@ -16,6 +17,18 @@ const statuses = {
   timeout: '已超时',
   interrupted: '已中断',
 };
+
+function groupTools(events: Turn['events']) {
+  const groups: (ToolEvent[] | Exclude<Turn['events'][number], ToolEvent>)[] =
+    [];
+  for (const event of events) {
+    const previous = groups.at(-1);
+    if (event.type !== 'tool') groups.push(event);
+    else if (Array.isArray(previous)) previous.push(event);
+    else groups.push([event]);
+  }
+  return groups;
+}
 
 function AgentTurn({
   turn,
@@ -57,9 +70,15 @@ function AgentTurn({
             : statuses[turn.status]}
         </span>
       </div>
-      {turn.events.map((event, index) => {
-        if (event.type === 'tool')
-          return <AgentTool key={event.id} event={event} load={detail} />;
+      {groupTools(turn.events).map((event, index) => {
+        if (Array.isArray(event))
+          return (
+            <Trace key={event[0].id}>
+              {event.map((tool) => (
+                <AgentTool key={tool.id} event={tool} load={detail} />
+              ))}
+            </Trace>
+          );
         if (event.type === 'error')
           return (
             <p key={index} role="alert" className="text-destructive">
@@ -89,83 +108,98 @@ function AgentTurn({
   );
 }
 
-export type ReadingPositions = Map<
-  string,
-  { top: number; first: string; offset: number; latest: string }
->;
+export type ReadingPositions = Map<string, number>;
 
-export function AgentPanel({
-  agent,
-  positions,
-}: {
+type PanelProps = {
   agent: AgentControls;
   positions: ReadingPositions;
-}) {
+};
+
+function Transcript({ agent, positions }: PanelProps) {
   const {
     current: { id },
     turns,
-    runningId,
   } = agent;
   const viewport = useRef<HTMLDivElement>(null);
-  const first = turns[0]?.taskId;
-  const last = turns.at(-1);
-  const latest = [last?.taskId, last?.events.length, last?.status].join('/');
-  const [unread, setUnread] = useState(false);
+  const [initialTop] = useState(() => positions.get(id));
 
-  function follow() {
-    const node = viewport.current;
-    positions.delete(id);
-    setUnread(false);
-    if (node) node.scrollTop = node.scrollHeight;
-  }
+  useLayoutEffect(() => {
+    if (viewport.current && initialTop !== undefined)
+      viewport.current.scrollTop = initialTop;
+  }, [initialTop]);
 
   function remember(node: HTMLDivElement) {
-    if (!first || !node.clientHeight) return;
-    if (node.scrollHeight - node.clientHeight - node.scrollTop < 2) {
+    if (!node.clientHeight) return;
+    if (node.scrollHeight - node.clientHeight - node.scrollTop < 2)
       positions.delete(id);
-      setUnread(false);
-      return;
-    }
-    const offset = node.querySelector('article')?.offsetTop ?? 0;
-    positions.set(id, {
-      top: node.scrollTop,
-      first,
-      offset,
-      latest: positions.get(id)?.latest ?? latest,
-    });
+    else positions.set(id, node.scrollTop);
   }
 
-  useLayoutEffect(() => {
-    const node = viewport.current;
-    if (!node || !first) return;
-    const saved = positions.get(id);
-    if (!saved) {
-      node.scrollTop = node.scrollHeight;
-      return;
-    }
-    if (saved.first !== first) {
-      const anchor = Array.from(node.querySelectorAll('article')).find(
-        (row) => row.dataset.task === saved.first,
-      );
-      if (anchor) saved.top += anchor.offsetTop - saved.offset;
-      saved.first = first;
-      saved.offset = node.querySelector('article')?.offsetTop ?? 0;
-    }
-    node.scrollTop = saved.top;
-    setUnread(saved.latest !== latest);
-  }, [first, id, latest, positions]);
+  return (
+    <MessageScroller.Provider
+      autoScroll
+      defaultScrollPosition={initialTop === undefined ? 'end' : 'start'}
+      scrollEdgeThreshold={1}
+    >
+      <MessageScroller.Root className="relative min-h-0 flex-1">
+        <MessageScroller.Viewport
+          aria-label="Codex 运行记录"
+          ref={viewport}
+          onScroll={(event) => remember(event.currentTarget)}
+          className="h-full overflow-x-hidden overflow-y-auto overscroll-contain [overflow-anchor:none] [scrollbar-width:thin]"
+        >
+          {agent.moreTurns && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className="w-full"
+              onClick={agent.loadTurns}
+            >
+              加载更早的消息
+            </Button>
+          )}
+          <MessageScroller.Content className="flex min-w-0 flex-col gap-5 px-2 py-2.5 text-xs leading-5 wrap-anywhere text-foreground">
+            {turns.length === 0 && (
+              <MessageScroller.Item className="py-2 text-muted-foreground">
+                输入需求，Codex 会直接编辑当前设计稿。每轮修改可一次撤销。
+              </MessageScroller.Item>
+            )}
+            {turns.map((turn) => (
+              <MessageScroller.Item key={turn.taskId} messageId={turn.taskId}>
+                <AgentTurn
+                  turn={turn}
+                  latest={turn === turns.at(-1)}
+                  detail={agent.detail}
+                />
+              </MessageScroller.Item>
+            ))}
+          </MessageScroller.Content>
+        </MessageScroller.Viewport>
+        <MessageScroller.Button
+          behavior="auto"
+          render={(props, { active }) =>
+            active ? (
+              <Button
+                {...props}
+                size="xs"
+                className="absolute bottom-1 left-1/2 -translate-x-1/2 cursor-pointer rounded-full shadow"
+              />
+            ) : null
+          }
+        >
+          <ArrowDown data-icon="inline-start" /> 回到最新
+        </MessageScroller.Button>
+      </MessageScroller.Root>
+    </MessageScroller.Provider>
+  );
+}
 
-  useLayoutEffect(() => {
-    const node = viewport.current;
-    if (!node || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => {
-      if (node.clientHeight)
-        node.scrollTop = positions.get(id)?.top ?? node.scrollHeight;
-    });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [id, positions]);
-
+export function AgentPanel({ agent, positions }: PanelProps) {
+  const {
+    current: { id },
+    runningId,
+  } = agent;
   return (
     <div className="relative flex h-full min-h-0 flex-col">
       <ConversationMenu agent={agent} />
@@ -181,47 +215,7 @@ export function AgentPanel({
           返回运行中的对话
         </Button>
       )}
-      <ScrollArea
-        label="Codex 运行记录"
-        viewportRef={viewport}
-        onScroll={remember}
-      >
-        <div className="flex flex-col gap-5 px-2 py-2.5 text-xs leading-5 wrap-anywhere text-[#23272F] [overflow-anchor:none]">
-          {agent.moreTurns && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              onClick={agent.loadTurns}
-            >
-              加载更早的消息
-            </Button>
-          )}
-          {turns.length === 0 && (
-            <p className="py-2 text-muted-foreground">
-              输入需求，Codex 会直接编辑当前设计稿。每轮修改可一次撤销。
-            </p>
-          )}
-          {turns.map((turn) => (
-            <AgentTurn
-              key={turn.taskId}
-              turn={turn}
-              latest={turn === last}
-              detail={agent.detail}
-            />
-          ))}
-        </div>
-      </ScrollArea>
-      {unread && (
-        <Button
-          type="button"
-          size="xs"
-          className="absolute bottom-1 left-1/2 -translate-x-1/2 cursor-pointer rounded-full shadow"
-          onClick={follow}
-        >
-          <ArrowDown className="size-3" /> 回到最新
-        </Button>
-      )}
+      <Transcript key={id} agent={agent} positions={positions} />
     </div>
   );
 }

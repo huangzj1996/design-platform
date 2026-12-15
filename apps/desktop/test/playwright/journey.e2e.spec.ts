@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { copyFile, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, test } from '../../../../apps/desktop/test/playwright/desktop';
+import { expect, test } from './desktop';
 
 let workspace: string | undefined;
 
@@ -19,7 +19,7 @@ test('新建画框，调整宽度，撤销重做，保存并从主页重开', as
 }, info) => {
   const { app, page, profile, projectDir } = desktop;
   workspace = path.dirname(profile);
-  const build = path.resolve('apps/desktop/out/playwright');
+  const build = path.resolve(__dirname, '../../out/playwright');
   const file = path.join(projectDir, '未命名.json');
   const layer = page.locator('[data-layer-container="true"]');
   const width = page.getByTestId('property-width');

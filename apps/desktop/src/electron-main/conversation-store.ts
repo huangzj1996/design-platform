@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
+import { fileIdentity } from './design-path';
 import path from 'node:path';
 import { DatabaseSync, type SQLTagStore } from 'node:sqlite';
 import type { AgentResult } from '../electron-preload/contract';
+import { conversationTitle } from '../electron-preload/conversations';
 import type {
   Change,
   Conversation,
@@ -12,20 +14,17 @@ import type {
   ToolDetail,
   Turn,
   TurnEvent,
+  TurnOutcome,
 } from '../electron-preload/conversations';
 import { sanitizeText } from '../electron-preload/redact';
 
 type Session = {
   documentId: string;
   previews: Map<string, Map<string, string>>;
-  active?: { taskId: string; conversationId: string };
+  active?: { taskId: string; conversationId: string; removed: Set<string> };
 };
 
-function fileIdentity(filePath: string) {
-  const info = lstatSync(filePath, { bigint: true, throwIfNoEntry: false });
-  if (!info?.isFile() || !info.ino) return;
-  return `${info.dev}:${info.ino}:${info.birthtimeNs}`;
-}
+export type ReleaseStatus = 'stopped' | 'interrupted';
 
 function location(filePath: string) {
   const resolved = path.resolve(filePath);
@@ -172,9 +171,10 @@ export class ConversationStore {
     this.sessions.set(sessionId, { documentId, previews: new Map() });
   }
 
-  private blank(documentId: string) {
+  private blank(documentId: string, occupied = '') {
     const empty = this.sql.get`SELECT id FROM conversations c
       WHERE documentId = ${documentId} AND draft = ''
+      AND id <> ${occupied}
       AND NOT EXISTS (SELECT 1 FROM turns WHERE conversationId = c.id)
       ORDER BY activity DESC LIMIT 1`;
     if (empty) return String(empty.id);
@@ -207,7 +207,10 @@ export class ConversationStore {
     if (type !== 'open' && type !== 'read') {
       this.transaction(() => {
         if (type === 'new')
-          return this.select(documentId, this.blank(documentId));
+          return this.select(
+            documentId,
+            this.blank(documentId, command.occupied),
+          );
         if (!('id' in command)) throw new Error('无效的对话操作');
         const { id } = command;
         if (
@@ -291,7 +294,28 @@ export class ConversationStore {
       WHERE id = ${id} AND documentId = ${documentId}`;
   }
 
-  begin(sessionId: string, id: string, taskId: string, prompt: string) {
+  retire(sessionId: string, ids: readonly string[]) {
+    const session = this.sessions.get(sessionId);
+    if (!session) return;
+    for (const id of ids) session.active?.removed.add(id);
+    const removed = JSON.stringify(ids.map((id) => sanitizeText(id)));
+    void this.sql.run`WITH removed AS (SELECT value FROM json_each(${removed}))
+      UPDATE turns AS t SET changes = (
+        SELECT json_group_array(CASE WHEN value ->> 'id' IN removed
+          THEN json_set(value, '$.retired', json('true')) ELSE json(value) END)
+        FROM json_each(t.changes))
+      WHERE conversationId IN (SELECT id FROM conversations WHERE documentId = ${session.documentId})
+        AND EXISTS (SELECT 1 FROM json_each(t.changes)
+          WHERE value ->> 'id' IN removed AND value ->> 'retired' IS NULL)`;
+  }
+
+  /** The returned set tracks removals across all committed batches until finish. */
+  begin(
+    sessionId: string,
+    id: string,
+    taskId: string,
+    prompt: string,
+  ): ReadonlySet<string> {
     const session = this.sessions.get(sessionId);
     if (!session || session.active || !prompt.trim())
       throw new Error('当前稿未就绪或已有写入任务');
@@ -299,7 +323,7 @@ export class ConversationStore {
     this.transaction(() => {
       const updated = this.sql.run`UPDATE conversations SET
         title = CASE WHEN title = '新对话' AND NOT EXISTS(SELECT 1 FROM turns WHERE conversationId = ${id})
-          THEN ${[...prompt].slice(0, 20).join('')} ELSE title END,
+          THEN ${conversationTitle(prompt)} ELSE title END,
         draft = CASE WHEN draft = ${prompt} THEN '' ELSE draft END
         WHERE id = ${id} AND documentId = ${documentId}`;
       if (!updated.changes) throw new Error('找不到此稿的对话');
@@ -307,7 +331,9 @@ export class ConversationStore {
         .run`INSERT INTO turns (taskId, conversationId, prompt) VALUES (${taskId}, ${id}, ${prompt})`;
       this.touch(documentId, id);
     });
-    session.active = { taskId, conversationId: id };
+    const removed = new Set<string>();
+    session.active = { taskId, conversationId: id, removed };
+    return removed;
   }
 
   private running(taskId: string) {
@@ -372,12 +398,16 @@ export class ConversationStore {
     changes: Change[],
     changed: boolean,
   ) {
+    this.endTurn(taskId, { ...outcome, changed }, changes);
+  }
+
+  private endTurn(taskId: string, outcome: TurnOutcome, changes: Change[]) {
     const session = this.running(taskId);
     if (!session?.active) return;
     const { conversationId } = session.active;
     this.transaction(() => {
       void this.sql
-        .run`UPDATE turns SET outcome = ${JSON.stringify({ ...outcome, changed })}, changes = ${JSON.stringify(changes)}
+        .run`UPDATE turns SET outcome = ${JSON.stringify(outcome)}, changes = ${JSON.stringify(changes)}
         WHERE taskId = ${taskId} AND outcome IS NULL`;
       this.touch(session.documentId, conversationId);
     });
@@ -399,9 +429,14 @@ export class ConversationStore {
     }));
   }
 
-  release(sessionId: string) {
+  release(sessionId: string, status: ReleaseStatus = 'stopped') {
     const active = this.sessions.get(sessionId)?.active;
-    if (active) this.finish(active.taskId, { status: 'stopped' }, [], false);
+    if (active)
+      this.endTurn(
+        active.taskId,
+        status === 'interrupted' ? { status } : { status, changed: false },
+        [],
+      );
     this.sessions.delete(sessionId);
   }
 

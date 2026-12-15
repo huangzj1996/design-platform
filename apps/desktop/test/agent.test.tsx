@@ -23,7 +23,12 @@ import type {
   DesignAiApi,
 } from '../src/electron-preload/contract';
 import { App, type StartLocalTask } from '../src/electron-render/App';
+import { publicPrompt } from '../src/electron-preload/conversations';
 import { ConversationStore } from '../src/electron-main/conversation-store';
+import {
+  changesBetween,
+  historyContext,
+} from '../src/electron-main/mcp/agent-history';
 import { emptySession } from '../src/electron-render/workspace';
 import { findSceneNode, TestCanvasRegistry } from './test-canvas-engine';
 
@@ -59,6 +64,7 @@ function input(value: string) {
 async function launch(
   document: DesignDocument = design,
   store?: ConversationStore,
+  initial = 'A.json',
 ) {
   const canvas = new TestCanvasRegistry();
   const taskRef = createRef<StartLocalTask>();
@@ -68,43 +74,52 @@ async function launch(
   const detail = vi.fn<DesignAiApi['toolDetail']>();
   const stop = vi.fn<DesignAiApi['stopAgent']>(async () => {});
   const canPublish = vi.fn<DesignAiApi['canPublishTask']>(async () => true);
+  const root = store && mkdtempSync(path.join(tmpdir(), 'conversation-app-'));
+  const file = (name: string) =>
+    root ? path.join(root, name) : '/design/' + name;
   const save = vi.fn<DesignAiApi['saveDesignFile']>(async ({ filePath }) => ({
     status: 'saved',
-    filePath: filePath!,
+    filePath: filePath ?? file('A.json'),
     fingerprint: 'saved',
   }));
   const closed = vi.fn();
   let close!: () => void;
   let receive: Parameters<DesignAiApi['onTaskRequest']>[0];
-  let name = 'A.json';
-  const root = store && mkdtempSync(path.join(tmpdir(), 'conversation-app-'));
+  let name = initial;
   if (root) {
-    for (const file of ['A.json', 'B.json'])
-      writeFileSync(path.join(root, file), JSON.stringify(document));
+    for (const name of ['A.json', 'B.json'])
+      writeFileSync(file(name), JSON.stringify(document));
     onTestFinished(() => rmSync(root, { recursive: true }));
   }
   vi.stubGlobal('designAi', {
+    publicPrompt,
     history: store ? async (command) => store.history(command) : undefined,
     writeHistory(command) {
       if (command.type === 'draft')
         store?.draft(command.sessionId, command.id, command.text);
-      if (command.type === 'finish')
-        store?.finish(
-          command.binding.taskId,
-          command.outcome,
-          [],
-          !!command.document,
-        );
+      if (command.type === 'retire')
+        store?.retire(command.sessionId, command.ids);
+      if (command.type === 'finish' && store) {
+        const { taskId } = command.binding;
+        const { input } = runs.find(
+          (run) => run.input.binding.taskId === taskId,
+        )!;
+        const changes = command.document
+          ? changesBetween(input.document, command.document)
+          : [];
+        store.finish(taskId, command.outcome, changes, !!command.document);
+      }
       if (command.type === 'release') store?.release(command.sessionId);
     },
     toolDetail: detail,
     runAgent(input) {
-      store?.begin(
-        input.binding.sessionId,
-        input.conversationId,
-        input.binding.taskId,
-        input.prompt,
-      );
+      if (input.conversationId)
+        store?.begin(
+          input.binding.sessionId,
+          input.conversationId,
+          input.binding.taskId,
+          input.prompt,
+        );
       listeners.forEach((listener) =>
         listener({
           binding: input.binding,
@@ -130,11 +145,20 @@ async function launch(
   render(
     <App
       taskRef={taskRef}
-      openDesignFile={async () => ({
-        status: 'opened',
-        filePath: root ? path.join(root, name) : '/design/' + name,
-        document: structuredClone(document),
-      })}
+      openDesignFile={async () =>
+        name.endsWith('.pen')
+          ? {
+              status: 'imported',
+              sourcePath: file(name),
+              document: structuredClone(document),
+              warnings: [],
+            }
+          : {
+              status: 'opened',
+              filePath: file(name),
+              document: structuredClone(document),
+            }
+      }
       saveDesignFile={save}
       loadSession={async () => emptySession}
       saveSession={async () => {}}
@@ -656,11 +680,140 @@ it('工具独立按需展开，缺失详情提示重试，截图释放后仍可�
   expect(screen.getByRole('alert')).toBeVisible();
 });
 
-it('同稿切换对话保留草稿、历史和运行归属，另一稿的同名对话互不影响', async () => {
+function launchWithHistory(initial?: string) {
   const store = new ConversationStore(':memory:');
   onTestFinished(() => store.close());
+  return launch(design, store, initial);
+}
+
+it('首条进度到达前从标签栏停止，当前对话和新对话均可再次发送', async () => {
+  const app = await launchWithHistory();
+  vi.spyOn(window.designAi!, 'onAgentProgress').mockReturnValueOnce(() => {});
+  const first = app.send('提前停止');
+  fireEvent.click(button('停止 内置 Agent 对 A.json 的写入'));
+  expect(record()).toHaveTextContent('已停止');
+  expect(button('发送提示词')).toBeEnabled();
+  expect(screen.getByLabelText('设计提示词')).toHaveValue('');
+  await app.send('当前对话重发').complete('收到');
+  await act(async () => button('新建对话').click());
+  const next = app.send('换个话题');
+  await first.complete('迟到的结果');
+  await next.complete('新回复');
+  expect(record()).toHaveTextContent('新回复');
+  expect(record()).not.toHaveTextContent('迟到的结果');
+});
+
+it('导入稿首次保存后关闭重开，保留输入框中已有的草稿', async () => {
+  const app = await launchWithHistory('导入.pen');
+  act(() => app.canvas.engine!.tap('button'));
+  const opacity = screen.getByLabelText('不透明度');
+  fireEvent.change(opacity, { target: { value: '80' } });
+  fireEvent.blur(opacity);
+  input('已有草稿');
+  await act(async () => {
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+  });
+  expect(screen.getByRole('tab', { name: 'A.json' })).toBeVisible();
+  expect(screen.getByLabelText('设计提示词')).toHaveValue('已有草稿');
+  await act(async () => button('关闭 A.json').click());
+  await app.open('A.json');
+  expect(screen.getByLabelText('设计提示词')).toHaveValue('已有草稿');
+});
+
+it('导入稿首次保存时保留运行中的任务，重开原生稿可查看保存后的对话和草稿', async () => {
+  const app = await launchWithHistory('导入.pen');
+  const running = app.send('调整登录按钮');
+  await act(async () => {
+    expect(await running.submit(resize(150))).toMatchObject({ success: true });
+  });
+  await act(async () => {
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+  });
+  expect(screen.getByRole('tab', { name: 'A.json' })).toBeVisible();
+  running.progress('message', '正在核对登录按钮');
+  expect(record()).toHaveTextContent('正在核对登录按钮');
+  expect(button('停止')).toBeEnabled();
+  await act(async () => button('新建对话').click());
+  expect(record()).not.toHaveTextContent('正在核对登录按钮');
+  await act(async () => button('返回运行中的对话').click());
+  expect(record()).toHaveTextContent('正在核对登录按钮');
+  input('下一轮需求');
+  await running.complete('按钮已调整');
+  expect(record()).toHaveTextContent('按钮已调整');
+  expect(screen.getByLabelText('设计提示词')).toHaveValue('下一轮需求');
+  await app.send('保存后提问').complete('保存后回复');
+  expect(screen.getByTestId('agent-title')).toHaveTextContent('保存后提问');
+  input('保存后草稿');
+  await act(async () => button('关闭 A.json').click());
+  await app.open('A.json');
+  expect(record()).toHaveTextContent('保存后回复');
+  expect(screen.getByTestId('agent-title')).toHaveTextContent('保存后提问');
+  expect(screen.getByLabelText('设计提示词')).toHaveValue('保存后草稿');
+});
+
+it('重命名回执到达前输入的新草稿在任务结束及重开后保留', async () => {
+  const app = await launchWithHistory();
   const user = userEvent.setup();
-  const app = await launch(design, store);
+  const run = app.send('核对按钮');
+  const api = window.designAi!;
+  const history = api.history;
+  const pending = Promise.withResolvers<void>();
+  vi.spyOn(api, 'history').mockImplementationOnce(async (command) => {
+    const result = await history(command);
+    await pending.promise;
+    return result;
+  });
+  await user.click(screen.getByTestId('agent-title'));
+  await user.click(button('重命名 核对按钮'));
+  const name = screen.getByRole('textbox', { name: '对话名称' });
+  await user.clear(name);
+  await user.type(name, '登录页{Enter}');
+  input('继续修复按钮');
+  await act(async () => pending.resolve());
+  await run.complete('已检查');
+  expect(screen.getByLabelText('设计提示词')).toHaveValue('继续修复按钮');
+  await act(async () => button('关闭 A.json').click());
+  await app.open('A.json');
+  expect(screen.getByLabelText('设计提示词')).toHaveValue('继续修复按钮');
+});
+
+it('后台任务结束和继续编辑当前草稿都按最近活动重排对话', async () => {
+  const app = await launchWithHistory();
+  const user = userEvent.setup();
+  const first = app.send('先提问');
+  await user.click(button('新建对话'));
+  input('后写草稿');
+  await first.complete('最后完成');
+  await user.click(screen.getByTestId('agent-title'));
+  const history = within(screen.getByRole('dialog', { name: '对话历史' }));
+  expect(history.getAllByRole('listitem')[0]).toHaveTextContent('先提问');
+  await user.keyboard('{Escape}');
+  expect(screen.getByLabelText('设计提示词')).toHaveValue('后写草稿');
+  input('继续编辑');
+  await user.click(screen.getByTestId('agent-title'));
+  expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('新对话草稿');
+});
+
+it('连续发送超过一页后切换对话，仍能看到已读的第一轮', async () => {
+  const app = await launchWithHistory();
+  const user = userEvent.setup();
+  for (let n = 1; n <= 21; n++)
+    await app.send('第 ' + n + ' 轮').complete('完成 ' + n);
+  expect(record()).toHaveTextContent('第 1 轮');
+  await user.click(button('新建对话'));
+  await user.click(screen.getByTestId('agent-title'));
+  await user.click(button('第 1 轮'));
+  expect(record()).toHaveTextContent('第 1 轮');
+  await user.click(button('新建对话'));
+  await user.click(screen.getByTestId('agent-title'));
+  await user.click(button('删除 新对话'));
+  await user.click(button('确认删除'));
+  expect(record()).toHaveTextContent('第 1 轮');
+});
+
+it('同稿切换对话保留草稿、历史和运行归属，另一稿的同名对话互不影响', async () => {
+  const user = userEvent.setup();
+  const app = await launchWithHistory();
   const title = () => screen.getByTestId('agent-title');
   const field = () => screen.getByLabelText('设计提示词');
   const history = async () => {
@@ -727,4 +880,70 @@ it('同稿切换对话保留草稿、历史和运行归属，另一稿的同名�
   await user.click(screen.getByRole('tab', { name: 'B.json' }));
   expect(field()).toHaveValue('另一稿草稿');
   expect(app.runs).toHaveLength(1);
+});
+
+it('跨对话分批删除重建同 ID 元素时只保留其他元素的属性前值', async () => {
+  const store = new ConversationStore(':memory:');
+  onTestFinished(() => store.close());
+  const user = userEvent.setup();
+  const element = {
+    type: 'rectangle' as const,
+    x: 20,
+    y: 40,
+    width: 110,
+    height: 50,
+  };
+  const id = 'rectangle-1';
+  const app = await launch(
+    {
+      ...design,
+      children: [...design.children, { ...element, id }],
+    },
+    store,
+  );
+  const first = app.send('调整宽度');
+  await act(async () => {
+    expect(
+      await first.submit([
+        ...resize(180),
+        { type: 'update', id, properties: { width: 200 } },
+      ]),
+    ).toMatchObject({ success: true });
+  });
+  await first.complete('已调整');
+  await user.click(button('新建对话'));
+  const next = app.send('换一个矩形');
+  const { sessionId } = first.input.binding;
+  const context = (document: DesignDocument) =>
+    historyContext(
+      store.recent(sessionId, first.input.conversationId),
+      document,
+    );
+  const remove = { type: 'delete', id };
+  await act(async () => {
+    expect(await next.submit([remove, remove])).toMatchObject({
+      success: false,
+    });
+    expect(context(next.input.document)).toContain('110 → 200');
+    expect(await next.submit([remove])).toMatchObject({ success: true });
+    expect(
+      await next.submit([
+        {
+          type: 'insert',
+          parentId: null,
+          ref: 'rect',
+          element: { ...element, x: 400, width: 200 },
+        },
+      ]),
+    ).toMatchObject({ success: true, references: { rect: id } });
+  });
+  await next.complete('已换');
+  await user.click(screen.getByTestId('agent-title'));
+  await user.click(button('调整宽度'));
+  const follow = app.send('恢复原来的宽度');
+  expect(follow.input.conversationId).toBe(first.input.conversationId);
+  const prompt = context(follow.input.document);
+  await follow.complete('已核对');
+  expect(prompt).toContain('120 → 180');
+  expect(prompt).not.toContain('110 → 200');
 });

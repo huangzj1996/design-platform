@@ -125,13 +125,14 @@ export function changesBetween(
   before: DesignDocument,
   after: DesignDocument,
   token?: string,
+  removed?: ReadonlySet<string>,
 ): Change[] {
   const changes: Change[] = [];
   const start = elements(before);
   const end = elements(after);
   for (const id of new Set([...start.keys(), ...end.keys()])) {
-    const a = start.get(id);
     const b = end.get(id);
+    const a = b && removed?.has(id) ? undefined : start.get(id);
     const { name, type, parentId } = (b ?? a)!;
     const record = (property: string, oldValue: unknown, newValue: unknown) => {
       if (oldValue === newValue || isDeepStrictEqual(oldValue, newValue))
@@ -205,6 +206,7 @@ export function historyContext(
       const { id, name, type, parentId, property, before, after } = change;
       const node = entries.get(id);
       if (
+        change.retired ||
         retired.has(id) ||
         !node ||
         node.name !== name ||

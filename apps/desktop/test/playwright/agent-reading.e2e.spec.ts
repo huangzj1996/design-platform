@@ -248,6 +248,17 @@ test('重启后上翻历史保持阅读位置，早期需求完整可复制，�
       '设计稿无变化',
     );
   }
+  await record(page).press('Home');
+  await expect.poll(() => readTop(page)).toBe(0);
+  const first = record(page).getByText(prompts[0], { exact: true });
+  await expect(first).toBeInViewport();
+  await page.getByRole('button', { name: '新建对话', exact: true }).click();
+  const title = page.getByTestId('agent-title');
+  await expect(title).toHaveText('新对话');
+  await title.click();
+  await page.getByRole('button', { name: /^检查第 1 组按钮/ }).click();
+  await expect(first).toBeInViewport();
+  await expect(record(page).getByRole('article')).toHaveCount(prompts.length);
   await input(page).fill('重启后保留这条草稿');
   const reopened = await desktop.restart();
   const history = record(reopened);

@@ -81,6 +81,7 @@ describe('readDesignFile', () => {
     expect(result).toEqual({
       status: 'opened',
       filePath,
+      linkIdentity: expect.any(String),
       document: { version: 2, children: [], variables: {} },
     });
     await expect(readFile(filePath, 'utf8')).resolves.toContain('"version":2');

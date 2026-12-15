@@ -1,5 +1,9 @@
-import { sanitizeText } from './redact';
-import { HISTORY, HISTORY_WRITE, TOOL_DETAIL } from './conversations';
+import {
+  HISTORY,
+  HISTORY_WRITE,
+  publicPrompt,
+  TOOL_DETAIL,
+} from './conversations';
 import { contextBridge, ipcRenderer } from 'electron';
 import {
   TASK_CAN_PUBLISH,
@@ -163,7 +167,7 @@ const api: DesignAiApi = {
   writeHistory: (write) => ipcRenderer.send(HISTORY_WRITE, write),
   toolDetail: (sessionId, id, toolId) =>
     ipcRenderer.invoke(TOOL_DETAIL, sessionId, id, toolId),
-  publicPrompt: (text) => sanitizeText(text),
+  publicPrompt,
   runAgent: (input) => ipcRenderer.invoke(RUN_AGENT, input),
   stopAgent: (input) => ipcRenderer.invoke(STOP_AGENT, input),
   onAgentProgress: (listener) => {

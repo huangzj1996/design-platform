@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { linkIdentityOf } from '../design-path';
+import { fileIdentity } from '../design-path';
+import { writeDeniedError } from '@design-ai/editor-core';
 import { WriteResultUnknown, type BeginTask } from '@design-ai/mcp-server';
 import type { EditorWorkspace } from '../../electron-preload/editor';
 import {
@@ -66,14 +67,20 @@ export class TaskBridge {
     );
   }
 
-  tab(filePath: string, linkIdentity?: string) {
-    const tabs = this.workspace?.tabs;
-    const exact = tabs?.find(
+  tab(filePath: string) {
+    return this.workspace?.tabs.find(
       (tab) => tab.filePath && path.relative(tab.filePath, filePath) === '',
     );
-    if (exact || !tabs?.some((tab) => tab.linkIdentity)) return exact;
-    const identity = linkIdentity ?? linkIdentityOf(filePath);
-    if (identity) return tabs.find((tab) => tab.linkIdentity === identity);
+  }
+
+  openState(filePath: string, identity?: string) {
+    const tabs = this.workspace?.tabs;
+    if (!tabs?.length) return;
+    const exact = this.tab(filePath);
+    const key = identity ?? exact?.linkIdentity ?? fileIdentity(filePath);
+    const linked = key ? tabs.filter((tab) => tab.linkIdentity === key) : [];
+    if (exact?.taskId || linked.some((tab) => tab.taskId)) return 'running';
+    if (exact || linked.length) return 'idle';
   }
 
   canPublish(sender: Sender, binding: TaskBinding) {
@@ -96,10 +103,8 @@ export class TaskBridge {
 
     const tab = this.tab(input.filePath);
     const document = tab?.sessionId ? undefined : await load();
-    const linkIdentity = tab?.sessionId
-      ? tab.linkIdentity
-      : linkIdentityOf(input.filePath);
-    const current = this.tab(input.filePath, linkIdentity);
+    const linkIdentity = tab?.linkIdentity ?? fileIdentity(input.filePath);
+    const current = this.tab(input.filePath);
     if (
       this.sender !== sender ||
       this.workspace?.windowId !== windowId ||
@@ -107,6 +112,10 @@ export class TaskBridge {
       current?.sessionId !== tab?.sessionId
     )
       throw new Error('TASK_INACTIVE');
+    if (this.openState(input.filePath, linkIdentity) === 'running') {
+      const { code, message } = writeDeniedError();
+      throw new Error(code + ' ' + message);
+    }
     const request: TaskRequest = {
       command: 'begin-task',
       requestId: randomUUID(),

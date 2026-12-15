@@ -68,12 +68,6 @@ export class McpEditor {
     );
   }
 
-  paths() {
-    return (
-      this.workspace?.tabs.map((tab) => tab.filePath).filter(Boolean) ?? []
-    );
-  }
-
   async withRename(
     previousPath: string,
     filePath: string,

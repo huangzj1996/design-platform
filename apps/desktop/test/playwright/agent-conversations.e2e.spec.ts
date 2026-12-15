@@ -330,6 +330,31 @@ test('多选超过顶层数量，内外部查询、前值、手动编辑与整�
   }
 });
 
+test('渲染页重载后显示已中断，保留已落盘的批次', async ({
+  desktop: { page, projectDir },
+  agent,
+}) => {
+  await page.getByTestId('home-create').click();
+  const run = await agent.start(page, '添加卡片');
+  await run.batch('saved', [insert('已保存卡片')]);
+  await page.keyboard.press('Control+s');
+  await expect
+    .poll(() => disk(projectDir))
+    .toMatchObject({
+      children: [{ name: '已保存卡片' }],
+    });
+  await page.reload();
+  await expect(record(page)).toContainText('添加卡片');
+  await expect(record(page)).toContainText('已中断');
+  await expect(record(page)).not.toContainText('设计稿无变化');
+  await expect(stop(page)).toHaveCount(0);
+  const next = await agent.start(page, '重新核对');
+  expect(await next.read()).toMatchObject({
+    topLevelElements: [{ name: '已保存卡片' }],
+  });
+  await finish(page, next, '已核对');
+});
+
 test('异常退出后保留已保存批次，未确认批次不重放，手改后继续', async ({
   desktop,
   agent,

@@ -90,11 +90,12 @@ export function bindMcpEditor(
   contents.ipc.on(HISTORY_WRITE, (event, write: HistoryWrite) => {
     if (event.senderFrame !== contents.mainFrame) return;
     if (write.type === 'finish') agents.record(write);
+    else if (write.type === 'retire') store.retire(write.sessionId, write.ids);
     else if (write.type === 'draft')
       store.draft(write.sessionId, write.id, write.text);
     else if (write.type === 'release') {
       sessions.delete(write.sessionId);
-      agents.release(write.sessionId);
+      agents.release(write.sessionId, 'stopped');
     }
   });
   contents.ipc.handle(
@@ -115,7 +116,7 @@ export function bindMcpEditor(
   const detach = () => {
     if (contents === renderWindow) renderWindow = undefined;
     editor.detach(contents);
-    for (const id of sessions) agents.release(id);
+    for (const id of sessions) agents.release(id, 'interrupted');
     sessions.clear();
   };
   contents.on('did-start-navigation', (event) => {
@@ -173,7 +174,7 @@ export function startDesktopMcp(
   const access = new McpAccess(file);
   service = startMcpServer({
     preferredPort: access.settings().preferredPort,
-    openDocumentPaths: () => editor.paths(),
+    openDocumentState: (filePath) => editor.tasks.openState(filePath),
     readSession: (filePath) => editor.readSession(filePath),
     withRename: (previousPath, filePath, commit) =>
       editor.withRename(previousPath, filePath, async () => {

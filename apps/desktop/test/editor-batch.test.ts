@@ -80,6 +80,42 @@ function openEditor(document = createBlankDocument()) {
   return editor;
 }
 
+it('恢复硬链接标签时沿用已持有的锁，关闭从属标签不能释放锁', () => {
+  const editor = openEditor();
+  const filePath = '/designs/alias.json';
+  const restored = restoreWorkspace({
+    ...emptySession,
+    projects: [editor.state.filePath!, filePath].map((filePath) => ({
+      filePath,
+      openedAt: new Date().toISOString(),
+    })),
+  });
+  const [owner, peer] = restored.projects;
+  const task = editor.start('background');
+  const loaded = updateProjectState(restored, owner.id, () => ({
+    ...editor.state,
+    linkIdentity: 'same-file',
+  }));
+  const shown = applyOpenToProject(loaded, peer.id, {
+    status: 'opened',
+    filePath,
+    linkIdentity: 'same-file',
+    document: createBlankDocument(),
+  });
+  const session = shown.projects[1].state.session!;
+  expect(session.canWrite()).toBe(false);
+  session.stopWriteTask();
+  expect(session.beginWriteTask()).toBeUndefined();
+  expect(
+    session.dispatch({
+      type: 'replace-document',
+      document: createBlankDocument(),
+    }).ok,
+  ).toBe(false);
+  task.complete();
+  expect(session.canWrite()).toBe(true);
+});
+
 it('切换到恢复的标签时，迟到的磁盘内容不覆盖后台任务和已提交的历史', async () => {
   const editor = openEditor();
   const filePath = editor.state.filePath!;

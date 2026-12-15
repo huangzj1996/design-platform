@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { AgentResult } from '../electron-preload/contract';
 import type {
+  Conversation,
   HistoryCommand,
   HistoryPage,
   Turn,
@@ -19,19 +20,30 @@ const empty: HistoryPage = {
 
 type Session = {
   page: HistoryPage;
+  imported?: { id: string; turns: Turn[] };
   latest?: { id: string; turn: Turn; stop?: () => void };
   loading?: boolean;
   sending?: string;
   error?: string;
 };
 
-function withTurn(page: HistoryPage, id: string, turn: Turn) {
-  if (page.current.id !== id) return page;
-  const turns = page.turns.slice();
+function withActivity(page: HistoryPage, active: Conversation) {
+  return {
+    ...page,
+    current: page.current.id === active.id ? active : page.current,
+    conversations: [
+      active,
+      ...page.conversations.filter((item) => item.id !== active.id),
+    ],
+  };
+}
+
+function withTurn(previous: Turn[], turn: Turn) {
+  const turns = previous.slice();
   const index = turns.findIndex((item) => item.taskId === turn.taskId);
   if (index === -1) turns.push(turn);
   else turns[index] = turn;
-  return { ...page, turns };
+  return turns;
 }
 
 export function useAgent(
@@ -40,7 +52,7 @@ export function useAgent(
   ready = true,
 ) {
   const [sessions, setSessions] = useState(new Map<string, Session>());
-  const open = useRef(new Set<string>());
+  const open = useRef(new Map<string, boolean>());
   const limits = useRef(new Map<string, number>());
   const sessionId = activeProjectOf(workspace)?.state.sessionId ?? '';
   const state = sessions.get(sessionId);
@@ -55,35 +67,60 @@ export function useAgent(
     });
   }
 
+  useLayoutEffect(() => {
+    if (!ready || !window.designAi?.writeHistory) return;
+    const unsubscribe = workspace.projects.map(({ state }) => {
+      const { sessionId, session } = state;
+      if (!sessionId) return;
+      return session?.onElementsRemoved((ids) =>
+        window.designAi?.writeHistory?.({ type: 'retire', sessionId, ids }),
+      );
+    });
+    return () => unsubscribe.forEach((stop) => stop?.());
+  }, [workspace.projects, ready]);
+
   function request(command: HistoryCommand) {
     const key = command.sessionId;
-    const id = command.type === 'select' ? command.id : current.id;
     const api = window.designAi;
     if (!api?.history) return;
+    if (page.turns.length > 20)
+      limits.current.set(current.id, page.turns.length);
+    let id = current.id;
+    if (command.type === 'select') id = command.id;
+    if (command.type === 'delete' && command.id === current.id)
+      id = page.conversations.find((item) => item.id !== current.id)?.id ?? '';
     update(key, (prev) => ({ ...prev, loading: true, error: undefined }));
     void api
       .history({
-        turnLimit: limits.current.get(id),
+        turnLimit: command.type === 'open' ? undefined : limits.current.get(id),
         conversationLimit: Math.max(20, page.conversations.length),
         ...command,
       })
       .then(
         (next) => {
           update(key, (prev) => {
+            const deleted = command.type === 'delete' ? command.id : undefined;
             const latest =
-              command.type === 'delete' && command.id === prev.latest?.id
-                ? undefined
-                : prev.latest;
-            const data = latest ? withTurn(next, latest.id, latest.turn) : next;
+              deleted === prev.latest?.id ? undefined : prev.latest;
+            const attaching =
+              command.type === 'open' && prev.page.current.id === key;
+            const turns =
+              latest?.id === next.current.id
+                ? withTurn(next.turns, latest.turn)
+                : next.turns;
             const current =
-              data.current.id === prev.page.current.id
-                ? { ...data.current, draft: prev.page.current.draft }
-                : data.current;
+              attaching || next.current.id === prev.page.current.id
+                ? { ...next.current, draft: prev.page.current.draft }
+                : next.current;
+            const imported = attaching
+              ? { id: current.id, turns: prev.page.turns }
+              : prev.imported;
             return {
               ...prev,
+              imported: deleted === imported?.id ? undefined : imported,
               latest,
               loading: false,
-              page: { ...data, current },
+              page: { ...next, turns, current },
             };
           });
         },
@@ -99,21 +136,23 @@ export function useAgent(
 
   useLayoutEffect(() => {
     if (!ready) return;
-    const active = new Set<string>();
+    const active = new Map<string, boolean>();
     for (const {
       state: { sessionId: key, filePath },
     } of workspace.projects) {
       if (!key) continue;
-      active.add(key);
-      if (open.current.has(key)) continue;
       const persistent = !!(filePath && window.designAi?.history);
-      const page = persistent
-        ? empty
-        : { ...empty, current: { ...empty.current, id: key } };
-      setSessions((prev) => new Map(prev).set(key, { page }));
+      active.set(key, persistent);
+      if (open.current.get(key) === persistent) continue;
+      if (!open.current.has(key)) {
+        const page = persistent
+          ? empty
+          : { ...empty, current: { ...empty.current, id: key } };
+        setSessions((prev) => new Map(prev).set(key, { page }));
+      }
       if (persistent) request({ type: 'open', sessionId: key, filePath });
     }
-    for (const key of open.current) {
+    for (const key of open.current.keys()) {
       if (active.has(key)) continue;
       window.designAi?.writeHistory?.({ type: 'release', sessionId: key });
       setSessions((prev) => {
@@ -125,25 +164,33 @@ export function useAgent(
     open.current = active;
   }, [workspace.projects, ready]);
 
+  const previousSessions = useRef(sessions);
+  useLayoutEffect(() => {
+    for (const [sessionId, { page }] of sessions) {
+      const before = previousSessions.current.get(sessionId)?.page.current;
+      const { id, draft } = page.current;
+      if (!before || !id || id === sessionId) continue;
+      if (
+        (before.id === sessionId && draft) ||
+        (before.id === id && before.draft !== draft)
+      )
+        window.designAi?.writeHistory?.({
+          type: 'draft',
+          sessionId,
+          id,
+          text: draft,
+        });
+    }
+    previousSessions.current = sessions;
+  }, [sessions]);
+
   function setDraft(text: string) {
     if (!current.id) return;
     update(sessionId, (prev) => ({
       ...prev,
       error: undefined,
-      page: {
-        ...prev.page,
-        current: { ...prev.page.current, draft: text },
-        conversations: prev.page.conversations.map((item) =>
-          item.id === current.id ? { ...item, draft: text } : item,
-        ),
-      },
+      page: withActivity(prev.page, { ...prev.page.current, draft: text }),
     }));
-    window.designAi?.writeHistory?.({
-      type: 'draft',
-      sessionId,
-      id: current.id,
-      text,
-    });
   }
 
   function send(prompt: string, onAccepted: () => void) {
@@ -156,10 +203,10 @@ export function useAgent(
     const { binding, task, session } = started;
     const { sessionId, taskId } = binding;
     const id = current.id;
-    const message = api.publicPrompt?.(prompt) ?? prompt;
+    const { text: message, title: suggestedTitle } = api.publicPrompt(prompt);
     const title =
       !page.turns.length && current.title === '新对话'
-        ? Array.from(message).slice(0, 20).join('')
+        ? suggestedTitle
         : current.title;
     let accepted = false;
     update(sessionId, (prev) => ({ ...prev, sending: id, error: undefined }));
@@ -167,35 +214,47 @@ export function useAgent(
       accepted = true;
       update(sessionId, (prev) => {
         const active = prev.page.current;
+        const target =
+          id === sessionId && prev.imported ? active : { ...current, title };
         const draft =
-          active.id === id && active.draft !== prompt ? active.draft : '';
-        const sent = { ...current, title, draft };
+          active.id === target.id && active.draft !== prompt
+            ? active.draft
+            : '';
+        const sent = { ...target, draft };
         return {
           ...prev,
           sending: undefined,
-          page: {
-            ...prev.page,
-            current: active.id === id ? sent : active,
-            conversations: [
-              sent,
-              ...prev.page.conversations.filter((item) => item.id !== id),
-            ],
-          },
+          page: withActivity(prev.page, sent),
         };
       });
       onAccepted();
     }
     let events: TurnEvent[] = [];
     const publish = (turn: Turn) =>
-      update(sessionId, (prev) => ({
-        ...prev,
-        latest: {
-          id,
-          turn,
-          stop: turn.status === 'running' ? task.stop : undefined,
-        },
-        page: withTurn(prev.page, id, turn),
-      }));
+      update(sessionId, (prev) => {
+        const page =
+          prev.page.current.id === id
+            ? { ...prev.page, turns: withTurn(prev.page.turns, turn) }
+            : prev.page;
+        const finished =
+          turn.status !== 'running' &&
+          (page.current.id === id
+            ? page.current
+            : page.conversations.find((item) => item.id === id));
+        return {
+          ...prev,
+          imported:
+            id === sessionId && prev.imported
+              ? { ...prev.imported, turns: withTurn(prev.imported.turns, turn) }
+              : prev.imported,
+          latest: {
+            id,
+            turn,
+            stop: turn.status === 'running' ? task.stop : undefined,
+          },
+          page: finished ? withActivity(page, finished) : page,
+        };
+      });
     const base = () => ({ taskId, prompt: message, events });
     const showProgress = (phase?: string) =>
       publish({ ...base(), status: 'running', phase });
@@ -215,6 +274,7 @@ export function useAgent(
           update(sessionId, (prev) => ({ ...prev, sending: undefined, error }));
           return;
         }
+        if (!accepted) accept();
         api.writeHistory?.({
           type: 'finish',
           binding,
@@ -267,26 +327,35 @@ export function useAgent(
   }
   const running =
     state?.latest?.turn.status === 'running' ? state.latest : undefined;
+  const owner = running?.id ?? state?.sending;
+  const runningId =
+    owner === sessionId && state?.imported ? state.imported.id : owner;
   return {
     ...page,
+    turns:
+      state?.imported?.id === current.id
+        ? [...state.imported.turns, ...page.turns]
+        : page.turns,
     runningCount: Array.from(sessions.values()).filter(
       (item) => item.latest?.turn.status === 'running',
     ).length,
-    runningId: running?.id ?? state?.sending,
-    stop: running?.id === current.id ? running.stop : undefined,
+    runningId,
+    stop: runningId === current.id ? running?.stop : undefined,
     error: state?.error,
     send,
     setDraft,
-    create: () => request({ type: 'new', sessionId }),
+    create: () =>
+      request({
+        type: 'new',
+        sessionId,
+        occupied: state?.imported?.turns.length ? state.imported.id : undefined,
+      }),
     select: (id: string) => request({ type: 'select', sessionId, id }),
     rename: (id: string, title: string) =>
       request({ type: 'rename', sessionId, id, title }),
     remove: (id: string) => request({ type: 'delete', sessionId, id }),
-    loadTurns: () => {
-      const turnLimit = page.turns.length + 20;
-      limits.current.set(current.id, turnLimit);
-      request({ type: 'read', sessionId, turnLimit });
-    },
+    loadTurns: () =>
+      request({ type: 'read', sessionId, turnLimit: page.turns.length + 20 }),
     loadConversations: () =>
       request({
         type: 'read',

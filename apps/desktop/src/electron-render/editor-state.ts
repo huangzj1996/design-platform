@@ -60,6 +60,7 @@ export interface EditorState {
   /** Reloading the same document in the same tab creates a new session. */
   sessionId: string | null;
   linkIdentity?: string;
+  writeSignal?: AbortSignal;
   /** Latest published session snapshot, mirrored into React state. */
   snapshot: EditorSnapshot | null;
   /** Branches collapsed in this tab's layer tree. */
@@ -223,6 +224,7 @@ export function applyCreateResult(
   }
   return withDocument(state, result.document, {
     filePath: result.filePath,
+    linkIdentity: result.linkIdentity,
   });
 }
 
@@ -268,6 +270,7 @@ export function startEditorTask(
   input: DesignTaskInput,
   updateEditor: UpdateEditor,
   beforePublish?: (signal: AbortSignal) => Promise<void>,
+  linkedSessions: EditorSession[] = [],
 ) {
   const { session } = input;
   const busy = { ok: false, error: writeDeniedError() } as const;
@@ -291,7 +294,16 @@ export function startEditorTask(
   const { binding } = bound;
   const controller = new AbortController();
   const refreshControls = () =>
-    updateEditor((state) => (state.session === session ? { ...state } : state));
+    updateEditor((state) =>
+      state.session === session
+        ? {
+            ...state,
+            writeSignal: controller.signal.aborted
+              ? undefined
+              : controller.signal,
+          }
+        : state,
+    );
   let changed = false;
   const task = session.beginWriteTask((netChange) => {
     changed = netChange;
@@ -299,6 +311,12 @@ export function startEditorTask(
     refreshControls();
   });
   if (!task) return busy;
+  for (const peer of linkedSessions) {
+    if (!peer.blockWritesUntil(controller.signal)) {
+      task.finish();
+      return busy;
+    }
+  }
   refreshControls();
   const submit = createDesignBatchSubmitter(
     binding,
@@ -314,6 +332,7 @@ export function startEditorTask(
   );
   return {
     ok: true,
+    hasLinkedSessions: linkedSessions.length > 0,
     startRevision: task.startRevision,
     get changed() {
       return changed;
@@ -698,7 +717,8 @@ export function applySaveResult(
     ...state,
     snapshot: saved.snapshot,
     filePath: result.filePath,
-    linkIdentity: result.status === 'saved' ? undefined : state.linkIdentity,
+    linkIdentity:
+      result.status === 'saved' ? result.linkIdentity : state.linkIdentity,
     dirty: state.dirty && state.editVersion !== savedVersion,
     saveStatus: 'idle',
     saveErrors: [],

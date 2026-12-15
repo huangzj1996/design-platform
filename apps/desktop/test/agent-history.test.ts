@@ -121,6 +121,18 @@ it('已删除、同 ID 换对象、撤销或删后重建时不把旧属性归给
   expect(history).not.toContain('#008800');
 });
 
+it('同轮分批删掉旧元素再复用 ID 时，新元素不继承旧属性前值', () => {
+  const before = buttonPage('#008800');
+  const after = buttonPage('#2255EE');
+  const changes = changesBetween(before, after, undefined, new Set(['submit']));
+  const context = historyContext(
+    [{ prompt: '换按钮', reply: '已换', changes }],
+    after,
+  );
+  expect(context).not.toContain('#008800');
+  expect(context).toContain('登录按钮 (submit) 新建');
+});
+
 it('常见设计文案和长需求保留原文，凭据及带前缀的密钥被隐藏', () => {
   const original = 'Basic typography. ' + 'title '.repeat(500);
   expect(sanitizeText(original)).toBe(original);
@@ -130,6 +142,34 @@ it('常见设计文案和长需求保留原文，凭据及带前缀的密钥被�
   expect(safe).not.toContain('my-token');
   const secret = Buffer.alloc(32, 255).toString('base64url');
   expect(sanitizeText('我的凭据 ' + secret)).toBe('我的凭据 [已隐藏]');
+});
+
+it.each([
+  '将主要按钮填充改为 design token: brand.primary，标题不变',
+  '已应用 DesignToken="brand.primary" 和 spacing-token: 8px。',
+  '保留类名 button-primary-color-on-brand-hover-outline',
+])('保留普通设计文案 %s', (text) => {
+  expect(sanitizeText(text)).toBe(text);
+});
+
+it('设计变量旁的凭据仍然隐藏，保留后续文案', () => {
+  const secret = Buffer.alloc(32, 255).toString('base64url');
+  const safe = sanitizeText(
+    'design token: brand.primary，token=PRIVATE123456，标题不变。' +
+      'accessToken: private-key；密码 password="private value"。' +
+      `design token: ${secret}，design token: sk-abcdefghijklmn`,
+  );
+  expect(safe).toContain('design token: brand.primary，');
+  expect(safe).toContain('，标题不变。');
+  expect(safe).not.toMatch(/private|sk-/i);
+  expect(safe).not.toContain(secret);
+});
+
+it('隐藏所有有效末位的 32 字节 MCP 令牌', () => {
+  for (let last = 0; last < 16; last++) {
+    const token = Buffer.alloc(32, last).toString('base64url');
+    expect(sanitizeText(token)).toBe('[已隐藏]');
+  }
 });
 
 it('插入和删除记录单个元素，不重复子树。有效移动保留父容器和顺序', () => {

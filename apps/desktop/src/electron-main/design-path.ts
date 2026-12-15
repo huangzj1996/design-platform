@@ -2,9 +2,9 @@ import { lstatSync } from 'node:fs';
 import { lstat, realpath } from 'node:fs/promises';
 import path from 'node:path';
 
-export function linkIdentityOf(filePath: string) {
+export function fileIdentity(filePath: string) {
   const info = lstatSync(filePath, { bigint: true, throwIfNoEntry: false });
-  if (info && info.nlink > 1n && info.ino && info.isFile())
+  if (info?.isFile() && info.ino)
     return `${info.dev}:${info.ino}:${info.birthtimeNs}`;
 }
 

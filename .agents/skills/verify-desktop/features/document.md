@@ -19,7 +19,8 @@
 
 Preconditions:
 
-- 准备一个空临时项目。执行 `node .agents/skills/verify-desktop/scripts/run.mjs` 验证以下新建、保存和最近使用路径。
+- 准备一个空临时项目。执行 `node .agents/skills/verify-desktop/scripts/run.mjs` 验证以下新建、保存和最近使用路径。常规端到端测试也会运行[这条用例](../../../../apps/desktop/test/playwright/journey.e2e.spec.ts)。
+- **导入后首次保存**。`node .agents/skills/verify-desktop/scripts/run.mjs agent-save.e2e.spec.ts -g '手动保存后才首次发送|首次保存与改名'`。打开 Pencil 稿，手动修改后按 Ctrl+S。确认已写入原生 JSON，再发送需求、写下一条草稿，关闭并重开 JSON。检查保存后的对话和草稿都还在。另在首轮运行时首次保存，检查能新建空白对话、返回运行中的对话并停止任务。
 
 - **新建。** `await page.getByTestId('home-create').click()`，等 `canvas-stage` 出现。补测标签栏时用 `await page.getByTestId('tab-create').click()`。补测更多操作时点 `file-actions-toggle`，再用 `await page.locator('details').getByRole('button', { name: '新建设计稿' }).click()`。每次应多一个活动设计稿标签，旧稿仍可切回。
 - **保存。** 按[画布步骤](canvas.md)拖出画框，先不按快捷键。等 `02-auto.json` 中只有一个与选中图层 ID 一致的 200 × 140 画框。把宽度改成 240 并完成[历史操作](history.md)，执行 `await page.keyboard.press('Control+s')`，核对 `tab-unsaved` 消失和 `05-saved.json` 中的 240 × 140。

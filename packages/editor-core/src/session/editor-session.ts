@@ -169,6 +169,10 @@ export interface EditorSession {
   elementIdentity(id: string): symbol | undefined;
   /** Listens for published snapshots and returns an unsubscribe function. */
   subscribe(listener: (snapshot: EditorSnapshot) => void): () => void;
+  /** Reports IDs retired by each committed edit, including intermediate batches. */
+  onElementsRemoved(listener: (ids: readonly string[]) => void): () => void;
+  /** A task in a different session owns the same file until this signal aborts. */
+  blockWritesUntil(signal: AbortSignal): boolean;
   /** Only this task's writer may publish until finish or session shutdown. */
   beginWriteTask(onFinish?: (changed: boolean) => void):
     | {
@@ -325,18 +329,25 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     inspectorExpanded: true,
   };
   const listeners = new Set<(snapshot: EditorSnapshot) => void>();
+  const removalListeners = new Set<(ids: readonly string[]) => void>();
+  let blockedBy: AbortSignal | undefined;
   const selectors = createSelectors();
   let available = existingIds(document);
   const identities = new Map<string, symbol>();
+  type HistoryEntry = {
+    document: DesignDocument;
+    removed?: ReadonlySet<string>;
+  };
   /** Documents before each committed edit, oldest first, bounded. */
-  let undoStack: DesignDocument[] = [];
+  let undoStack: HistoryEntry[] = [];
   /** Documents superseded by undo, most recently undone last. */
-  let redoStack: DesignDocument[] = [];
+  let redoStack: HistoryEntry[] = [];
   let historyGroup:
     | {
         document: DesignDocument;
         revision: number;
         writer: symbol;
+        removed: Set<string>;
         onFinish?: (changed: boolean) => void;
       }
     | undefined;
@@ -377,16 +388,19 @@ export function createEditorSession(document: DesignDocument): EditorSession {
   }
 
   /** Adds one snapshot to the bounded undo stack. */
-  function pushUndo(document: DesignDocument): void {
-    undoStack.push(document);
+  function pushUndo(entry: HistoryEntry): void {
+    undoStack.push(entry);
     if (undoStack.length > EDIT_HISTORY_LIMIT) {
       undoStack.shift();
     }
   }
 
   /** Records the document before a committed edit and invalidates redo. */
-  function recordEdit(before: DesignDocument): void {
-    pushUndo(before);
+  function recordEdit(
+    before: DesignDocument,
+    removed?: ReadonlySet<string>,
+  ): void {
+    pushUndo({ document: before, removed });
     redoStack.length = 0;
   }
 
@@ -399,23 +413,35 @@ export function createEditorSession(document: DesignDocument): EditorSession {
   }
 
   /** Publishes an edited or restored document, keeping valid selections. */
-  function publishDocument(document: DesignDocument): EditorCommandResult {
+  function publishDocument(
+    document: DesignDocument,
+    retired?: ReadonlySet<string>,
+  ): EditorCommandResult {
     clearPreviewPatch();
+    const previous = available;
     available = existingIds(document);
-    for (const id of identities.keys()) {
-      if (!available.has(id)) identities.delete(id);
+    const removed: string[] = [];
+    for (const id of previous) {
+      if (available.has(id) && !retired?.has(id)) continue;
+      historyGroup?.removed.add(id);
+      identities.delete(id);
+      removed.push(id);
     }
     const selectedElementIds = normalizeSelection(
       snapshot.selectedElementIds,
       available,
     );
-    return publish({
+    const result = publish({
       ...snapshot,
       revision: snapshot.revision + 1,
       document,
       previewDocument: null,
       selectedElementIds,
     });
+    if (removed.length) {
+      for (const listener of [...removalListeners]) listener(removed);
+    }
+    return result;
   }
 
   /**
@@ -639,8 +665,12 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     // snapshots and previews keep pointing at it without becoming edits.
     const withPath = (document: DesignDocument): DesignDocument =>
       document.filePath === filePath ? document : { ...document, filePath };
-    undoStack = undoStack.map(withPath);
-    redoStack = redoStack.map(withPath);
+    const relocate = (entry: HistoryEntry) => ({
+      ...entry,
+      document: withPath(entry.document),
+    });
+    undoStack = undoStack.map(relocate);
+    redoStack = redoStack.map(relocate);
     if (historyGroup) historyGroup.document = withPath(historyGroup.document);
     return publish({
       ...snapshot,
@@ -653,21 +683,21 @@ export function createEditorSession(document: DesignDocument): EditorSession {
   }
 
   function undoCommand(): EditorCommandResult {
-    const document = undoStack.pop();
-    if (document === undefined) {
+    const entry = undoStack.pop();
+    if (entry === undefined) {
       return noChange();
     }
-    redoStack.push(snapshot.document);
-    return publishDocument(document);
+    redoStack.push({ document: snapshot.document, removed: entry.removed });
+    return publishDocument(entry.document, entry.removed);
   }
 
   function redoCommand(): EditorCommandResult {
-    const document = redoStack.pop();
-    if (document === undefined) {
+    const entry = redoStack.pop();
+    if (entry === undefined) {
       return noChange();
     }
-    pushUndo(snapshot.document);
-    return publishDocument(document);
+    pushUndo({ document: snapshot.document, removed: entry.removed });
+    return publishDocument(entry.document, entry.removed);
   }
 
   function stopWriteTask() {
@@ -677,12 +707,12 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     const changed =
       snapshot.revision !== start.revision &&
       !sameDocumentContent(start.document, snapshot.document);
-    if (changed) recordEdit(start.document);
+    if (changed) recordEdit(start.document, start.removed);
     start.onFinish?.(changed);
   }
 
   function canWrite(writer?: symbol) {
-    return historyGroup?.writer === writer;
+    return (!blockedBy || blockedBy.aborted) && historyGroup?.writer === writer;
   }
 
   return {
@@ -764,12 +794,26 @@ export function createEditorSession(document: DesignDocument): EditorSession {
       };
     },
 
+    onElementsRemoved(listener) {
+      removalListeners.add(listener);
+      return () => {
+        removalListeners.delete(listener);
+      };
+    },
+
+    blockWritesUntil(signal) {
+      if (!canWrite() || snapshot.previewDocument) return false;
+      blockedBy = signal;
+      return true;
+    },
+
     beginWriteTask(onFinish) {
-      if (historyGroup || snapshot.previewDocument) return undefined;
+      if (!canWrite() || snapshot.previewDocument) return undefined;
       const start = {
         document: snapshot.document,
         revision: snapshot.revision,
         writer: Symbol(),
+        removed: new Set<string>(),
         onFinish,
       };
       historyGroup = start;
@@ -786,11 +830,11 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     canWrite,
 
     canUndo() {
-      return !historyGroup && undoStack.length > 0;
+      return canWrite() && undoStack.length > 0;
     },
 
     canRedo() {
-      return !historyGroup && redoStack.length > 0;
+      return canWrite() && redoStack.length > 0;
     },
 
     selectors,

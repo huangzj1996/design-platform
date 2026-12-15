@@ -4,7 +4,7 @@ import {
   parseDesignDocument,
 } from '@design-ai/design-schema';
 import { importPencilDocument } from '@design-ai/editor-core';
-import { linkIdentityOf, resolveDesignPath } from './design-path';
+import { fileIdentity, resolveDesignPath } from './design-path';
 import { errorMessage } from './error-message';
 import { upgradeImportedDocument } from './upgrade-imported-document';
 import {
@@ -32,7 +32,7 @@ export async function readDesignFile(
   try {
     filePath = await resolveDesignPath(filePath);
     contents = await readFile(filePath, 'utf8');
-    if (!isPencilFile(filePath)) linkIdentity = linkIdentityOf(filePath);
+    if (!isPencilFile(filePath)) linkIdentity = fileIdentity(filePath);
   } catch (error) {
     return {
       status: 'failed',
