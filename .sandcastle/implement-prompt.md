@@ -20,15 +20,13 @@ Here are the last 10 commits:
 
 # EXPLORATION
 
-Explore the repo and fill your context window with relevant information that will allow you to complete the task.
-
-Pay extra attention to test files that touch the relevant parts of the code.
+Trace the affected operation from its entry point to the observable result. Start with the relevant domain docs and existing tests.
 
 # EXECUTION
 
 If applicable, use RGR to complete the task.
 
-1. RED: write one test
+1. RED: add a test for the expected behavior to the regular suite. For a bug fix, reproduce the defect and confirm the intended assertion fails. For desktop scenarios see `docs/desktop-testing.md`.
 2. GREEN: write the implementation to pass that test
 3. REPEAT until done
 4. REFACTOR the code

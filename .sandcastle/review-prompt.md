@@ -50,7 +50,9 @@ If you find improvements to make:
 2. Run `pnpm typecheck`, `pnpm lint`, and any existing tests relevant to the change.
 3. Commit describing the refinements
 
-If the code is already clean and well-structured, do nothing.
+If the code is already clean and well-structured, leave it unchanged.
+
+Report correctness findings even when no refactoring is needed. Give the operation sequence, expected and observed results, test evidence and any unverified risk. Separate reproduced failures from hypotheses.
 
 Once complete, output <promise>COMPLETE</promise>.
 
