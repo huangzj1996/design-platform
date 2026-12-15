@@ -3,6 +3,16 @@ import { mkdirSync } from 'node:fs';
 import { fileIdentity } from './design-path';
 import path from 'node:path';
 import { DatabaseSync, type SQLTagStore } from 'node:sqlite';
+import type { DesignDocument } from '@design-ai/design-schema';
+import type { ElementChanges } from '@design-ai/editor-core';
+import { historyElements } from './mcp/agent-history';
+import {
+  ElementOrigins,
+  originDigest,
+  recoverVerifiedLegacyOrigins,
+  type SavedOrigins,
+} from './element-origins';
+import { fingerprintSnapshot } from './fingerprint';
 import type { AgentResult } from '../electron-preload/contract';
 import { conversationTitle } from '../electron-preload/conversations';
 import type {
@@ -20,6 +30,7 @@ import { sanitizeText } from '../electron-preload/redact';
 
 type Session = {
   documentId: string;
+  origins: ElementOrigins;
   previews: Map<string, Map<string, string>>;
   active?: { taskId: string; conversationId: string; removed: Set<string> };
 };
@@ -41,6 +52,15 @@ export class ConversationStore {
   private readonly db: DatabaseSync;
   private readonly sql: SQLTagStore;
   private readonly sessions = new Map<string, Session>();
+
+  private readonly imports = new Map<
+    string,
+    {
+      origins: ElementOrigins;
+      conversationId: string;
+      running: boolean;
+    }
+  >();
 
   constructor(dbFile: string) {
     if (dbFile !== ':memory:')
@@ -67,6 +87,21 @@ export class ConversationStore {
         activity INTEGER NOT NULL DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS latest ON conversations(documentId, activity DESC);
+      CREATE TABLE IF NOT EXISTS originSnapshots (
+        documentId TEXT NOT NULL REFERENCES documents ON DELETE CASCADE,
+        identity TEXT NOT NULL,
+        digest TEXT NOT NULL,
+        PRIMARY KEY(documentId, identity)
+      );
+      CREATE TABLE IF NOT EXISTS elementOrigins (
+        documentId TEXT NOT NULL,
+        identity TEXT NOT NULL,
+        elementHash TEXT NOT NULL,
+        conversationId TEXT NOT NULL REFERENCES conversations ON DELETE CASCADE,
+        PRIMARY KEY(documentId, identity, elementHash),
+        FOREIGN KEY(documentId, identity) REFERENCES originSnapshots ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS originOwner ON elementOrigins(conversationId);
       CREATE TABLE IF NOT EXISTS turns (
         seq INTEGER PRIMARY KEY,
         taskId TEXT NOT NULL UNIQUE,
@@ -109,17 +144,168 @@ export class ConversationStore {
     return row?.id as string | undefined;
   }
 
+  beginImport(sessionId: string, document: DesignDocument) {
+    const entry = this.imports.get(sessionId) ?? {
+      origins: new ElementOrigins(historyElements(document).keys(), new Map()),
+      conversationId: randomUUID(),
+      running: false,
+    };
+    entry.running = true;
+    this.imports.set(sessionId, entry);
+    return entry.conversationId;
+  }
+
+  finishImport(sessionId: string) {
+    const entry = this.imports.get(sessionId);
+    if (!entry) return;
+    entry.running = false;
+    if (this.sessions.has(sessionId)) this.imports.delete(sessionId);
+  }
+
+  private origins(sessionId: string) {
+    return (this.sessions.get(sessionId) ?? this.imports.get(sessionId))
+      ?.origins;
+  }
+
+  elementIdentity(sessionId: string, id: string) {
+    const identity = this.origins(sessionId)?.identity(id);
+    return identity && sessionId + '/' + identity;
+  }
+
+  originIds(sessionId: string, conversationId: string) {
+    const origins = this.origins(sessionId);
+    const ids: string[] = [];
+    if (origins)
+      for (const [id, owner] of origins.entries())
+        if (owner === conversationId) ids.push(id);
+    return ids;
+  }
+
+  elementsChanged(sessionId: string, changes: ElementChanges) {
+    const session = this.sessions.get(sessionId);
+    const imported = this.imports.get(sessionId);
+    const creator =
+      session?.active?.conversationId ??
+      (imported?.running ? imported.conversationId : undefined);
+    this.origins(sessionId)?.apply(changes, creator);
+    if (session && changes.removed.length)
+      this.retire(sessionId, changes.removed);
+  }
+
+  captureOrigins(sessionId: string): SavedOrigins | undefined {
+    const session = this.sessions.get(sessionId);
+    if (session)
+      return {
+        documentId: session.documentId,
+        entries: Array.from(session.origins.entries()),
+      };
+  }
+
+  private writeOrigins(
+    identity: string,
+    document: DesignDocument,
+    { documentId, entries }: SavedOrigins,
+  ) {
+    void this.sql
+      .run`INSERT OR REPLACE INTO originSnapshots (documentId, identity, digest)
+      VALUES (${documentId}, ${identity}, ${originDigest(document)})`;
+    const data = JSON.stringify(
+      entries.map(([id, owner]) => [fingerprintSnapshot(id), owner]),
+    );
+    void this.sql.run`INSERT INTO elementOrigins
+      SELECT ${documentId}, ${identity}, value ->> 0, c.id
+      FROM json_each(${data}) JOIN conversations c ON c.id = value ->> 1
+      WHERE c.documentId = ${documentId}`;
+  }
+
+  private loadOrigins(
+    documentId: string,
+    identity: string,
+    document?: DesignDocument,
+  ) {
+    if (!document) return new ElementOrigins([], new Map());
+    const current = historyElements(document);
+    const snapshot = this.sql.get`SELECT digest FROM originSnapshots
+      WHERE documentId = ${documentId} AND identity = ${identity}`;
+    let owners = new Map<string, string>();
+    if (snapshot && snapshot.digest === originDigest(document)) {
+      const rows = this.sql
+        .all`SELECT elementHash, conversationId FROM elementOrigins
+        WHERE documentId = ${documentId} AND identity = ${identity}`;
+      const hashed = new Map(
+        rows.map((row) => [row.elementHash, String(row.conversationId)]),
+      );
+      for (const id of current.keys()) {
+        const owner = hashed.get(fingerprintSnapshot(id));
+        if (owner) owners.set(id, owner);
+      }
+    } else {
+      if (!snapshot) {
+        const turns = this.sql
+          .iterate`SELECT t.conversationId, t.outcome, t.changes
+          FROM turns t JOIN conversations c ON c.id = t.conversationId
+          WHERE c.documentId = ${documentId} ORDER BY t.seq`;
+        owners = recoverVerifiedLegacyOrigins(
+          current,
+          turns as Iterable<{
+            conversationId: string;
+            outcome: string;
+            changes: string;
+          }>,
+        );
+      }
+      this.transaction(() =>
+        this.writeOrigins(identity, document, {
+          documentId,
+          entries: Array.from(owners),
+        }),
+      );
+    }
+    return new ElementOrigins(current.keys(), owners);
+  }
+
+  saveOriginsForUnchangedFile(
+    filePath: string,
+    document: DesignDocument,
+    origins: SavedOrigins,
+  ) {
+    const key = fileIdentity(filePath);
+    if (key && this.identify(filePath, key) === origins.documentId)
+      this.transaction(() => this.writeOrigins(key, document, origins));
+  }
+
   // Persist both possible identities before the atomic rename. After a crash,
   // the target on disk determines which one actually reached the design file.
-  prepareSave(filePath: string, tempPath: string) {
-    const id = this.identify(filePath);
+  prepareSave(
+    filePath: string,
+    tempPath: string,
+    document?: DesignDocument,
+    origins?: SavedOrigins,
+  ) {
+    const current = fileIdentity(filePath);
+    if (!current) return;
+    const id = this.identify(filePath, current);
     if (!id) return;
     const next = fileIdentity(tempPath);
     if (!next) return;
-    void this.sql.run`UPDATE documents SET pending = ${next} WHERE id = ${id}`;
+    this.transaction(() => {
+      void this.sql
+        .run`UPDATE documents SET identity = ${current}, pending = ${next}
+        WHERE id = ${id}`;
+      void this.sql.run`DELETE FROM originSnapshots
+        WHERE documentId = ${id} AND identity <> ${current}`;
+      if (document && origins?.documentId === id)
+        this.writeOrigins(next, document, origins);
+    });
     return () => {
-      void this.sql.run`UPDATE documents SET identity = ${next}, pending = NULL
-        WHERE id = ${id} AND pending = ${next}`;
+      this.transaction(() => {
+        const saved = this.sql
+          .run`UPDATE documents SET identity = ${next}, pending = NULL
+          WHERE id = ${id} AND pending = ${next}`;
+        if (saved.changes)
+          void this.sql.run`DELETE FROM originSnapshots
+          WHERE documentId = ${id} AND identity <> ${next}`;
+      });
     };
   }
 
@@ -145,7 +331,7 @@ export class ConversationStore {
       if (session.documentId === id) this.sessions.delete(key);
   }
 
-  private open(sessionId: string, filePath: string) {
+  private open(sessionId: string, filePath: string, document?: DesignDocument) {
     if (!path.isAbsolute(filePath) || !/\.json$/i.test(filePath))
       throw new Error('请先打开原生设计稿');
     const key = fileIdentity(filePath);
@@ -158,6 +344,7 @@ export class ConversationStore {
       return;
     }
     const documentId = id ?? randomUUID();
+    const imported = !id && document ? this.imports.get(sessionId) : undefined;
     if (id) {
       void this.sql.run`UPDATE documents SET identity = ${key}, pending = NULL
         WHERE id = ${id} AND pending = ${key}`;
@@ -165,20 +352,32 @@ export class ConversationStore {
       this.transaction(() => {
         void this.sql
           .run`INSERT INTO documents (id,path,identity) VALUES (${documentId},${location(filePath)},${key})`;
-        this.select(documentId, this.blank(documentId));
+        this.select(
+          documentId,
+          this.blank(documentId, '', imported?.conversationId),
+        );
+        if (imported && document)
+          this.writeOrigins(key, document, {
+            documentId,
+            entries: [...imported.origins.entries()],
+          });
       });
     }
-    this.sessions.set(sessionId, { documentId, previews: new Map() });
+    const origins =
+      imported?.origins ?? this.loadOrigins(documentId, key, document);
+    if (!imported?.running) this.imports.delete(sessionId);
+    this.sessions.set(sessionId, { documentId, origins, previews: new Map() });
   }
 
-  private blank(documentId: string, occupied = '') {
+  private blank(documentId: string, occupied = '', importedId?: string) {
     const empty = this.sql.get`SELECT id FROM conversations c
       WHERE documentId = ${documentId} AND draft = ''
       AND id <> ${occupied}
       AND NOT EXISTS (SELECT 1 FROM turns WHERE conversationId = c.id)
+      AND NOT EXISTS (SELECT 1 FROM elementOrigins WHERE conversationId = c.id)
       ORDER BY activity DESC LIMIT 1`;
     if (empty) return String(empty.id);
-    const id = randomUUID();
+    const id = importedId ?? randomUUID();
     void this.sql
       .run`INSERT INTO conversations (id, documentId) VALUES (${id}, ${documentId})`;
     return id;
@@ -200,7 +399,8 @@ export class ConversationStore {
     const { sessionId, type } = command;
     const turnLimit = pageSize(command.turnLimit);
     const conversationLimit = pageSize(command.conversationLimit);
-    if (type === 'open') this.open(sessionId, command.filePath);
+    if (type === 'open')
+      this.open(sessionId, command.filePath, command.document);
     const session = this.sessions.get(sessionId);
     if (!session) throw new Error('设计稿已关闭');
     const { documentId } = session;
@@ -233,6 +433,8 @@ export class ConversationStore {
         )
           throw new Error('运行中的对话不能删除');
         void this.sql.run`DELETE FROM conversations WHERE id = ${id}`;
+        for (const open of this.sessions.values())
+          if (open.documentId === documentId) open.origins.forget(id);
         session.previews.delete(id);
         if (
           this.sql
@@ -437,10 +639,12 @@ export class ConversationStore {
         status === 'interrupted' ? { status } : { status, changed: false },
         [],
       );
+    this.imports.delete(sessionId);
     this.sessions.delete(sessionId);
   }
 
   close() {
+    this.imports.clear();
     this.sessions.clear();
     this.db.close();
   }

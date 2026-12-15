@@ -4,6 +4,8 @@ import { createServer } from 'node:http';
 import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
 import { McpServer } from '@modelcontextprotocol/server';
 import { registerSchemaTool } from '../tools/schema';
+import { registerInspectTool } from '../tools/inspect';
+import { registerReviewTool } from '../tools/review';
 import { registerLayoutTool, type MeasureLayout } from '../tools/layout';
 import {
   registerScreenshotTool,
@@ -86,17 +88,23 @@ export async function startMcpServer({
           if (!agent.isActive()) throw new Error('TASK_INACTIVE');
           agent.task.onActivity();
           const { onTool } = agent.task;
-          if (!onTool) return next(call, context);
+          const contentOnly =
+            call.params?.name === 'get_screenshot' &&
+            request.headers['x-design-screenshot-format'] === 'content';
+          if (!onTool && !contentOnly) return next(call, context);
           const started = performance.now();
           const entry = {
             id: randomUUID(),
             name: String(call.params?.name),
             args: call.params?.arguments ?? {},
           };
-          onTool({ ...entry, status: 'running' });
+          onTool?.({ ...entry, status: 'running' });
           let response;
           try {
             response = await next(call, context);
+            // Codex prefers structuredContent over the PNG and metadata in content.
+            if (contentOnly && !response.isError)
+              return { ...response, structuredContent: undefined };
             return response;
           } finally {
             if (agent.isActive()) {
@@ -104,7 +112,7 @@ export async function startMcpServer({
               const content = Array.isArray(response?.content)
                 ? response.content
                 : [];
-              onTool({
+              onTool?.({
                 ...entry,
                 status: failed ? 'failed' : 'completed',
                 durationMs: Math.round(performance.now() - started),
@@ -122,17 +130,25 @@ export async function startMcpServer({
           }
         });
         registerAgentBatch(server, agent);
+        registerReviewTool(server, agent);
+        registerInspectTool(server, query, agent.review);
       } else {
         const identity = client;
         history.observe(server, identity);
         query = externalQuery(documents, identity);
+        registerInspectTool(server, query);
         registerDirectoryTool(server, access, identity);
         registerFileTools(server, documents, identity);
         registerTaskTools(server, tasks, identity);
       }
       registerSchemaTool(server);
       registerDocumentTools(server, query);
-      registerScreenshotTool(server, query, renderScreenshot);
+      registerScreenshotTool(
+        server,
+        query,
+        renderScreenshot,
+        'task' in client ? client.review : undefined,
+      );
       registerLayoutTool(server, query, measureLayout);
       const transport = new NodeStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,

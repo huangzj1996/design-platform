@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { RepairScope } from '@design-ai/design-tools';
 import path from 'node:path';
 import { fileIdentity } from '../design-path';
 import { writeDeniedError } from '@design-ai/editor-core';
@@ -174,13 +175,13 @@ export class TaskBridge {
     this.active.set(taskId, entry);
     return {
       revision,
-      submit: async (operations: unknown[]) => {
+      submit: async (operations: unknown[], repair?: RepairScope) => {
         if (this.active.get(taskId) !== entry || !this.matches(binding))
           throw new Error('TASK_INACTIVE');
         const { batch } = await this.send(sender, {
           command: 'batch-design',
           requestId: randomUUID(),
-          payload: { ...binding, operations },
+          payload: { ...binding, operations, repair },
         });
         if (!batch) throw new Error('TASK_INACTIVE');
         return batch;

@@ -1,9 +1,151 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import {
+  createBlankDocument,
+  createEditorSession,
+} from '@design-ai/editor-core';
 import fc from 'fast-check';
 import { expect, it } from 'vitest';
 import { ConversationStore } from '../src/electron-main/conversation-store';
+
+it('keeps creators through arbitrary history branches reusing the same ID', () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'design-ai-origins-'));
+  const filePath = path.join(directory, 'design.json');
+  const document = createBlankDocument();
+  writeFileSync(filePath, JSON.stringify(document));
+  try {
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.constantFrom(
+            'a',
+            'b',
+            'manual',
+            'update',
+            'undo',
+            'redo',
+            'remove',
+            'noop',
+            'delete-chat',
+          ),
+          {
+            minLength: 20,
+            maxLength: 60,
+          },
+        ),
+        (steps) => {
+          const store = new ConversationStore(':memory:');
+          try {
+            const sessionId = 'opened';
+            const editor = createEditorSession(document);
+            editor.onElementChanges((changes) =>
+              store.elementsChanged(sessionId, changes),
+            );
+            let a = store.history({
+              type: 'open',
+              sessionId,
+              filePath,
+              document,
+            }).current.id;
+            const b = store.history({ type: 'new', sessionId, occupied: a })
+              .current.id;
+            type Item = { owner?: string; width: number } | undefined;
+            let item: Item;
+            const past: Item[] = [];
+            const future: Item[] = [];
+            for (const [index, action] of steps.entries()) {
+              if (action === 'delete-chat') {
+                const deleted = a;
+                store.history({ type: 'delete', sessionId, id: a });
+                a = store.history({ type: 'new', sessionId, occupied: b })
+                  .current.id;
+                expect(store.originIds(sessionId, deleted)).toEqual([]);
+              } else if (action === 'undo' || action === 'redo') {
+                const [source, target] =
+                  action === 'undo' ? [past, future] : [future, past];
+                expect(editor.dispatch({ type: action }).changed).toBe(
+                  source.length > 0,
+                );
+                if (source.length) {
+                  target.push(item);
+                  item = source.pop();
+                }
+              } else {
+                const task = editor.beginWriteTask()!;
+                const writer =
+                  action === 'b' ? b : action === 'manual' ? undefined : a;
+                const width = index + 1;
+                let next: Item = { owner: writer, width };
+                if (action === 'remove') next = undefined;
+                if (action === 'noop') next = item;
+                if (action === 'update') next = item && { ...item, width };
+                const taskId = String(index);
+                if (writer) store.begin(sessionId, writer, taskId, action);
+                const publish = (entry: Item) => {
+                  const result = editor.dispatch({
+                    type: 'replace-document',
+                    writer: task.writer,
+                    document: {
+                      ...document,
+                      children: entry
+                        ? [
+                            {
+                              id: 'reused',
+                              type: 'rectangle',
+                              width: entry.width,
+                              height: 20,
+                            },
+                          ]
+                        : [],
+                    },
+                  });
+                  expect(result.ok).toBe(true);
+                };
+                if (action !== 'update') publish(undefined);
+                publish(next);
+                task.finish();
+                if (writer)
+                  store.finish(
+                    taskId,
+                    { status: 'stopped' },
+                    [],
+                    item !== next,
+                  );
+                if (next !== item) {
+                  past.push(item);
+                  future.length = 0;
+                  item = next;
+                }
+              }
+              for (const id of [a, b])
+                expect(store.originIds(sessionId, id)).toEqual(
+                  item?.owner === id ? ['reused'] : [],
+                );
+              expect(editor.getSnapshot().document.children).toEqual(
+                item
+                  ? [
+                      {
+                        id: 'reused',
+                        type: 'rectangle',
+                        width: item.width,
+                        height: 20,
+                      },
+                    ]
+                  : [],
+              );
+            }
+          } finally {
+            store.close();
+          }
+        },
+      ),
+      { numRuns: 50 },
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 const action = fc.record({
   op: fc.constantFrom(

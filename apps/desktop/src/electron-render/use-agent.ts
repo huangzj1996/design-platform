@@ -72,8 +72,12 @@ export function useAgent(
     const unsubscribe = workspace.projects.map(({ state }) => {
       const { sessionId, session } = state;
       if (!sessionId) return;
-      return session?.onElementsRemoved((ids) =>
-        window.designAi?.writeHistory?.({ type: 'retire', sessionId, ids }),
+      return session?.onElementChanges((changes) =>
+        window.designAi?.writeHistory?.({
+          type: 'elements',
+          sessionId,
+          changes,
+        }),
       );
     });
     return () => unsubscribe.forEach((stop) => stop?.());
@@ -138,7 +142,7 @@ export function useAgent(
     if (!ready) return;
     const active = new Map<string, boolean>();
     for (const {
-      state: { sessionId: key, filePath },
+      state: { sessionId: key, filePath, session },
     } of workspace.projects) {
       if (!key) continue;
       const persistent = !!(filePath && window.designAi?.history);
@@ -150,7 +154,13 @@ export function useAgent(
           : { ...empty, current: { ...empty.current, id: key } };
         setSessions((prev) => new Map(prev).set(key, { page }));
       }
-      if (persistent) request({ type: 'open', sessionId: key, filePath });
+      if (persistent)
+        request({
+          type: 'open',
+          sessionId: key,
+          filePath,
+          document: session?.getSnapshot().document,
+        });
     }
     for (const key of open.current.keys()) {
       if (active.has(key)) continue;

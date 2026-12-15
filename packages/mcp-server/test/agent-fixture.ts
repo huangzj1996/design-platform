@@ -18,11 +18,13 @@ export function agentTask(
     beforePublish,
     afterCommit,
     onTool,
+    review,
   }: {
     editor?: ReturnType<typeof createEditorSession>;
     beforePublish?: (writer: symbol) => Promise<void>;
     afterCommit?: () => Promise<void>;
     onTool?: AgentTask['onTool'];
+    review?: AgentTask['review'];
   } = {},
 ) {
   const lock = editor.beginWriteTask();
@@ -47,12 +49,13 @@ export function agentTask(
     },
   );
   const task: AgentTask = {
+    review,
     onTool,
     taskId,
     session: {
       revision: lock.startRevision,
-      async submit(operations) {
-        const response = await submit({ operations });
+      async submit(operations, repair) {
+        const response = await submit({ operations }, repair);
         if (response.success) await afterCommit?.();
         return response;
       },

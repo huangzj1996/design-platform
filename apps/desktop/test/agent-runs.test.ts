@@ -28,6 +28,8 @@ function setup() {
       grants.set(token, { task, revoked: () => revoked });
       return {
         token,
+        report: () => undefined,
+        rememberUnfinished: () => {},
         revoke: () => {
           revoked = true;
         },

@@ -8,6 +8,7 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
+import type { DesignDocument } from '@design-ai/design-schema';
 import {
   createBlankDocument,
   createEditorSession,
@@ -54,6 +55,273 @@ function restart() {
   store.close();
   store = new ConversationStore(database);
 }
+
+function edit(filePath = file, sessionId = 'a') {
+  const document: DesignDocument = JSON.parse(readFileSync(filePath, 'utf8'));
+  const editor = createEditorSession(document);
+  const { current } = store.history({
+    type: 'open',
+    sessionId,
+    filePath,
+    document,
+  });
+  editor.onElementChanges((changes) =>
+    store.elementsChanged(sessionId, changes),
+  );
+  const input = () => ({
+    filePath,
+    sessionId,
+    document: editor.getSnapshot().document,
+  });
+  function begin(owner: string, taskId: string) {
+    const task = editor.beginWriteTask()!;
+    const before = input().document;
+    const removed = store.begin(sessionId, owner, taskId, taskId);
+    return {
+      submit: (document: DesignDocument) =>
+        editor.dispatch({
+          type: 'replace-document',
+          document,
+          writer: task.writer,
+        }),
+      finish: () => {
+        task.finish();
+        const changes = changesBetween(
+          before,
+          input().document,
+          undefined,
+          removed,
+        );
+        store.finish(taskId, { status: 'stopped' }, changes, !!changes.length);
+      },
+    };
+  }
+  return { owner: current.id, editor, input, begin };
+}
+
+const box = (id: string, width = 80) => ({
+  id,
+  type: 'rectangle' as const,
+  width,
+  height: 20,
+});
+
+it('tracks committed descendants immediately and restores their creators across grouped undo', () => {
+  const { owner: first, editor, begin } = edit();
+  const document = (children: DesignDocument['children']) => ({
+    ...createBlankDocument(),
+    children,
+  });
+  const card = {
+    id: 'card',
+    type: 'frame' as const,
+    width: 300,
+    height: 120,
+    layout: 'none' as const,
+  };
+  const a = begin(first, 'page');
+  expect(a.submit(document([card])).ok).toBe(true);
+  expect(store.originIds('a', first)).toEqual(['card']);
+  expect(a.submit(document([card, card])).ok).toBe(false);
+  const saved = document([{ ...card, children: [box('title')] }]);
+  expect(a.submit(saved).ok).toBe(true);
+  expect(store.originIds('a', first).sort()).toEqual(['card', 'title']);
+  const title = store.elementIdentity('a', 'title');
+  expect(title).toBeTruthy();
+  a.finish();
+  const manual = box('manual');
+  editor.dispatch({
+    type: 'replace-document',
+    document: document([{ ...card, children: [box('title'), manual] }]),
+  });
+  editor.dispatch({
+    type: 'rename-element',
+    elementId: 'title',
+    name: '手动改名',
+  });
+  editor.dispatch({
+    type: 'move-element-to',
+    elementId: 'title',
+    parentId: null,
+    position: { x: 410, y: 20 },
+  });
+  expect(store.elementIdentity('a', 'title')).toBe(title);
+  const second = store.history({ type: 'new', sessionId: 'a' }).current.id;
+  const b = begin(second, 'copy');
+  const original = { ...card, children: [manual, box('column')] };
+  const copied = { ...card, id: 'copy', children: [box('other')] };
+  const page = document([original, copied, box('title', 120)]);
+  expect(b.submit(page).ok).toBe(true);
+  expect(store.originIds('a', second).sort()).toEqual([
+    'column',
+    'copy',
+    'other',
+  ]);
+  expect(store.originIds('a', first).sort()).toEqual(['card', 'title']);
+  expect(store.elementIdentity('a', 'title')).toBe(title);
+  expect(b.submit(document([original, copied])).ok).toBe(true);
+  expect(b.submit(document([original, copied, box('title', 170)])).ok).toBe(
+    true,
+  );
+  b.finish();
+  expect(store.elementIdentity('a', 'title')).not.toBe(title);
+  expect(store.originIds('a', first)).toEqual(['card']);
+  expect(store.originIds('a', second).sort()).toEqual([
+    'column',
+    'copy',
+    'other',
+    'title',
+  ]);
+  editor.dispatch({ type: 'undo' });
+  expect(store.originIds('a', second)).toEqual([]);
+  expect(store.originIds('a', first).sort()).toEqual(['card', 'title']);
+  store.history({ type: 'delete', sessionId: 'a', id: second });
+  editor.dispatch({ type: 'redo' });
+  expect(store.originIds('a', second)).toEqual([]);
+  expect(store.originIds('a', first)).toEqual(['card']);
+  expect(editor.getSnapshot().document.children).toHaveLength(3);
+});
+
+it('binds origins to the native file through rename and skipped writes with identical JSON', async () => {
+  const saver = new DesignFileSaver({
+    projectDirectory: directory,
+    conversations: store,
+  });
+  const { owner, begin, input, editor } = edit();
+  const page = { ...createBlankDocument(), children: [box('card')] };
+  const task = begin(owner, 'create');
+  expect(task.submit(page).ok).toBe(true);
+  task.finish();
+  expect((await saver.save(input())).status).toBe('saved');
+  editor.dispatch({ type: 'delete-element', elementId: 'card' });
+  editor.dispatch({ type: 'replace-document', document: page });
+  expect(store.originIds('a', owner)).toEqual([]);
+  expect((await saver.save(input())).status).toBe('skipped');
+  restart();
+  expect(edit().owner).toBe(owner);
+  expect(store.originIds('a', owner)).toEqual([]);
+  restart();
+  const current = edit();
+  current.editor.dispatch({ type: 'delete-element', elementId: 'card' });
+  const next = current.begin(owner, 'recreate');
+  expect(next.submit(page).ok).toBe(true);
+  next.finish();
+  expect((await saverForCurrentStore().save(current.input())).status).toBe(
+    'saved',
+  );
+  const renamed = path.join(directory, '改名.json');
+  renameSync(file, renamed);
+  store.renamed(file, renamed);
+  copyFileSync(renamed, file);
+  restart();
+  expect(edit(renamed).owner).toBe(owner);
+  expect(store.originIds('a', owner)).toEqual(['card']);
+  expect(edit(file, 'copy').owner).not.toBe(owner);
+  expect(store.originIds('copy', owner)).toEqual([]);
+});
+
+function saverForCurrentStore() {
+  return new DesignFileSaver({
+    projectDirectory: directory,
+    conversations: store,
+  });
+}
+
+it.each([false, true])(
+  'only restores origins from the snapshot that reached disk, replacement landed=%s',
+  async (landed) => {
+    const { owner, input, begin } = edit();
+    const task = begin(owner, 'create');
+    const first = { ...createBlankDocument(), children: [box('title')] };
+    const second = { ...first, children: [box('new')] };
+    expect(task.submit(first).ok).toBe(true);
+    const pending = saverForCurrentStore().save(input());
+    expect(task.submit(second).ok).toBe(true);
+    expect((await pending).status).toBe('saved');
+    const interrupted = new DesignFileSaver({
+      projectDirectory: directory,
+      conversations: store,
+      dependencies: {
+        rename: async (from, to) => {
+          if (landed) renameSync(from, to);
+          throw new Error('保存中断');
+        },
+      },
+    });
+    expect((await interrupted.save(input())).status).toBe('failed');
+    restart();
+    expect(edit().owner).toBe(owner);
+    expect(store.originIds('a', owner)).toEqual([landed ? 'new' : 'title']);
+    expect(read().turns[0].status).toBe('interrupted');
+  },
+);
+
+it('migrates only verified legacy creations, including changes by another conversation', () => {
+  const start = createBlankDocument();
+  const first = {
+    ...start,
+    children: ['created', 'retired', 'edited', 'missing', 'unknown'].map((id) =>
+      box(id),
+    ),
+  };
+  const current = {
+    ...start,
+    children: [
+      box('created', 100),
+      box('retired'),
+      box('edited', 200),
+      box('missing'),
+      box('unknown'),
+    ],
+  };
+  writeFileSync(file, JSON.stringify(current));
+  const a = open().current.id;
+  store.begin('a', a, 'create', '生成');
+  const changes = changesBetween(start, first).filter(
+    (change) => change.id !== 'unknown',
+  );
+  delete changes.find((change) => change.id === 'missing')!.type;
+  store.finish('create', { status: 'completed', reply: '完成' }, changes, true);
+  store.retire('a', ['retired']);
+  const b = store.history({ type: 'new', sessionId: 'a' }).current.id;
+  store.begin('a', b, 'edit', '编辑');
+  store.finish(
+    'edit',
+    { status: 'stopped' },
+    changesBetween(first, current).filter((change) => change.id === 'created'),
+    true,
+  );
+  for (let i = 0; i < 12; i++) {
+    store.begin('a', a, String(i), '查询');
+    store.finish(String(i), { status: 'stopped' }, [], false);
+  }
+  restart();
+  edit();
+  expect(store.originIds('a', a)).toEqual(['created']);
+  expect(store.originIds('a', b)).toEqual([]);
+  store.history({ type: 'delete', sessionId: 'a', id: a });
+  restart();
+  edit();
+  expect(store.originIds('a', a)).toEqual([]);
+});
+
+it('does not assume continuity across an interrupted legacy turn', () => {
+  const start = createBlankDocument();
+  const current = { ...start, children: [box('title')] };
+  writeFileSync(file, JSON.stringify(current));
+  const a = open().current.id;
+  store.begin('a', a, 'create', '生成');
+  store.finish(
+    'create',
+    { status: 'completed', reply: '完成' },
+    changesBetween(start, current),
+    true,
+  );
+  store.begin('a', a, 'interrupted', '替换');
+  restart();
+  edit();
+  expect(store.originIds('a', a)).toEqual([]);
+});
 
 const changes: Change[] = [
   {

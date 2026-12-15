@@ -1,0 +1,447 @@
+import type { DesignDocument } from '@design-ai/design-schema';
+import {
+  designOperationFailure,
+  type RepairScope,
+} from '@design-ai/design-tools';
+import type { AgentTask } from '../auth/agents';
+import type { Checkpoint, ReviewIssue } from '../tools/review';
+import { documentVersion } from '../tools/version';
+import { reviewIntent, repairLimit } from './intent';
+import { ReviewEvidence } from './evidence';
+import { affected, related, reviewScene, subtree, type Scene } from './scene';
+
+type Inspection = {
+  scene: Scene;
+  initial: Scene;
+  pending: Set<string>;
+  evidence: ReviewEvidence;
+  revision: number;
+  round: number;
+  writable: boolean;
+  automatic: boolean;
+  limit?: Set<string>;
+};
+type Phase =
+  | { kind: 'design' }
+  | ({ kind: 'checking' } & Inspection)
+  | ({
+      kind: 'repair';
+      permission: RepairScope;
+      problems: ReviewIssue[];
+    } & Inspection)
+  | { kind: 'done'; report: string };
+
+function label(scene: Scene, id: string) {
+  return scene.nodes.get(id)?.element.name || id;
+}
+
+function missing(state: Inspection, id: string) {
+  const node = state.scene.nodes.get(id);
+  return node
+    ? state.evidence.missing(id, node.evidenceBounds ?? node.bounds)
+    : '对象不存在或不可见';
+}
+
+function authorize(state: Inspection, issue: ReviewIssue) {
+  const { elementId, targets, relatedIds = [], reason } = issue;
+  if (!state.pending.has(elementId)) return '问题不在待查范围';
+  if (!targets?.length) return '需列出具体修复对象';
+  for (const id of new Set([elementId, ...relatedIds, ...targets])) {
+    const lack = missing(state, id);
+    if (lack) return id + ' ' + lack;
+    if (!related(state.scene, state.initial, elementId, id))
+      return '缺少布局关联 ' + id;
+  }
+  for (const id of targets) {
+    if (state.limit && !state.limit.has(id)) return '超出设计者限定范围 ' + id;
+    if (id !== elementId && !reason) return '缺少修改关联元素的原因 ' + id;
+  }
+}
+
+function affectsLayout(operations: unknown[]) {
+  return operations.some((op) => {
+    if (
+      !op ||
+      typeof op !== 'object' ||
+      !('type' in op) ||
+      op.type !== 'update'
+    )
+      return true;
+    const keys =
+      'properties' in op && op.properties ? Object.keys(op.properties) : [];
+    if ('unset' in op && Array.isArray(op.unset)) keys.push(...op.unset);
+    return keys.some(
+      (key) => !['cornerRadius', 'name', 'context', 'fill'].includes(key),
+    );
+  });
+}
+
+export class TaskReview {
+  private phase: Phase = { kind: 'design' };
+  private queue = Promise.resolve();
+  private readonly intent: ReturnType<typeof reviewIntent>;
+  private needsCheck = false;
+  private readonly attempts = new Set<string>();
+  private readonly modified = new Map<string, Set<string>>();
+  private readonly outstanding = new Set<string>();
+
+  constructor(
+    private task: AgentTask,
+    private active: () => boolean,
+  ) {
+    this.intent = reviewIntent(task.review?.prompt ?? '');
+    this.needsCheck = this.intent.needsCheck;
+  }
+
+  private serialize<T>(operation: () => Promise<T>) {
+    const request = this.queue.then(() => {
+      if (!this.active()) throw new Error('TASK_INACTIVE');
+      return operation();
+    });
+    this.queue = request.then(
+      () => undefined,
+      () => undefined,
+    );
+    return request;
+  }
+
+  get evidence() {
+    return this.phase.kind === 'checking' ? this.phase.evidence : undefined;
+  }
+
+  pendingIds() {
+    if (this.phase.kind !== 'checking') throw new Error('请先开始检查或复查');
+    return [...this.phase.pending];
+  }
+
+  submit(operations: unknown[]) {
+    return this.serialize(async () => {
+      const state = this.phase;
+      if (
+        this.intent.readOnly ||
+        (state.kind !== 'design' && state.kind !== 'repair')
+      ) {
+        const { revision } = await this.task.read();
+        return designOperationFailure(revision, {
+          code: 'OUT_OF_EDIT_SCOPE',
+          message: '本阶段只允许读取，不能提交设计修改',
+        });
+      }
+      const permission = state.kind === 'repair' ? state.permission : undefined;
+      const result = await this.task.session.submit(operations, permission);
+      if (result.success) {
+        if (permission) permission.revision = result.revision;
+        if (affectsLayout(operations)) this.needsCheck = true;
+      }
+      return result;
+    });
+  }
+
+  checkpoint(input: Checkpoint) {
+    return this.serialize(async () => {
+      const { action, round } = input;
+      const state = this.phase;
+      if (
+        state.kind === 'done' ||
+        (state.kind === 'design') !== (action === 'start') ||
+        (state.kind !== 'design' && state.round !== round)
+      )
+        throw new Error('检查阶段或轮次已失效');
+      const { document, revision } = await this.task.read();
+      if (!this.active()) throw new Error('TASK_INACTIVE');
+      if (state.kind === 'design') return this.start(input, document, revision);
+      if (state.kind === 'repair') {
+        if (action !== 'recheck') throw new Error('必须先进入只读复查');
+        return this.recheck(state, document, revision);
+      }
+      if (state.evidence.version !== documentVersion(document, revision))
+        throw new Error('检查证据版本已失效');
+      if (action === 'repair') return this.repair(state, input.issues ?? []);
+      if (action !== 'finish' || !input.conclusion)
+        throw new Error('请提交检查结论');
+      return this.finish(state, input, input.conclusion);
+    });
+  }
+
+  private start(input: Checkpoint, document: DesignDocument, revision: number) {
+    const context = this.task.review;
+    const identity = context?.identity ?? (() => undefined);
+    const scene = reviewScene(document, identity);
+    const initial = context ? reviewScene(context.initial, identity) : scene;
+    const { scope = 'conversation', elementIds } = input;
+    if ((scope === 'elements') !== !!elementIds)
+      throw new Error('请指定检查子树根');
+    const cache = context?.cache;
+    const ids = new Set<string>();
+    if (scope === 'document') for (const id of scene.nodes.keys()) ids.add(id);
+    else if (elementIds)
+      for (const id of subtree(scene, elementIds)) ids.add(id);
+    else {
+      for (const id of context?.origins() ?? [])
+        if (scene.nodes.has(id)) ids.add(id);
+      if (context) {
+        for (const id of affected(scene, initial)) ids.add(id);
+        for (const [id, value] of context.cache)
+          if (
+            !this.intent.originsOnly &&
+            value.automatic &&
+            !value.verified &&
+            identity(id) === value.identity &&
+            scene.nodes.has(id)
+          )
+            ids.add(id);
+      }
+    }
+    const pending = new Set<string>();
+    const reusedIds: string[] = [];
+    for (const id of scene.nodes.keys()) {
+      if (!ids.has(id)) continue;
+      if (
+        !input.full &&
+        identity(id) &&
+        !scene.volatile.has(id) &&
+        cache?.get(id)?.verified === scene.fingerprints.get(id)
+      )
+        reusedIds.push(id);
+      else pending.add(id);
+    }
+    const limit = repairLimit(scene, this.intent.limitedTo, input.restrictTo);
+    return this.check(
+      {
+        scene,
+        initial,
+        pending,
+        round: 0,
+        revision,
+        limit,
+        automatic: scope === 'conversation',
+        writable: !this.intent.readOnly && input.mode === 'repair',
+        evidence: new ReviewEvidence(documentVersion(document, revision)),
+      },
+      reusedIds,
+    );
+  }
+
+  private check(state: Inspection, reusedIds: string[]) {
+    state.pending = new Set(
+      [...state.scene.nodes.keys()].filter((id) => state.pending.has(id)),
+    );
+    this.phase = { ...state, kind: 'checking' };
+    const context = this.task.review;
+    for (const id of state.pending) {
+      const identity = context?.identity(id);
+      if (context && identity)
+        context.cache.set(id, { identity, automatic: state.automatic });
+    }
+    return {
+      phase: state.round ? 'recheck' : 'check',
+      round: state.round,
+      revision: state.revision,
+      version: state.evidence.version,
+      pendingIds: [...state.pending],
+      reusedIds,
+      mayRepair: state.writable && state.round < 3,
+      remaining: state.writable ? 3 - state.round : 0,
+    };
+  }
+
+  private repair(state: Inspection, issues: ReviewIssue[]) {
+    if (!state.writable || state.round >= 3)
+      throw new Error('只读检查或已达到三轮修复上限');
+    const approved = new Set<string>();
+    const problems: ReviewIssue[] = [];
+    const rejected = [];
+    for (const issue of issues) {
+      const reason = authorize(state, issue);
+      if (reason) {
+        rejected.push({ elementId: issue.elementId, reason });
+        continue;
+      }
+      const attempt = JSON.stringify([
+        issue.elementId,
+        state.scene.fingerprints.get(issue.elementId),
+        [...new Set(issue.targets)]
+          .sort()
+          .map((id) => state.scene.fingerprints.get(id)),
+      ]);
+      if (this.attempts.has(attempt)) {
+        rejected.push({
+          elementId: issue.elementId,
+          reason: '此前修复未改善或相同问题反复出现',
+        });
+        continue;
+      }
+      this.attempts.add(attempt);
+      for (const id of issue.targets!) approved.add(id);
+      problems.push(issue);
+    }
+    if (!approved.size)
+      throw new Error(
+        rejected.map((item) => item.reason).join('，') || '缺少待修复问题',
+      );
+    const permission = {
+      round: state.round + 1,
+      revision: state.revision,
+      elementIds: [...approved],
+    };
+    this.phase = {
+      ...state,
+      kind: 'repair',
+      round: state.round + 1,
+      permission,
+      problems,
+    };
+    for (const issue of rejected)
+      if (state.pending.has(issue.elementId))
+        this.outstanding.add(issue.elementId);
+    return {
+      phase: 'repair',
+      round: state.round + 1,
+      approvedIds: permission.elementIds,
+      rejected,
+      remaining: 2 - state.round,
+    };
+  }
+
+  private recheck(
+    state: Extract<Phase, { kind: 'repair' }>,
+    document: DesignDocument,
+    revision: number,
+  ) {
+    const scene = reviewScene(
+      document,
+      this.task.review?.identity ?? (() => undefined),
+    );
+    const pending = new Set(affected(scene, state.scene));
+    for (const id of state.pending) if (scene.nodes.has(id)) pending.add(id);
+    for (const id of state.permission.elementIds)
+      if (scene.nodes.has(id)) pending.add(id);
+    for (const issue of state.problems) {
+      const changed = issue.targets!.some(
+        (id) => state.scene.fingerprints.get(id) !== scene.fingerprints.get(id),
+      );
+      if (changed) {
+        const dependencies =
+          this.modified.get(issue.elementId) ?? new Set<string>();
+        for (const id of [...issue.targets!, ...(issue.relatedIds ?? [])])
+          if (scene.nodes.has(id)) dependencies.add(id);
+        this.modified.set(issue.elementId, dependencies);
+        this.outstanding.delete(issue.elementId);
+      } else this.outstanding.add(issue.elementId);
+    }
+    return this.check(
+      {
+        scene,
+        initial: state.initial,
+        pending,
+        revision,
+        round: state.round,
+        writable: state.writable,
+        limit: state.limit,
+        automatic: state.automatic,
+        evidence: new ReviewEvidence(documentVersion(document, revision)),
+      },
+      [],
+    );
+  }
+
+  private finish(state: Inspection, input: Checkpoint, conclusion: string) {
+    const { scene, pending } = state;
+    const unverified = [];
+    const issues = input.issues ?? [];
+    for (const issue of issues) {
+      if (!pending.has(issue.elementId)) throw new Error('问题不在待查范围');
+      this.outstanding.add(issue.elementId);
+    }
+    const uncertain = new Set(input.unverifiedIds);
+    for (const [id, dependencies] of this.modified) {
+      if (
+        [...dependencies].some(
+          (target) => missing(state, target) || uncertain.has(target),
+        )
+      )
+        uncertain.add(id);
+    }
+    const verifiedIds = [];
+    for (const id of pending) {
+      const reason =
+        missing(state, id) ??
+        (uncertain.has(id) ? '设计意图或资源尚未确认' : undefined);
+      if (reason)
+        unverified.push({ elementId: id, name: label(scene, id), reason });
+      else {
+        verifiedIds.push(id);
+        const cached = this.task.review?.cache.get(id);
+        if (cached && !this.outstanding.has(id))
+          cached.verified = scene.fingerprints.get(id);
+      }
+    }
+    const repairedIds = verifiedIds.filter(
+      (id) => this.modified.has(id) && !this.outstanding.has(id),
+    );
+    const lines = [
+      '视觉检查已核实 ' +
+        verifiedIds.length +
+        ' 项，修复 ' +
+        state.round +
+        ' 轮。',
+      ...issues.map(
+        (i) =>
+          label(scene, i.elementId) +
+          ' ' +
+          i.problem +
+          '。' +
+          i.evidence +
+          '。建议' +
+          i.suggestion,
+      ),
+      ...unverified.slice(0, 8).map((x) => x.name + ' 未核实，' + x.reason),
+    ];
+    if (unverified.length > 8)
+      lines.push('共 ' + unverified.length + ' 项未核实，详见检查记录。');
+    if (this.modified.size)
+      lines.push('已提交修复，复查确认 ' + repairedIds.length + ' 项。');
+    if (!unverified.length) lines.push(conclusion);
+    this.phase = { kind: 'done', report: lines.join('\n') };
+    return {
+      phase: 'done',
+      round: state.round,
+      verifiedIds,
+      repairedIds,
+      unverified,
+      issues,
+      conclusion,
+    };
+  }
+
+  rememberUnfinished(document: DesignDocument) {
+    const context = this.task.review;
+    if (!context || this.phase.kind === 'done') return;
+    const scene = reviewScene(document, context.identity);
+    const initial =
+      this.phase.kind === 'design'
+        ? reviewScene(context.initial, context.identity)
+        : this.phase.initial;
+    for (const id of affected(scene, initial)) {
+      const identity = context.identity(id);
+      if (identity) context.cache.set(id, { identity, automatic: true });
+    }
+  }
+
+  report() {
+    const state = this.phase;
+    if (state.kind === 'done') return state.report;
+    if (state.kind === 'design')
+      return this.needsCheck
+        ? '视觉检查未完成，尚未核实布局和截图。'
+        : undefined;
+    return (
+      (state.round ? '修复效果尚未核实。' : '视觉检查未完成。') +
+      '待核实对象 ' +
+      [...state.pending]
+        .slice(0, 8)
+        .map((id) => label(state.scene, id))
+        .join('、')
+    );
+  }
+}

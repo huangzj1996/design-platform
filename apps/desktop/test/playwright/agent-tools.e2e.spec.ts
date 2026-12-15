@@ -198,7 +198,7 @@ test('核对截图与实际图像、资源警告和失败，切换设计稿各�
 }) => {
   const { page, profile } = desktop;
   await page.getByTestId('home-create').click();
-  const title = '检查登录卡片资源';
+  const title = '创建登录卡片并检查资源';
   const run = await agent.start(page, title);
   const { references } = await run.batch('card', [card]);
   const clean = await capture(run, 2);
@@ -260,7 +260,7 @@ test('核对截图与实际图像、资源警告和失败，切换设计稿各�
   await shots.nth(1).click();
   await expect(preview).toHaveAttribute('src', partial);
   await page.getByTestId('tab-create').click();
-  const b = await agent.start(page, '检查另一份稿件');
+  const b = await agent.start(page, '在另一份稿件创建卡片并检查');
   await b.batch('card', [card]);
   const other = await capture(b, 1);
   expect(other).not.toBe(partial);

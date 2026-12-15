@@ -5,6 +5,7 @@ import path from 'node:path';
 import { aborted } from 'node:util';
 import spawn from 'cross-spawn';
 import { parse, stringify, type TomlTable } from 'smol-toml';
+import { designSkills } from './design-skills.mjs';
 
 // cspell:ignore smol PATHEXT
 
@@ -158,11 +159,12 @@ export async function codexEnvironment(
   const withDesign =
     typeof DESIGN_AI_PLAYWRIGHT === 'undefined' ||
     process.env.DESIGN_AI_WITHOUT_DESIGN !== '1';
-  if (withDesign) {
-    const skill = path.join(home, 'skills', 'design');
+  const skills = withDesign ? designSkills : [];
+  for (const name of skills) {
+    const skill = path.join(home, 'skills', name);
     await mkdir(skill, { recursive: true });
     await copyFile(
-      path.join(__dirname, 'design', 'SKILL.md'),
+      path.join(__dirname, name, 'SKILL.md'),
       path.join(skill, 'SKILL.md'),
     );
   }
@@ -231,6 +233,7 @@ export async function codexEnvironment(
       design: {
         url: address,
         bearer_token_env_var: 'DESIGN_MCP_TOKEN',
+        http_headers: { 'X-Design-Screenshot-Format': 'content' },
         default_tools_approval_mode: 'approve',
         required: true,
       },
@@ -320,7 +323,7 @@ export async function codexEnvironment(
   return {
     env,
     cwd,
-    withDesign,
+    skills,
     output: path.join(directory, 'reply.txt'),
     redact(text: string) {
       for (const value of longestFirst)

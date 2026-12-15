@@ -15,6 +15,9 @@
 - `agent-pages` 同稿新增页面，沿用参考页或指定新尺寸和风格。
 - `agent-handoff` 手改标题后加列、局部追问、停止接手、整轮撤销与重开。
 - `mcp-read` 分页、截图、资源警告与日志脱敏。
+- `mcp-inspect` 查询可见布局的潜在异常，截取有遮挡和裁剪的区域，按版本复核。
+- `agent-review` 指定对象只读检查、按证据申请修复、复查、停止及接手。
+- `agent-origins` 创建来源、跨对话混合、旧 ID 复用、增量检查和完整重查。
 
 ## How to get to it (user POV)
 
@@ -23,6 +26,7 @@
 
 - 点 Agent 顶部的对话标题管理历史，点「＋」新建。也可以从「图层」底部向显示的对话发送。运行时切到另一对话预写需求，点提示返回运行中的对话。
 - 在消息中展开工具名称查看详情，点击预览图放大。上滚阅读旧消息，点「回到最新」恢复跟随。
+- 在对话中发送「只检查第一张订单页的购买按钮」。查看「视觉检查」和展开的工具详情。对照「检查并修复整个订单页」，检查修改范围、复查结论和仍需补查的区域。修复中按「停止」，手动改稿，撤销整轮。
 - 在空白稿中直接描述页面用途。生成后从「图层」选中文字，在画布上双击修改。选中控件或列表画框，在属性检查器改圆角或间距。在原对话追问或要求再做一页。
 
 ## Driving it with Playwright
@@ -31,7 +35,7 @@ Preconditions:
 
 - 使用隔离项目、动态端口和仅本轮有效的测试凭据。常规回归用[可控 Codex 进程](../../../../apps/desktop/test/playwright/agent-client.ts)替代模型，保留真实窗口、写入任务与本机 MCP。真实模型与回环端点的命令见 [M5 桌面测试指南](../../../../docs/desktop-testing.md#m5-页面生成与续改)。
 
-- **原生指南。** 用 `agent-skill.e2e.spec.ts` 在开发构建、无指南对照和 Forge 成品分别发送创建、查询、局部修改。查看脱敏请求，区分目录、显式引用和独立正文，核对八个设计工具和其他服务零请求。
+- **原生指南。** 用 `agent-skill.e2e.spec.ts` 在开发构建、无指南对照和 Forge 成品分别发送创建、查询、局部修改。查看脱敏请求，区分目录、显式引用和独立正文，核对两份指南全文、十个设计工具、其他服务零请求，并确认模型请求中的实际图片和工具预览逐字节相同。
 - **空白稿生成。** 用 `agent-design-live.e2e.spec.ts` 对照三类需求。检查每组 `.request.json`、截图、原生稿和重开稿。用 `agent-handoff-live.e2e.spec.ts` 实改客户记录、按钮和间距，拉长手机规格检查换行与购买操作下移，分别修改官网标题和主操作。加列前后在首条记录输入长客户名，检查列对齐、下一行顺延、分页文字仍在页面内。放大 CRM 顶栏，检查帮助图标的圆弧在图标内。
 - **同稿新增。** 用 `agent-pages-live.e2e.spec.ts` 手改客户页宽度后新增订单页。检查 `156-01` 至 `156-08` 的坐标、变量绑定、撤销重做和重开。指定深色平板版只改变新页。沿用未指明的版本时核对澄清问题和整稿不变。
 - **接手续改。** 在没有负责人列的生成稿中手改标题，再用 `agent-handoff-live.e2e.spec.ts` 加列，核对各行、原数据和标题。对照 `crm-undo`、`crm-redo` 和 `crm-reopen`。重开后查询、查看别的图层、仅改原按钮。用 `agent.e2e.spec.ts` 检查停止和失败后迟到批次返回 401，查询和无净变化后还能撤销及两次重做，对照 `157-*`。
@@ -49,6 +53,9 @@ Preconditions:
 - **工具记录与截图。** `node .agents/skills/verify-desktop/scripts/run.mjs agent-tools.e2e.spec.ts mcp-screenshot.visual.spec.ts`。对照拒绝、修正和重试时各自的参数与结果。切稿后检查截图归属，重开后只留尺寸、警告和「截图未保留」。检查迟到结果、数据库与设置页。查看 `150-rejected.png`、`151-preview.png`、`151-reopened.png`。
 - **真实连续追问。** 按下方真实模型说明单独设置 `DESIGN_AI_LIVE_CODEX=1` 和新的 `DESIGN_AI_EVIDENCE` 目录，执行 `pnpm exec playwright test -c apps/desktop/playwright.config.ts agent-live.e2e.spec.ts -g M4`。依次核对绿色按钮、改蓝、手改标题、增大、恢复原色和重开改圆角的六张截图及实际属性。
 - **读取与资源。** `node .agents/skills/verify-desktop/scripts/run.mjs mcp-search.e2e.spec.ts mcp-screenshot.visual.spec.ts`。核对读回已提交值、连续分页无重复或遗漏、截图尺寸及资源缺失和损坏时的警告。打开「MCP 设置」的「调用记录」复核无令牌、正文或图片数据。
+- **布局与区域截图。** 用 `inspect-layout.e2e.spec.ts`、`mcp-region.visual.spec.ts` 和 `mcp-screenshot.visual.spec.ts` 核对 CRM 分页文字底边 1048.3、手机规格宽 56 且换成八行。对照 `162-overlay`、`162-button` 和分段截图中的像素、警告和版本。重开后预览释放。用 `packages/mcp-server/test/inspect.test.ts` 再测未打开文件在同一版本号下内容变化时拒绝旧游标。
+- **检查与修复。** 用 `agent-review.e2e.spec.ts` 对照 `164-check`、`164-unverified` 和只读前后的实际 JSON。连续三轮复查后拒绝第四轮和旧批次写入。用 `169-stopped` 验证停止后立即撤销。用 `170-partial` 对照缺失资源页未改、其余两页已修复，重开后仍能读到结果。
+- **来源和增量。** 用 `agent-save.e2e.spec.ts` 在首次保存导入稿前后各创建一个卡片，重开核对两个卡片均归原对话，导入标题保持无归属。用 `agent-origins.e2e.spec.ts` 在新对话复制、替换和重用旧 ID，核对跨十轮、停止、撤销、重做及改名重开后的待查对象。用 `agent-review-handoff.e2e.spec.ts` 核对手改标题后加列、分页推移、限定范围和跨页遮挡。用 `agent-review.e2e.spec.ts` 对比 `172-incremental`、`172-full`，十页中变动及上次缺图的页面补查，其余八页复用。另用 `agent-review-live.e2e.spec.ts` 复查 M5 原稿和正常构图，按[桌面测试指南](../../../../docs/desktop-testing.md)单独运行真实模型。
 - **补测重试。** `pnpm exec vitest run packages/mcp-server/test/batches.test.ts` 验证丢失响应后只创建一次、失败后换批次成功、重发原失败批次仍返回原诊断和版本。改动分页时，另在取到游标后修改设计稿再续读，记录续读版本、失败原因与有无额外写入，不能用连续翻页代替。
 
 ## Gotchas

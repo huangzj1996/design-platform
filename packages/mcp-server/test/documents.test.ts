@@ -222,6 +222,67 @@ it('按授权读取未加载稿的概览，移除目录后旧 ID 不再可用', 
   expect((await read()).isError).toBe(true);
 });
 
+it('区域截图拒绝非法取景和冲突参数，未打开稿的等长改动更新版本', async () => {
+  const region = { x: -24.5, y: -2, width: 64, height: 32 };
+  let renders = 0;
+  const { project, search, client } = await fixture(
+    undefined,
+    async (input) => {
+      renders++;
+      return {
+        data: 'AAAA',
+        bounds: input.region!,
+        width: 64,
+        height: 32,
+        scale: 1,
+        warnings: [],
+      };
+    },
+  );
+  const save = (content: string) =>
+    writeFile(
+      path.join(project, '截图.json'),
+      JSON.stringify({
+        version: 2,
+        children: [{ type: 'text', id: 'label', textStyle: { content } }],
+      }),
+    );
+  await save('甲');
+  const { documentId } = (await search()).documents[0];
+  const capture = (options: object = {}) =>
+    client.callTool({
+      name: 'get_screenshot',
+      arguments: { documentId, region, ...options },
+    });
+  for (const invalid of [
+    { elementId: 'label' },
+    { region: { ...region, x: Infinity } },
+    { region: { ...region, y: NaN } },
+    { region: { ...region, width: 0 } },
+    { region: { ...region, height: -1 } },
+    { region: { x: 0, y: 0, width: 1 } },
+  ]) {
+    expect((await capture(invalid)).isError).toBe(true);
+  }
+  expect(renders).toBe(0);
+  const before = (await capture()).structuredContent as { version: string };
+  expect(before).toMatchObject({
+    bounds: region,
+    revision: 0,
+    version: expect.any(String),
+    incomplete: false,
+  });
+  expect((await capture()).structuredContent).toEqual(before);
+  await save('乙');
+  const after = (await capture()).structuredContent as { version: string };
+  expect(after).toMatchObject({
+    bounds: region,
+    revision: 0,
+    version: expect.any(String),
+  });
+  expect(after.version).not.toBe(before.version);
+});
+
 it('截图警告可以分页，JSON 上限不计 PNG 数据', async () => {
   const warnings = Array.from(
     { length: 4000 },
@@ -231,6 +292,7 @@ it('截图警告可以分页，JSON 上限不计 PNG 数据', async () => {
   const { project, search, client } = await fixture(undefined, async () => ({
     data,
     warnings,
+    bounds: { x: 0, y: 0, width: 1, height: 1 },
     width: 1,
     height: 1,
     scale: 1,

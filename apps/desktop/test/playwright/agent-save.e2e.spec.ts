@@ -156,6 +156,52 @@ test('外部客户端通过后建硬链接写入时与内置 Agent 互斥，授�
   }
 });
 
+test('首轮保存导入稿时，保存前后新增的元素随对话重开，导入的标题不归该对话', async ({
+  desktop: { app, page, projectDir },
+  agent,
+}) => {
+  const source = path.join(projectDir, '..', '导入稿.pen');
+  await writeFile(
+    source,
+    JSON.stringify({
+      version: '2.25',
+      children: [{ id: 'title', type: 'text', content: '导入标题' }],
+    }),
+  );
+  await openFile(app, page, source);
+  const run = await agent.start(page, '在导入稿中创建两个卡片');
+  const before = await run.batch('first', [frame('首次保存前')]);
+  await page.keyboard.press('Control+s');
+  await expect(
+    page.getByRole('tab', { name: '未命名.json', selected: true }),
+  ).toBeVisible();
+  const after = await run.batch('next', [frame('首次保存后')]);
+  run.finish('两个卡片已创建');
+  await expect(stop(page)).toBeHidden();
+  const verify = async () => {
+    const review = await agent.start(page, '只检查当前对话生成的内容');
+    expect(
+      await review.read('review_checkpoint', {
+        action: 'start',
+        scope: 'conversation',
+        full: true,
+      }),
+    ).toMatchObject({
+      pendingIds: [before.references.frame, after.references.frame],
+    });
+    review.finish('核对来源');
+    await expect(stop(page)).toBeHidden();
+  };
+  await verify();
+  await page.getByTestId('tab-close').press('Enter');
+  await page
+    .getByTestId('home-project')
+    .filter({ hasText: '未命名.json' })
+    .click();
+  await verify();
+  await evidence(page, '167-first-save');
+});
+
 test('导入稿首次保存与改名沿用原任务，关闭重开只保留已提交的内容', async ({
   desktop: { app, page, projectDir },
   agent,

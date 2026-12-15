@@ -37,7 +37,8 @@ async function loginCard(page: Page, token: string, projectDir: string) {
   const client = await connectClient(address, token, 'login-card');
   try {
     const tools = (await client.listTools()).tools.map((tool) => tool.name);
-    expect(tools).toHaveLength(15);
+    expect(tools).toHaveLength(16);
+    expect(tools).not.toContain('review_checkpoint');
     const called = new Set<string>();
     async function call(name: string, args = {}) {
       const result = await client.callTool({ name, arguments: args });
@@ -180,11 +181,21 @@ async function loginCard(page: Page, token: string, projectDir: string) {
         height: 48,
       },
     });
+    const inspection = (await call('inspect_layout', {
+      documentId,
+      elementId: button,
+    })) as { version: string };
+    expect(inspection).toMatchObject({
+      coveredIds: expect.arrayContaining([button]),
+      version: expect.any(String),
+      nextCursor: null,
+    });
     const screenshot = await client.callTool({
       name: 'get_screenshot',
       arguments: { documentId },
     });
     expect(screenshot.structuredContent).toMatchObject({
+      version: inspection.version,
       width: 320,
       height: 180,
       incomplete: false,

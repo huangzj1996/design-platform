@@ -1,21 +1,27 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { defineConfig } from 'vite';
-
-const fileName = 'design/SKILL.md';
-const source = path.join(import.meta.dirname, 'src/electron-main', fileName);
+import { designSkills } from './src/electron-main/design-skills.mjs';
 
 export default defineConfig({
   plugins: [
     {
-      name: 'design-skill',
+      name: 'design-skills',
       buildStart() {
-        this.addWatchFile(source);
-        this.emitFile({
-          type: 'asset',
-          fileName,
-          source: readFileSync(source),
-        });
+        for (const skill of designSkills) {
+          const fileName = skill + '/SKILL.md';
+          const source = path.join(
+            import.meta.dirname,
+            'src/electron-main',
+            fileName,
+          );
+          this.addWatchFile(source);
+          this.emitFile({
+            type: 'asset',
+            fileName,
+            source: readFileSync(source),
+          });
+        }
       },
     },
   ],

@@ -1,0 +1,400 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { type Page } from '@playwright/test';
+import { test, type Round } from './agent-client';
+import { expect } from './desktop';
+import { evidence, stop } from './agent-ui';
+
+const checkpoint = 'review_checkpoint';
+const fill = (color: string) => [{ type: 'color', color }];
+const region = { x: -5, y: -5, width: 310, height: 225 };
+const pageFrame = (n: number, missing = false) => ({
+  type: 'insert',
+  parentId: null,
+  ref: 'page' + n,
+  element: {
+    type: 'frame',
+    name: '订单页 ' + n,
+    layout: 'none',
+    x: n * 340,
+    width: 300,
+    height: 180,
+    fill: missing
+      ? [{ type: 'image', url: 'missing-review.png' }]
+      : fill('#E9F2FC'),
+  },
+});
+const button = (n: number) => ({
+  type: 'insert',
+  parentId: '@page' + n,
+  ref: 'button' + n,
+  element: {
+    type: 'rectangle',
+    name: '购买按钮 ' + n,
+    x: 22,
+    y: 152,
+    width: 256,
+    height: 48,
+    cornerRadius: 10,
+    fill: fill('#1563C8'),
+  },
+});
+const issue = (id: string) => ({
+  elementId: id,
+  problem: '购买按钮底部越界',
+  evidence: '底边位于 200，截图中按钮下部在画框外',
+  suggestion: '向上移动按钮',
+  targets: [id],
+});
+const update = (id: string, y: number) => ({
+  type: 'update',
+  id,
+  properties: { y },
+});
+const request = (round: number, id: string) => ({
+  action: 'repair',
+  round,
+  issues: [issue(id)],
+});
+const inspect = async (run: Round, n = 0) => {
+  const layout = (await run.read('inspect_layout', { review: true })) as {
+    version: string;
+  };
+  const image = await run.read('get_screenshot', {
+    region: { ...region, x: n * 340 - 5 },
+  });
+  expect(image).toMatchObject({ version: layout.version, incomplete: false });
+};
+const start = { action: 'start', mode: 'repair', scope: 'conversation' };
+const closing = { action: 'finish', round: 0, conclusion: '已核对按钮位置' };
+async function end(page: Page, run: Round) {
+  run.finish('本轮处理结束');
+  await expect(stop(page)).toBeHidden();
+  await expect.poll(run.status).toBe(401);
+}
+async function save(page: Page, dir: string) {
+  await page.keyboard.press('Control+s');
+  await expect(page.getByTestId('tab-unsaved')).toHaveCount(0);
+  return JSON.parse(await readFile(path.join(dir, '未命名.json'), 'utf8'));
+}
+const note = (page: Page) =>
+  page.getByTestId('agent-turn').last().getByRole('note', { name: '视觉检查' });
+
+test('指定按钮只读检查不受选区影响，保留整稿与重做历史，歧义或证据不足不会改稿', async ({
+  desktop: { page, projectDir },
+  agent,
+}) => {
+  await page.getByTestId('home-create').click();
+  const seed = await agent.start(page, '创建两张订单页');
+  const { references: ids } = await seed.batch('seed', [
+    pageFrame(0),
+    button(0),
+    pageFrame(1),
+    button(1),
+  ]);
+  await end(page, seed);
+  await expect(note(page)).toContainText('未完成');
+  const original = await save(page, projectDir);
+  const edit = await agent.start(page, '将第一个购买按钮向上移');
+  await edit.batch('move', [update(ids.button0, 112)]);
+  await end(page, edit);
+  await page.keyboard.press('Control+z');
+  expect(await save(page, projectDir)).toEqual(original);
+  await page.getByTestId('sidebar-tab-layers').click();
+  await page
+    .locator('[data-layer-id="' + ids.page1 + '"] .layer-row')
+    .first()
+    .click();
+  await page.getByTestId('sidebar-tab-agent').click();
+  const query = await agent.start(page, '只检查第一张订单页的购买按钮');
+  expect(
+    (
+      await query.call('batch_design', {
+        batchId: 'write',
+        operations: [update(ids.button0, 17)],
+      })
+    ).isError,
+  ).toBe(true);
+  expect(
+    await query.read(checkpoint, {
+      ...start,
+      scope: 'elements',
+      elementIds: [ids.button0],
+    }),
+  ).toMatchObject({ pendingIds: [ids.button0], mayRepair: false });
+  await inspect(query);
+  expect((await query.call(checkpoint, request(0, ids.button0))).isError).toBe(
+    true,
+  );
+  expect(
+    await query.read(checkpoint, { ...closing, issues: [issue(ids.button0)] }),
+  ).toMatchObject({ verifiedIds: [ids.button0], repairedIds: [] });
+  await end(page, query);
+  await expect(note(page)).toContainText('购买按钮底部越界');
+  await expect(note(page)).toContainText('向上移动按钮');
+  await evidence(page, '164-check');
+  expect(await save(page, projectDir)).toEqual(original);
+  const ambiguous = await agent.start(page, '帮我检查一下');
+  expect(await ambiguous.read()).toMatchObject({ total: 2 });
+  ambiguous.finish('想检查哪一张订单页？');
+  await expect(stop(page)).toBeHidden();
+  expect(await save(page, projectDir)).toEqual(original);
+  const insufficient = await agent.start(page, '只检查整个设计稿');
+  await insufficient.read('get_screenshot');
+  await insufficient.read(checkpoint, {
+    ...start,
+    scope: 'document',
+    full: true,
+  });
+  await insufficient.read('inspect_layout', { review: true });
+  expect(await insufficient.read(checkpoint, closing)).toMatchObject({
+    verifiedIds: [],
+  });
+  await end(page, insufficient);
+  await expect(note(page)).toContainText('未核实');
+  await evidence(page, '164-unverified');
+  await page.keyboard.press('Control+Shift+z');
+  expect((await save(page, projectDir)).children[0].children[0].y).toBe(112);
+  await page.keyboard.press('Control+z');
+  expect(await save(page, projectDir)).toEqual(original);
+});
+
+test('三轮多批修复均需复查，第四次申请和迟到批次被拒，整轮可撤销', async ({
+  desktop: { page, projectDir },
+  agent,
+}) => {
+  await page.getByTestId('home-create').click();
+  const run = await agent.start(page, '生成订单页并修复越界');
+  const {
+    references: { button0: id, page0: root },
+  } = await run.batch('seed', [pageFrame(0), button(0)]);
+  await run.read(checkpoint, start);
+  for (let n = 1; n <= 3; n++) {
+    await inspect(run);
+    const ask = request(n - 1, id);
+    expect(await run.read(checkpoint, ask)).toMatchObject({
+      round: n,
+      approvedIds: [id],
+    });
+    expect((await run.call(checkpoint, ask)).isError).toBe(true);
+    const ops = [update(id, 153 - n * 4)];
+    const batch = await run.batch('step' + n, ops);
+    expect(await run.batch('step' + n, ops)).toEqual(batch);
+    expect(
+      (
+        await run.call('batch_design', {
+          batchId: 'denied' + n,
+          operations: [update(id, 50), update(root, 22)],
+        })
+      ).structuredContent,
+    ).toMatchObject({
+      success: false,
+      error: { code: 'OUT_OF_EDIT_SCOPE', operationIndex: 1 },
+    });
+    expect(await run.read('batch_get', { elementIds: [id] })).toMatchObject({
+      elements: [{ y: 153 - n * 4 }],
+    });
+    await run.batch('adjust' + n, [update(id, 152 - n * 4)]);
+    expect(
+      await run.read(checkpoint, { action: 'recheck', round: n }),
+    ).toMatchObject({ phase: 'recheck', remaining: 3 - n });
+    expect(await run.batch('step' + n, ops)).toEqual(batch);
+    expect(
+      (await run.call('batch_design', { batchId: 'late' + n, operations: ops }))
+        .isError,
+    ).toBe(true);
+  }
+  await inspect(run);
+  expect((await run.call(checkpoint, request(3, id))).isError).toBe(true);
+  expect(
+    await run.read(checkpoint, { ...closing, round: 3, issues: [issue(id)] }),
+  ).toMatchObject({ repairedIds: [], round: 3 });
+  await end(page, run);
+  await expect(note(page)).toContainText('修复 3 轮');
+  await evidence(page, '169-rounds');
+  const final = await save(page, projectDir);
+  expect(final.children[0].children[0].y).toBe(140);
+  await page.keyboard.press('Control+z');
+  expect((await save(page, projectDir)).children).toEqual([]);
+  await page.keyboard.press('Control+Shift+z');
+  expect(await save(page, projectDir)).toEqual(final);
+  const abort = await agent.start(page, '修复当前对话的购买按钮越界');
+  await abort.read(checkpoint, start);
+  await inspect(abort);
+  await abort.read(checkpoint, request(0, id));
+  await abort.batch('one', [update(id, 130)]);
+  await stop(page).click();
+  await expect.poll(abort.status).toBe(401);
+  await expect(
+    abort.call(checkpoint, { action: 'recheck', round: 1 }),
+  ).rejects.toThrow();
+  await expect(abort.batch('after', [update(id, 17)])).rejects.toThrow();
+  expect((await save(page, projectDir)).children[0].children[0].y).toBe(130);
+  await evidence(page, '169-stopped');
+  await page.keyboard.press('Control+z');
+  expect(await save(page, projectDir)).toEqual(final);
+});
+
+test('三页一处资源缺失，独立修复两页，跳过第三页和依赖该页的问题', async ({
+  desktop: { page, projectDir },
+  agent,
+}) => {
+  await page.getByTestId('home-create').click();
+  const run = await agent.start(page, '创建三个页面并修复按钮越界');
+  const { references: ids } = await run.batch(
+    'seed',
+    [0, 1, 2].flatMap((n) => [pageFrame(n, n === 2), button(n)]),
+  );
+  await run.read(checkpoint, start);
+  const proof = async () => {
+    await inspect(run, 0);
+    await inspect(run, 1);
+    expect(
+      await run.read('get_screenshot', { region: { ...region, x: 675 } }),
+    ).toMatchObject({
+      incomplete: true,
+      warnings: expect.arrayContaining([expect.any(String)]),
+    });
+  };
+  await proof();
+  const issues = [
+    issue(ids.button0),
+    issue(ids.button1),
+    issue(ids.button2),
+    { ...issue(ids.page0), relatedIds: [ids.button2] },
+  ];
+  expect(
+    await run.read(checkpoint, { action: 'repair', round: 0, issues }),
+  ).toMatchObject({
+    approvedIds: [ids.button0, ids.button1],
+    rejected: [{ elementId: ids.button2 }, { elementId: ids.page0 }],
+  });
+  expect(
+    (
+      await run.call('batch_design', {
+        batchId: 'third',
+        operations: [update(ids.button2, 100)],
+      })
+    ).isError,
+  ).toBe(true);
+  await run.batch('fix', [update(ids.button0, 104), update(ids.button1, 104)]);
+  await run.read(checkpoint, { action: 'recheck', round: 1 });
+  await proof();
+  expect(
+    await run.read(checkpoint, {
+      ...closing,
+      round: 1,
+      issues: [issue(ids.button2)],
+    }),
+  ).toMatchObject({
+    repairedIds: [ids.button0, ids.button1],
+    unverified: [{ elementId: ids.page2 }, { elementId: ids.button2 }],
+  });
+  await end(page, run);
+  await expect(note(page)).toContainText('复查确认 2 项');
+  await expect(note(page)).toContainText('截图资源不完整');
+  await evidence(page, '170-partial');
+  const after = await save(page, projectDir);
+  expect(
+    after.children.map((n: { children: { y: number }[] }) => n.children[0].y),
+  ).toEqual([104, 104, 152]);
+  await page.getByTestId('tab-close').press('Enter');
+  await page
+    .getByTestId('home-project')
+    .filter({ hasText: '未命名.json' })
+    .first()
+    .click();
+  await page.getByTestId('sidebar-tab-agent').click();
+  await expect(note(page)).toContainText('截图资源不完整');
+  expect(await save(page, projectDir)).toEqual(after);
+});
+
+test('十页只重查变动的卡片、被推移的分页和上次缺图的页面，完整重查覆盖全部十页', async ({
+  desktop: { page },
+  agent,
+}) => {
+  await page.getByTestId('home-create').click();
+  const seed = await agent.start(page, '创建十张订单页并核实布局');
+  const pages = Array.from({ length: 10 }, (_, i) => i);
+  const { references: ids } = await seed.batch(
+    'seed',
+    pages.flatMap((n) => [
+      {
+        ...pageFrame(n),
+        element: { ...pageFrame(n).element, layout: 'vertical' },
+      },
+      {
+        type: 'insert',
+        ref: 'card' + n,
+        parentId: '@page' + n,
+        element: {
+          type: 'rectangle',
+          name: '卡片',
+          width: 280,
+          height: 120,
+          fill: fill('#C0D8FB'),
+        },
+      },
+      { ...button(n), element: { ...button(n).element, name: '分页' } },
+    ]),
+  );
+  const first = (await seed.read(checkpoint, start)) as {
+    pendingIds: string[];
+  };
+  expect(first.pendingIds).toHaveLength(30);
+  await seed.read('inspect_layout', { review: true });
+  await seed.read('get_screenshot', { region: { ...region, width: 340 * 9 } });
+  const last = [ids.page9, ids.card9, ids.button9];
+  expect(await seed.read(checkpoint, closing)).toMatchObject({
+    unverified: last.map((elementId) => ({ elementId })),
+  });
+  await end(page, seed);
+  const change = await agent.start(page, '把第一张卡片高度改为 150');
+  await change.batch('height', [
+    { type: 'update', id: ids.card0, properties: { height: 150 } },
+  ]);
+  const next = (await change.read(checkpoint, start)) as {
+    pendingIds: string[];
+    reusedIds: string[];
+  };
+  expect(next.pendingIds.toSorted()).toEqual(
+    [ids.page0, ids.card0, ids.button0, ...last].toSorted(),
+  );
+  expect(next.reusedIds).toHaveLength(24);
+  const report = (await change.read('inspect_layout', { review: true })) as {
+    coveredIds: string[];
+    findings: unknown[];
+  };
+  expect(report.coveredIds).toEqual(next.pendingIds);
+  expect(report.findings).toContainEqual(
+    expect.objectContaining({
+      type: 'overflow',
+      elementId: ids.button0,
+      overflow: expect.objectContaining({ bottom: 18 }),
+    }),
+  );
+  for (const n of [0, 9])
+    await change.read('get_screenshot', {
+      region: { ...region, x: n * 340 - 5 },
+    });
+  expect(
+    await change.read(checkpoint, { ...closing, issues: [issue(ids.button0)] }),
+  ).toMatchObject({ unverified: [] });
+  await end(page, change);
+  await evidence(page, '172-incremental');
+  const full = await agent.start(page, '完整重查当前对话生成的全部页面');
+  const result = (await full.read(checkpoint, {
+    ...start,
+    mode: 'check',
+    full: true,
+  })) as { pendingIds: string[]; reusedIds: string[] };
+  expect(result.pendingIds).toHaveLength(30);
+  expect(result.reusedIds).toEqual([]);
+  await full.read('inspect_layout', { review: true });
+  await full.read('get_screenshot', { region: { ...region, width: 3400 } });
+  expect(await full.read(checkpoint, closing)).toMatchObject({
+    unverified: [],
+  });
+  await end(page, full);
+  await evidence(page, '172-full');
+});

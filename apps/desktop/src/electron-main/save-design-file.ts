@@ -14,6 +14,7 @@ import {
 import { createDesignFile, type WriteTextOptions } from './create-design-file';
 import { canonicalizeJson, fingerprintSnapshot } from './fingerprint';
 import type { ConversationStore } from './conversation-store';
+import type { SavedOrigins } from './element-origins';
 
 export interface SaveFileDependencies {
   writeFile?: (
@@ -37,6 +38,7 @@ export interface DesignFileSaverOptions {
 interface PendingSave {
   filePath: string | null;
   document: DesignDocument;
+  origins?: SavedOrigins;
   resolvers: Array<(result: SaveDesignFileResult) => void>;
 }
 
@@ -143,6 +145,9 @@ export class DesignFileSaver {
     // by the write that persists the latest content.
     pending.filePath = input.filePath ?? pending.filePath;
     pending.document = input.document;
+    pending.origins = input.sessionId
+      ? this.conversations?.captureOrigins(input.sessionId)
+      : undefined;
     queue.pending = pending;
 
     const result = new Promise<SaveDesignFileResult>((resolve) => {
@@ -221,6 +226,16 @@ export class DesignFileSaver {
     const snapshot = withTargetPath(pending.document, filePath);
     const fingerprint = fingerprintSnapshot(snapshot);
     if (this.savedFingerprints.get(filePath) === fingerprint) {
+      try {
+        if (pending.origins)
+          this.conversations?.saveOriginsForUnchangedFile(
+            filePath,
+            snapshot,
+            pending.origins,
+          );
+      } catch (error) {
+        return failedResult(filePath, error);
+      }
       return { status: 'skipped', filePath, fingerprint };
     }
 
@@ -230,7 +245,12 @@ export class DesignFileSaver {
 
     try {
       await this.write(tempPath, contents, { encoding: 'utf8' });
-      const saved = this.conversations?.prepareSave(filePath, tempPath);
+      const saved = this.conversations?.prepareSave(
+        filePath,
+        tempPath,
+        snapshot,
+        pending.origins,
+      );
       await this.move(tempPath, filePath);
       saved?.();
     } catch (error) {

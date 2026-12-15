@@ -90,7 +90,8 @@ export function bindMcpEditor(
   contents.ipc.on(HISTORY_WRITE, (event, write: HistoryWrite) => {
     if (event.senderFrame !== contents.mainFrame) return;
     if (write.type === 'finish') agents.record(write);
-    else if (write.type === 'retire') store.retire(write.sessionId, write.ids);
+    else if (write.type === 'elements')
+      store.elementsChanged(write.sessionId, write.changes);
     else if (write.type === 'draft')
       store.draft(write.sessionId, write.id, write.text);
     else if (write.type === 'release') {
@@ -105,11 +106,12 @@ export function bindMcpEditor(
         ? store.detail(sessionId, id, toolId)
         : undefined,
   );
-  contents.ipc.handle(RUN_AGENT, (event, input: AgentInput) =>
-    event.senderFrame === contents.mainFrame
-      ? agents.run(input)
-      : { status: 'failed', error: '无效的编辑器窗口' },
-  );
+  contents.ipc.handle(RUN_AGENT, (event, input: AgentInput) => {
+    if (event.senderFrame !== contents.mainFrame)
+      return { status: 'failed', error: '无效的编辑器窗口' };
+    if (input?.binding?.sessionId) sessions.add(input.binding.sessionId);
+    return agents.run(input);
+  });
   contents.ipc.handle(STOP_AGENT, (event, binding: TaskBinding) => {
     if (event.senderFrame === contents.mainFrame) agents.stop(binding);
   });

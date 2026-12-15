@@ -425,6 +425,38 @@ describe('session.selectors', () => {
 });
 
 describe('session history', () => {
+  it('restores creation revisions when undo crosses reused element ids', () => {
+    const document = {
+      version: 2 as const,
+      variables: {},
+      children: [
+        { id: 'a', type: 'rectangle' as const, width: 10, height: 20 },
+      ],
+    };
+    const session = createEditorSession(document);
+    const births: number[] = [];
+    session.onElementChanges(({ added }) => {
+      for (const [id, birth] of added) if (id === 'a') births.push(birth);
+    });
+    const task = session.beginWriteTask()!;
+    for (const width of [0, 50]) {
+      session.dispatch({
+        type: 'replace-document',
+        writer: task.writer,
+        document: {
+          ...document,
+          children: width ? [{ ...document.children[0], width }] : [],
+        },
+      });
+    }
+    task.finish();
+    session.dispatch({ type: 'undo' });
+    session.dispatch({ type: 'redo' });
+    session.dispatch({ type: 'delete-element', elementId: 'a' });
+    session.dispatch({ type: 'undo' });
+    expect(births).toEqual([2, 0, 2, 2]);
+  });
+
   it('retires reused ids when undo or redo crosses a grouped delete and insert', () => {
     const page = (x: number) => ({
       version: 2 as const,

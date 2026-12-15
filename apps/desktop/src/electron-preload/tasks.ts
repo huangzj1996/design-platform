@@ -1,5 +1,8 @@
 import type { DesignDocument } from '@design-ai/design-schema';
-import type { DesignOperationResponse } from '@design-ai/design-tools';
+import type {
+  DesignOperationResponse,
+  RepairScope,
+} from '@design-ai/design-tools';
 import type { TaskInput } from '@design-ai/mcp-server';
 import type { EditorSessionTarget } from './editor';
 
@@ -27,7 +30,7 @@ export type TaskRequest = {
   | { command: 'begin-task'; payload: BeginTaskPayload }
   | {
       command: 'batch-design';
-      payload: TaskBinding & { operations: unknown[] };
+      payload: TaskBinding & { operations: unknown[]; repair?: RepairScope };
     }
   | { command: 'end-task'; payload: UnboundTask }
 );

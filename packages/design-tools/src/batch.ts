@@ -118,6 +118,12 @@ interface Candidate {
   summary: DesignOperationSummary;
 }
 
+export interface RepairScope {
+  round: number;
+  revision: number;
+  elementIds: string[];
+}
+
 /** Synchronous whole-document edits for local session callers. */
 export function applyDesignOperationBatch(
   session: EditorSession,
@@ -135,8 +141,15 @@ export function prepareBatch(
   parsed: DesignOperationParseResult,
   roots: ReadonlySet<string> | 'document' = 'document',
   maxCreated = Infinity,
+  repair?: RepairScope,
 ): Candidate | DesignOperationResponse {
   if (!parsed.ok) return designOperationFailure(revision, parsed.error);
+  if (repair && repair.revision !== revision)
+    return designOperationFailure(revision, {
+      code: 'STALE_REVISION',
+      message: '修复依据已过期，请重新检查',
+    });
+  const approved = repair && new Set(repair.elementIds);
 
   const references = new Map<string, string>();
   const sources = new BatchSources();
@@ -222,7 +235,8 @@ export function prepareBatch(
       if (
         writes &&
         (location || id === null) &&
-        !canWrite(candidate, roots, location?.element.id ?? null)
+        (!canWrite(candidate, roots, location?.element.id ?? null) ||
+          (approved && (!location || !approved.has(location.element.id))))
       ) {
         return {
           failure: fail(
@@ -296,6 +310,28 @@ export function prepareBatch(
         );
       }
       const { element, siblings, index } = location;
+      if (
+        approved &&
+        operation.type !== 'update' &&
+        operation.type !== 'copy'
+      ) {
+        const descendants = [element];
+        for (const node of descendants) {
+          if (!approved.has(node.id))
+            return fail('OUT_OF_EDIT_SCOPE', 'id', '未批准改动后代 ' + node.id);
+          if (node.type === 'frame' && node.children)
+            descendants.push(...node.children);
+        }
+        if (operation.type !== 'replace') {
+          const parent = findElementParent(candidate, element.id);
+          if (parent && !approved.has(parent.id))
+            return fail(
+              'OUT_OF_EDIT_SCOPE',
+              'id',
+              '未批准改动原父级 ' + parent.id,
+            );
+        }
+      }
       if (operation.type === 'delete') {
         const parent = findElementParent(candidate, element.id);
         const next = deleteElement(candidate, element.id);
