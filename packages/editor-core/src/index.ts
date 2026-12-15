@@ -45,6 +45,11 @@ export {
 } from './document/move';
 export type { ElementTransform } from './document/transform';
 export {
+  inspectLayout,
+  type InspectedElement,
+  type LayoutFinding,
+} from './leafer/inspect-layout';
+export {
   LAYER_EXPORT_FORMATS,
   LAYER_EXPORT_SCALES,
   isLayerExportFormat,
@@ -163,6 +168,7 @@ export {
   type EditorCommand,
   type EditorCommandResult,
   type EditorSelectors,
+  type ElementChanges,
   type ElementPreview,
   type EditorSession,
   type EditorSnapshot,

@@ -1,5 +1,19 @@
-import type { LeaferSceneNode } from '@design-ai/editor-core/leafer';
-import { Bounds, type IBounds, type IBoundsData, type UI } from 'leafer-ui';
+import type { DesignVariables, LayoutNode } from '@design-ai/design-schema';
+import {
+  createLeaferSceneNode,
+  type LeaferSceneNode,
+} from '@design-ai/editor-core/leafer';
+import {
+  Bounds,
+  Leafer,
+  type IBounds,
+  type IBoundsData,
+  type UI,
+} from 'leafer-ui';
+
+export function createExportStage() {
+  return new Leafer({ width: 1, height: 1, pixelRatio: 1, hittable: false });
+}
 
 /** The frame box and its own stroke and effects, excluding its children. */
 export function frameSurfaceBounds(node: UI): IBoundsData {
@@ -8,6 +22,46 @@ export function frameSurfaceBounds(node: UI): IBoundsData {
   // For boxes, -1 means changes to child render bounds must be tracked.
   if (spread && spread !== -1) bounds.spread(spread);
   return bounds.toOuterOf(node.worldTransform).get();
+}
+
+export function regionResourceNodes(
+  roots: readonly LayoutNode[],
+  variables: DesignVariables,
+  region: IBoundsData,
+  placeholder: string,
+) {
+  const needed = new Map<string, LayoutNode>();
+  const crop = new Bounds(region);
+  function visit(scene: LeaferSceneNode, area: IBounds) {
+    const { node, element, box } = scene;
+    if (node.opacity === 0 || area.width <= 0 || area.height <= 0) return;
+    const surface = node.isFrame
+      ? frameSurfaceBounds(node)
+      : node.worldRenderBounds;
+    const overlap = area.getIntersect(surface);
+    if (overlap.width > 0 && overlap.height > 0)
+      needed.set(element.id, { element, box, children: [] });
+    let childResourceBounds = scene.clips
+      ? area.getIntersect(node.worldBoxBounds)
+      : area;
+    if (scene.hasLayerBlur && area.hit(node.worldRenderBounds))
+      childResourceBounds = new Bounds(node.worldRenderBounds);
+    for (const child of scene.children) visit(child, childResourceBounds);
+  }
+  const stage = createExportStage();
+  try {
+    const scenes = roots.map((root) =>
+      createLeaferSceneNode(root, variables, {
+        resolveImageUrl: () => placeholder,
+        resolveShaderFill: () => placeholder,
+      }),
+    );
+    for (const scene of scenes) stage.add(scene.node);
+    for (const scene of scenes) visit(scene, crop);
+    return needed;
+  } finally {
+    stage.destroy(true);
+  }
 }
 
 function sceneBounds(scene: LeaferSceneNode): IBounds {

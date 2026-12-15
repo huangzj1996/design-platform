@@ -55,6 +55,19 @@ function record() {
   return screen.getByRole('region', { name: 'Codex 运行记录' });
 }
 
+it('区分模型回复、部分复查和未核实区域，说明工具证据不足', async () => {
+  const app = await launch();
+  const run = app.send('只检查订单页');
+  run.progress('review', '分页已核实。购买按钮未核实，截图资源不完整。');
+  await run.complete('建议检查图片资源');
+  const log = within(record());
+  expect(log.getByRole('note', { name: '视觉检查' })).toHaveTextContent(
+    '购买按钮未核实，截图资源不完整',
+  );
+  expect(log.getByText('建议检查图片资源')).toBeVisible();
+  expect(log.getByText('设计稿无变化')).toBeVisible();
+});
+
 function input(value: string) {
   fireEvent.change(screen.getByRole('textbox', { name: '设计提示词' }), {
     target: { value },
@@ -97,8 +110,8 @@ async function launch(
     writeHistory(command) {
       if (command.type === 'draft')
         store?.draft(command.sessionId, command.id, command.text);
-      if (command.type === 'retire')
-        store?.retire(command.sessionId, command.ids);
+      if (command.type === 'elements')
+        store?.elementsChanged(command.sessionId, command.changes);
       if (command.type === 'finish' && store) {
         const { taskId } = command.binding;
         const { input } = runs.find(
@@ -141,6 +154,7 @@ async function launch(
       return () => {};
     },
     canPublishTask: canPublish,
+    confirmExternalWrite: () => true,
   } satisfies Partial<DesignAiApi>);
   render(
     <App
@@ -255,6 +269,16 @@ it('空白稿直接发送，公开回复和工具名称可见，设计稿变化�
   expect(record()).toHaveTextContent('设计稿无变化');
   expect(screen.getByText('撤销')).toBeDisabled();
   expect(app.stop).not.toHaveBeenCalled();
+});
+
+it('主进程在异步许可发出后终止任务，旧许可不能提交', async () => {
+  const app = await launch();
+  const run = app.send('改宽度');
+  vi.spyOn(window.designAi!, 'confirmExternalWrite').mockReturnValueOnce(false);
+  await act(async () => {
+    await expect(run.submit(resize(200))).rejects.toThrow('TASK_INACTIVE');
+  });
+  expect(app.width()).toBe(120);
 });
 
 const resize = (width: number) => [

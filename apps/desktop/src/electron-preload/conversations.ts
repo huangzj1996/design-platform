@@ -1,4 +1,5 @@
 import type { DesignDocument, ElementType } from '@design-ai/design-schema';
+import type { ElementChanges } from '@design-ai/editor-core';
 import type { TaskBinding } from './tasks';
 import type { AgentResult } from './contract';
 import { sanitizeText } from './redact';
@@ -18,7 +19,7 @@ export function publicPrompt(prompt: string) {
 
 export type HistoryWrite =
   | { type: 'draft'; sessionId: string; id: string; text: string }
-  | { type: 'retire'; sessionId: string; ids: readonly string[] }
+  | { type: 'elements'; sessionId: string; changes: ElementChanges }
   | { type: 'release'; sessionId: string }
   | {
       type: 'finish';
@@ -46,7 +47,9 @@ export type ToolDetail = {
     dataUrl?: string;
   };
 };
-export type TurnEvent = { type: 'message' | 'error'; text: string } | ToolEvent;
+export type TurnEvent =
+  | { type: 'message' | 'error' | 'review'; text: string }
+  | ToolEvent;
 export type TurnOutcome =
   | { status: 'interrupted' }
   | (AgentResult & { changed: boolean });
@@ -68,7 +71,7 @@ export type HistoryCommand = {
   turnLimit?: number;
   conversationLimit?: number;
 } & (
-  | { type: 'open'; filePath: string }
+  | { type: 'open'; filePath: string; document?: DesignDocument }
   | { type: 'new'; occupied?: string }
   | { type: 'read' }
   | { type: 'select' | 'delete'; id: string }

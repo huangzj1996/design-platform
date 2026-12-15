@@ -254,6 +254,7 @@ async function loadLocalFont(family: string) {
 export const renderScreenshot: RenderScreenshot = async ({
   document: snapshot,
   elementId,
+  region,
   scale,
   maxSize,
   background,
@@ -264,6 +265,11 @@ export const renderScreenshot: RenderScreenshot = async ({
   const selected = elementId ? findLayoutNode(layout, elementId) : undefined;
   if (elementId && !selected) throw new Error('选中元素不可见');
   const { renderShaderFill } = await import('./shader-render');
+  const { regionResourceNodes, screenshotBounds } =
+    await import('./layer-export-bounds');
+  const resources =
+    region &&
+    regionResourceNodes(layout.roots, snapshot.variables, region, placeholder);
   const warnings: string[] = [];
   return withExportScene(
     selected ? [selected] : layout.roots,
@@ -277,15 +283,19 @@ export const renderScreenshot: RenderScreenshot = async ({
     },
     async (stage, scenes) => {
       const { Group, Text } = await import('leafer-ui');
-      const { screenshotBounds } = await import('./layer-export-bounds');
       // fonts.ready alone does not start loading faces referenced only by
       // an unopened document. Request each visible run before measuring it.
       async function prepareFonts({
+        id,
         node,
         children,
       }: LeaferSceneNode): Promise<void> {
         if (node.opacity === 0) return;
-        if (node instanceof Text && node.text) {
+        if (
+          node instanceof Text &&
+          node.text &&
+          (!resources || resources.has(id))
+        ) {
           const font = `${node.fontWeight || 400} ${node.fontSize}px ${node.fontFamily}`;
           try {
             const faces = await document.fonts.load(font, String(node.text));
@@ -303,7 +313,7 @@ export const renderScreenshot: RenderScreenshot = async ({
       const group = new Group();
       for (const { node } of scenes) group.add(node);
       stage.add(group);
-      const bounds = screenshotBounds(scenes);
+      const bounds = region ?? screenshotBounds(scenes);
       const ratio = Math.min(
         scale,
         maxSize / stableExtent(Math.max(bounds.width, bounds.height)),
@@ -318,6 +328,7 @@ export const renderScreenshot: RenderScreenshot = async ({
           if (!url.startsWith(prefix)) throw new Error('无法生成截图');
           return {
             data: url.slice(prefix.length),
+            bounds,
             width: canvas.width,
             height: canvas.height,
             scale: ratio,
@@ -328,6 +339,7 @@ export const renderScreenshot: RenderScreenshot = async ({
       );
     },
     warnings,
+    resources && [...resources.values()],
   );
 };
 
@@ -339,8 +351,9 @@ async function withExportScene<T>(
   dependencies: LayerExportDependencies,
   render: (stage: Leafer, scenes: LeaferSceneNode[]) => Promise<T>,
   warnings?: string[],
+  resourceNodes: readonly LayoutNode[] = roots,
 ): Promise<T> {
-  const assets = collectLayerExportAssets(roots, variables);
+  const assets = collectLayerExportAssets(resourceNodes, variables);
   const shaderUrls = [
     ...new Set([...assets.shaders.values()].map(({ url }) => url)),
   ];
@@ -400,8 +413,9 @@ async function withExportScene<T>(
       ),
     ),
   );
-  const [{ Leafer, ImageManager }] = await Promise.all([
+  const [{ ImageManager }, { createExportStage }] = await Promise.all([
     import('leafer-ui'),
+    import('./layer-export-bounds'),
     import('@leafer-in/export'),
     globalThis.document.fonts.ready,
   ]);
@@ -450,12 +464,7 @@ async function withExportScene<T>(
           decoded(shaderSources.get(shaderFillKey(request))?.source),
       }),
     );
-    const stage = new Leafer({
-      width: 1,
-      height: 1,
-      pixelRatio: 1,
-      hittable: false,
-    });
+    const stage = createExportStage();
     try {
       return await render(stage, scenes);
     } finally {

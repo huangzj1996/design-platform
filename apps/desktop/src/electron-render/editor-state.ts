@@ -8,6 +8,7 @@ import {
   createDesignBatchSubmitter,
   invalidDocumentError,
   type DesignTaskInput,
+  type RepairScope,
 } from '@design-ai/design-tools';
 import {
   createEditorSession,
@@ -338,8 +339,8 @@ export function startEditorTask(
       return changed;
     },
     signal: controller.signal,
-    submit: (request: unknown) =>
-      submit(request).catch((error: unknown) => {
+    submit: (request: unknown, repair?: RepairScope) =>
+      submit(request, repair).catch((error: unknown) => {
         task.finish();
         throw error;
       }),

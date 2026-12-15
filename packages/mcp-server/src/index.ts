@@ -1,6 +1,7 @@
 export { startMcpServer, type McpHost } from './server/http';
 export * from './auth/access';
 export type { AgentTask, AgentToolCall } from './auth/agents';
+export type { ReviewContext } from './review/scene';
 export type { CommittedSnapshot, ReadSession } from './contracts/editor';
 export { WriteResultUnknown } from './contracts/write-result';
 export type { McpCall } from './server/calls';

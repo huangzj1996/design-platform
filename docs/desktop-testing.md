@@ -41,6 +41,29 @@
 | `pnpm test:desktop`                                       | 一次构建后运行以上两组 Playwright 测试                                       |
 | `pnpm test:driver`                                        | 构建并通过 electron-driver 的 MCP 接口验证拖拽、自动保存、截图和临时目录清理 |
 
+## M6 视觉检查与修复
+
+先运行 `pnpm build:driver`，再用隔离窗口逐项验收。
+
+```powershell
+node .agents/skills/verify-desktop/scripts/run.mjs inspect-layout.e2e.spec.ts mcp-region.visual.spec.ts mcp-screenshot.visual.spec.ts
+node .agents/skills/verify-desktop/scripts/run.mjs agent-origins.e2e.spec.ts agent-review.e2e.spec.ts agent-review-handoff.e2e.spec.ts
+```
+
+下节的开发构建、无指南对照和 Forge 回环测试同时检查两份原生指南与实际 PNG 传递。每轮核对 `design` 和 `review` 下的 `explicit`、`listed`、`body`。真实模型会使用本机 Codex 账号和额度。以下命令只发送 M5 证据包里的测试稿副本和人工构造的订单页。不要加入用户设计稿。
+
+```powershell
+try {
+  $env:DESIGN_AI_LIVE_CODEX = '1'
+  $env:DESIGN_AI_EVIDENCE = Join-Path $PWD ('apps/desktop/out/m6/' + (Get-Date -Format yyyyMMdd-HHmmss))
+  pnpm exec playwright test -c apps/desktop/playwright.config.ts agent-review-live.e2e.spec.ts --reporter=list
+} finally {
+  Remove-Item Env:DESIGN_AI_LIVE_CODEX, Env:DESIGN_AI_EVIDENCE -ErrorAction SilentlyContinue
+}
+```
+
+对照 `.request.json`、`.tools.json`、对话文字和 `before`、`after`、`reopen` 三份截图与原生稿。确认分页回到页内、规格换行改善、购买入口可见，业务原文、品牌叠放和有意裁剪保留。检查失败也保存证据。分享前移除本地路径，核对敏感信息。
+
 ## M5 页面生成与续改
 
 先运行 `pnpm build:driver`。下面的回环测试使用真实 Electron、Codex CLI 和临时模型端点，不需要模型账号。端点只记录需求、工具名、引用和正文是否出现。检查三轮的 `explicit`、`listed`、`body`。只有 Playwright 构建的对照组应全部为假。成品复测前先运行 `pnpm package`。

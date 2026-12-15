@@ -2,6 +2,8 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { CommittedSnapshot } from '../contracts/editor';
 import type { TaskSession } from '../contracts/tasks';
 import { TaskBatches } from '../tasks/batches';
+import { TaskReview } from '../review/task';
+import type { ReviewContext } from '../review/scene';
 
 export type AgentToolCall = {
   id: string;
@@ -26,11 +28,13 @@ export interface AgentTask {
   isActive(): boolean;
   onActivity(): void;
   onTool?(call: AgentToolCall): void;
+  review?: ReviewContext;
 }
 
 export interface AgentGrant {
   task: AgentTask;
   batches: TaskBatches;
+  review: TaskReview;
   isActive(): boolean;
 }
 
@@ -43,13 +47,18 @@ export class AgentAccess {
     }
     if (!task.isActive()) throw new Error('TASK_INACTIVE');
     const token = randomBytes(32).toString('base64url');
+    const isActive = () => this.grants.has(token) && task.isActive();
+    const review = new TaskReview(task, isActive);
     this.grants.set(token, {
       task,
       batches: new TaskBatches(),
-      isActive: () => this.grants.has(token) && task.isActive(),
+      isActive,
+      review,
     });
     return {
       token,
+      report: () => review.report(),
+      rememberUnfinished: review.rememberUnfinished.bind(review),
       revoke: () => {
         this.grants.delete(token);
       },

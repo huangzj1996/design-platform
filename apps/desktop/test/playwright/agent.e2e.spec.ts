@@ -94,6 +94,8 @@ test('按轮授权，后台查询不串稿，停止 A 后 B 继续提交，重�
     'get_schema',
     'get_screenshot',
     'get_variables',
+    'inspect_layout',
+    'review_checkpoint',
     'search_elements',
     'snapshot_layout',
   ]);

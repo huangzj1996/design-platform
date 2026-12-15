@@ -44,7 +44,7 @@ export function useMcpTasks(
         if (
           !api ||
           !(await api.canPublishTask(binding)) ||
-          (external && !api.confirmExternalWrite(binding))
+          !api.confirmExternalWrite(binding)
         )
           throw new Error('TASK_INACTIVE');
       },
@@ -106,9 +106,10 @@ export function useMcpTasks(
         )
           return inactive;
         if (command === 'batch-design') {
-          const batch = await entry.task.submit({
-            operations: payload.operations,
-          });
+          const batch = await entry.task.submit(
+            { operations: payload.operations },
+            payload.repair,
+          );
           return { binding: entry.binding, revision: batch.revision, batch };
         }
         if (entry.task.hasLinkedSessions) await flush(entry.binding.documentId);

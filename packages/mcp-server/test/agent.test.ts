@@ -57,7 +57,7 @@ it('内置工具只按顶层元素分页，运行中增减选区不影响文字�
   }
 });
 
-it('关闭外部访问后只提供 8 个设计工具，拒绝指定稿、任务或访问文件，调用记录无凭据', async () => {
+it('关闭外部访问后只提供 10 个设计工具，拒绝指定稿、任务或访问文件，调用记录无凭据', async () => {
   const service = await listen();
   const a = await connectAgent(service, 'A');
   const b = await connectAgent(service, 'B');
@@ -70,6 +70,8 @@ it('关闭外部访问后只提供 8 个设计工具，拒绝指定稿、任务�
     'get_schema',
     'get_screenshot',
     'get_variables',
+    'inspect_layout',
+    'review_checkpoint',
     'search_elements',
     'snapshot_layout',
   ]);
@@ -239,6 +241,7 @@ it('按原会话读取后台稿最新元素、变量、布局和图像，查询�
       return {
         width: 320,
         height: 180,
+        bounds: { x: 0, y: 0, width: 320, height: 180 },
         scale: 1,
         data: Buffer.from(first.id).toString('base64'),
         warnings: ['缺少资源'],

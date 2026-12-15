@@ -1,4 +1,5 @@
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
@@ -25,12 +26,43 @@ interface Tool {
 
 interface ModelRequest {
   input: {
+    type?: string;
+    call_id?: string;
+    output?: string | { type: string; image_url?: string; text?: string }[];
     role?: string;
     content?: { text?: string }[];
     tools?: Tool[];
   }[];
   tools?: Tool[];
 }
+
+function guideBody(name: string) {
+  const file = path.resolve(
+    __dirname,
+    '../../src/electron-main',
+    name,
+    'SKILL.md',
+  );
+  return readFileSync(file, 'utf8')
+    .replaceAll('\r\n', '\n')
+    .replace(/^---\n[\s\S]*?\n---\n/, '')
+    .trim();
+}
+
+const guides = {
+  design: guideBody('design'),
+  'design-review': guideBody('design-review'),
+};
+
+const region = { x: -8, y: 10, width: 64, height: 32 };
+const screenshot = {
+  type: 'function_call',
+  id: 'fc_screenshot',
+  call_id: 'call_screenshot',
+  namespace: 'mcp__design',
+  name: 'get_screenshot',
+  arguments: JSON.stringify({ region, background: '#123456' }),
+};
 
 function inspect({ input, tools = [] }: ModelRequest, prompt: string) {
   const texts = (role: string) =>
@@ -49,20 +81,26 @@ function inspect({ input, tools = [] }: ModelRequest, prompt: string) {
     .sort();
   const user = texts('user');
   const request = user.find((text) => text.includes(prompt));
-  const marker = 'Design for the next edit';
+  const references = request?.split(/\s+/);
+  function receipt(name: keyof typeof guides) {
+    const marker = guides[name].split('\n', 1)[0];
+    return {
+      explicit: references?.includes('$' + name) ?? false,
+      listed: texts('developer').some((text) =>
+        text.replaceAll('\\', '/').includes('/' + name + '/SKILL.md'),
+      ),
+      marker: user.some((text) => text.includes(marker)),
+      body: user.some(
+        (text) =>
+          text.includes('<name>' + name + '</name>') &&
+          text.replaceAll('\r\n', '\n').includes(guides[name]),
+      ),
+    };
+  }
   return {
     promptReceived: !!request,
-    explicit: request?.includes('$design') ?? false,
-    listed: texts('developer').some((text) =>
-      /[/\\]design[/\\]SKILL\.md/.test(text),
-    ),
-    marker: user.some((text) => text.includes(marker)),
-    body: user.some(
-      (text) =>
-        text.includes('<name>design</name>') &&
-        text.includes(marker) &&
-        text.includes('Preserve the original records and IDs'),
-    ),
+    design: receipt('design'),
+    review: receipt('design-review'),
     tools: names,
   };
 }
@@ -80,17 +118,21 @@ const designTools = [
   'get_schema',
   'get_screenshot',
   'get_variables',
+  'inspect_layout',
+  'review_checkpoint',
   'search_elements',
   'snapshot_layout',
 ].map((name) => 'mcp__design__' + name);
 
-test('真实 Codex 在创建、查询和局部修改时向模型提供设计指南和限定工具', async ({
+test('真实 Codex 在创建、查询和局部修改时向模型提供设计与检查指南、限定工具和截图像素', async ({
   desktop,
   codexBin,
 }, info) => {
   test.setTimeout(90_000);
   let prompt = '';
   let otherCalls = 0;
+  let imageUrl: string | undefined;
+  let hasBounds = false;
   const receipts: ReturnType<typeof inspect>[] = [];
   const server = createServer(async (req, res) => {
     if (req.url !== '/v1/responses') {
@@ -100,13 +142,32 @@ test('真实 Codex 在创建、查询和局部修改时向模型提供设计指�
     }
     const parts: Buffer[] = [];
     for await (const part of req) parts.push(part);
-    receipts.push(inspect(JSON.parse(Buffer.concat(parts).toString()), prompt));
-    const item = {
-      type: 'message',
-      id: 'msg_test',
-      role: 'assistant',
-      content: [{ type: 'output_text', text: 'OK' }],
-    };
+    const body: ModelRequest = JSON.parse(Buffer.concat(parts).toString());
+    receipts.push(inspect(body, prompt));
+    if (receipts.length === 2) {
+      const output = body.input.find(
+        (item) =>
+          item.type === 'function_call_output' &&
+          item.call_id === screenshot.call_id,
+      )?.output;
+      if (Array.isArray(output)) {
+        imageUrl = output.find(
+          (part) => part.type === 'input_image',
+        )?.image_url;
+        hasBounds = output.some((part) =>
+          part.text?.includes(JSON.stringify(region)),
+        );
+      }
+    }
+    const item =
+      receipts.length === 1
+        ? screenshot
+        : {
+            type: 'message',
+            id: 'msg_test',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: 'OK' }],
+          };
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     for (const event of [
       { type: 'response.output_item.done', item },
@@ -151,7 +212,23 @@ test('真实 Codex 在创建、查询和局部修改时向模型提供设计指�
       await expect(stop(page)).toBeHidden({ timeout: 25_000 });
       const round = receipts.slice(start);
       const build = executable ? 'Forge' : 'Playwright';
-      const log = JSON.stringify({ build, mode, prompt, round, otherCalls });
+      const capture =
+        start === 0
+          ? {
+              inputImage:
+                imageUrl?.startsWith('data:image/png;base64,iVBORw0KGgo') ??
+                false,
+              hasBounds,
+            }
+          : undefined;
+      const log = JSON.stringify({
+        build,
+        mode,
+        prompt,
+        round,
+        otherCalls,
+        capture,
+      });
       console.log(log);
       await info.attach('model-request', {
         body: log,
@@ -159,13 +236,29 @@ test('真实 Codex 在创建、查询和局部修改时向模型提供设计指�
       });
       expect(otherCalls).toBe(0);
       expect(round.length).toBeGreaterThan(0);
+      if (capture) {
+        expect(capture).toEqual({ inputImage: true, hasBounds: true });
+        await page
+          .getByTestId('agent-tool')
+          .filter({ hasText: 'get_screenshot' })
+          .click();
+        const detail = page.getByTestId('agent-tool-detail');
+        await expect(detail).toContainText('64 × 32');
+        await expect(
+          detail.getByRole('img', { name: '工具截图', exact: true }),
+        ).toHaveAttribute('src', imageUrl!);
+      }
       for (const receipt of round) {
-        expect(receipt).toMatchObject({
-          promptReceived: true,
+        const guide = {
           explicit: mode === '1',
           listed: mode === '1',
           marker: mode === '1',
           body: mode === '1',
+        };
+        expect(receipt).toMatchObject({
+          promptReceived: true,
+          design: guide,
+          review: guide,
         });
         expect(
           receipt.tools.filter((name) => !builtins.includes(name)),

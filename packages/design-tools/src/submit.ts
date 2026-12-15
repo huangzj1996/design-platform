@@ -1,5 +1,5 @@
 import type { EditorSnapshot } from '@design-ai/editor-core';
-import { prepareBatch, publishBatch } from './batch';
+import { prepareBatch, publishBatch, type RepairScope } from './batch';
 import { validateDesignOperationRequest } from './request';
 import { designOperationFailure } from './response';
 import { invalidReference, type DesignTaskBinding } from './scope';
@@ -44,7 +44,9 @@ export function createDesignBatchSubmitter(
   }
 
   let queue = Promise.resolve();
-  return (input: unknown) => {
+  let authorized:
+    { round: number; identities: Map<string, symbol | undefined> } | undefined;
+  return (input: unknown, repair?: RepairScope) => {
     const parsed = validateDesignOperationRequest(input);
     const result = queue
       .then(() => {
@@ -68,11 +70,33 @@ export function createDesignBatchSubmitter(
                   )
                   .map(({ id }) => id),
               );
+        if (repair) {
+          if (!authorized || authorized.round !== repair.round)
+            authorized = {
+              round: repair.round,
+              identities: new Map(
+                repair.elementIds.map((id) => [
+                  id,
+                  session.elementIdentity(id),
+                ]),
+              ),
+            };
+          const { identities } = authorized;
+          repair = {
+            ...repair,
+            elementIds: repair.elementIds.filter(
+              (id) =>
+                identities.has(id) &&
+                identities.get(id) === session.elementIdentity(id),
+            ),
+          };
+        }
         return prepareBatch(
           session.getSnapshot(),
           parsed,
           roots,
           binding.maxCreatedPerBatch,
+          repair,
         );
       })
       .then(async (batch) => {

@@ -160,6 +160,13 @@ export interface EditorSelectors {
   elementsByName(snapshot: EditorSnapshot, name: string): DesignElement[];
 }
 
+/** Revision zero identifies elements present when the document opened. */
+export interface ElementChanges {
+  readonly revision: number;
+  readonly removed: readonly string[];
+  readonly added: readonly (readonly [id: string, createdAt: number])[];
+}
+
 export interface EditorSession {
   /** Applies one command and returns its result synchronously. */
   dispatch(command: EditorCommand): EditorCommandResult;
@@ -171,6 +178,8 @@ export interface EditorSession {
   subscribe(listener: (snapshot: EditorSnapshot) => void): () => void;
   /** Reports IDs retired by each committed edit, including intermediate batches. */
   onElementsRemoved(listener: (ids: readonly string[]) => void): () => void;
+  /** Undo and redo restore creation revisions, even for reused IDs. */
+  onElementChanges(listener: (changes: ElementChanges) => void): () => void;
   /** A task in a different session owns the same file until this signal aborts. */
   blockWritesUntil(signal: AbortSignal): boolean;
   /** Only this task's writer may publish until finish or session shutdown. */
@@ -195,15 +204,19 @@ function childElements(element: DesignElement): DesignElement[] {
   return element.type === 'frame' ? (element.children ?? []) : [];
 }
 
-function existingIds(document: DesignDocument): Set<string> {
-  const ids = new Set<string>();
+function creationRevisions(
+  document: DesignDocument,
+  revision: number,
+  previous?: ReadonlyMap<string, number>,
+): ReadonlyMap<string, number> {
+  const ids = new Map<string, number>();
   const pending = [...document.children];
   while (pending.length > 0) {
     const element = pending.pop();
     if (element === undefined) {
       continue;
     }
-    ids.add(element.id);
+    ids.set(element.id, previous?.get(element.id) ?? revision);
     pending.push(...childElements(element));
   }
   return ids;
@@ -212,7 +225,7 @@ function existingIds(document: DesignDocument): Set<string> {
 /** Deduplicates ids in first-seen order, keeping only existing elements. */
 function normalizeSelection(
   ids: readonly string[],
-  available: ReadonlySet<string>,
+  available: ReadonlyMap<string, number>,
 ): string[] {
   const seen = new Set<string>();
   const selected: string[] = [];
@@ -329,14 +342,14 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     inspectorExpanded: true,
   };
   const listeners = new Set<(snapshot: EditorSnapshot) => void>();
-  const removalListeners = new Set<(ids: readonly string[]) => void>();
+  const elementListeners = new Set<(changes: ElementChanges) => void>();
   let blockedBy: AbortSignal | undefined;
   const selectors = createSelectors();
-  let available = existingIds(document);
+  let available = creationRevisions(document, 0);
   const identities = new Map<string, symbol>();
   type HistoryEntry = {
     document: DesignDocument;
-    removed?: ReadonlySet<string>;
+    births: ReadonlyMap<string, number>;
   };
   /** Documents before each committed edit, oldest first, bounded. */
   let undoStack: HistoryEntry[] = [];
@@ -347,7 +360,7 @@ export function createEditorSession(document: DesignDocument): EditorSession {
         document: DesignDocument;
         revision: number;
         writer: symbol;
-        removed: Set<string>;
+        births: ReadonlyMap<string, number>;
         onFinish?: (changed: boolean) => void;
       }
     | undefined;
@@ -396,11 +409,8 @@ export function createEditorSession(document: DesignDocument): EditorSession {
   }
 
   /** Records the document before a committed edit and invalidates redo. */
-  function recordEdit(
-    before: DesignDocument,
-    removed?: ReadonlySet<string>,
-  ): void {
-    pushUndo({ document: before, removed });
+  function recordEdit(document: DesignDocument, births = available): void {
+    pushUndo({ document, births });
     redoStack.length = 0;
   }
 
@@ -412,21 +422,33 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     previewPatches = new Map();
   }
 
-  /** Publishes an edited or restored document, keeping valid selections. */
-  function publishDocument(
-    document: DesignDocument,
-    retired?: ReadonlySet<string>,
-  ): EditorCommandResult {
-    clearPreviewPatch();
-    const previous = available;
-    available = existingIds(document);
+  function restoreElements(
+    next: ReadonlyMap<string, number>,
+    revision: number,
+  ) {
+    if (next === available) return;
     const removed: string[] = [];
-    for (const id of previous) {
-      if (available.has(id) && !retired?.has(id)) continue;
-      historyGroup?.removed.add(id);
+    const added: [string, number][] = [];
+    for (const [id, birth] of available) {
+      if (next.get(id) === birth) continue;
       identities.delete(id);
       removed.push(id);
     }
+    for (const [id, birth] of next) {
+      if (available.get(id) !== birth) added.push([id, birth]);
+    }
+    if (!removed.length && !added.length) return;
+    available = next;
+    return { revision, removed, added };
+  }
+
+  /** Publishes an edited or restored document, keeping valid selections. */
+  function publishDocument(
+    document: DesignDocument,
+    births = creationRevisions(document, snapshot.revision + 1, available),
+  ): EditorCommandResult {
+    clearPreviewPatch();
+    const changes = restoreElements(births, snapshot.revision + 1);
     const selectedElementIds = normalizeSelection(
       snapshot.selectedElementIds,
       available,
@@ -438,9 +460,8 @@ export function createEditorSession(document: DesignDocument): EditorSession {
       previewDocument: null,
       selectedElementIds,
     });
-    if (removed.length) {
-      for (const listener of [...removalListeners]) listener(removed);
-    }
+    if (changes)
+      for (const listener of [...elementListeners]) listener(changes);
     return result;
   }
 
@@ -687,8 +708,8 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     if (entry === undefined) {
       return noChange();
     }
-    redoStack.push({ document: snapshot.document, removed: entry.removed });
-    return publishDocument(entry.document, entry.removed);
+    redoStack.push({ document: snapshot.document, births: available });
+    return publishDocument(entry.document, entry.births);
   }
 
   function redoCommand(): EditorCommandResult {
@@ -696,8 +717,8 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     if (entry === undefined) {
       return noChange();
     }
-    pushUndo({ document: snapshot.document, removed: entry.removed });
-    return publishDocument(entry.document, entry.removed);
+    pushUndo({ document: snapshot.document, births: available });
+    return publishDocument(entry.document, entry.births);
   }
 
   function stopWriteTask() {
@@ -707,7 +728,12 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     const changed =
       snapshot.revision !== start.revision &&
       !sameDocumentContent(start.document, snapshot.document);
-    if (changed) recordEdit(start.document, start.removed);
+    if (changed) recordEdit(start.document, start.births);
+    else {
+      const changes = restoreElements(start.births, snapshot.revision);
+      if (changes)
+        for (const listener of [...elementListeners]) listener(changes);
+    }
     start.onFinish?.(changed);
   }
 
@@ -795,9 +821,19 @@ export function createEditorSession(document: DesignDocument): EditorSession {
     },
 
     onElementsRemoved(listener) {
-      removalListeners.add(listener);
+      const notify = ({ removed }: ElementChanges) => {
+        if (removed.length) listener(removed);
+      };
+      elementListeners.add(notify);
       return () => {
-        removalListeners.delete(listener);
+        elementListeners.delete(notify);
+      };
+    },
+
+    onElementChanges(listener) {
+      elementListeners.add(listener);
+      return () => {
+        elementListeners.delete(listener);
       };
     },
 
@@ -813,7 +849,7 @@ export function createEditorSession(document: DesignDocument): EditorSession {
         document: snapshot.document,
         revision: snapshot.revision,
         writer: Symbol(),
-        removed: new Set<string>(),
+        births: available,
         onFinish,
       };
       historyGroup = start;

@@ -1525,7 +1525,7 @@ function AppContent({
                 saveDesignFile(
                   input.filePath === null
                     ? { ...input, draftId: `${windowId}:${id}` }
-                    : input,
+                    : { ...input, sessionId: state.sessionId ?? undefined },
                 )
               }
               delayMs={saveDelayMs}

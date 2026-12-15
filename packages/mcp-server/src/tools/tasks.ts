@@ -35,7 +35,15 @@ export function registerAgentBatch(server: McpServer, agent: AgentGrant) {
     'batch_design',
     { description, inputSchema: batchInput },
     (batch) =>
-      batchResponse(() => agent.batches.submit(agent.task.session, batch)),
+      batchResponse(() =>
+        agent.batches.submit(
+          {
+            ...agent.task.session,
+            submit: (operations) => agent.review.submit(operations),
+          },
+          batch,
+        ),
+      ),
   );
 }
 

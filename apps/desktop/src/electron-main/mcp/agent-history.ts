@@ -96,7 +96,7 @@ type Entry = {
   properties: Record<string, unknown>;
 };
 
-function elements(document: DesignDocument) {
+export function historyElements(document: DesignDocument) {
   const entries = new Map<string, Entry>();
   const pending: { children: DesignElement[]; parentId: string | null }[] = [
     { children: document.children, parentId: null },
@@ -128,8 +128,8 @@ export function changesBetween(
   removed?: ReadonlySet<string>,
 ): Change[] {
   const changes: Change[] = [];
-  const start = elements(before);
-  const end = elements(after);
+  const start = historyElements(before);
+  const end = historyElements(after);
   for (const id of new Set([...start.keys(), ...end.keys()])) {
     const b = end.get(id);
     const a = b && removed?.has(id) ? undefined : start.get(id);
@@ -196,7 +196,7 @@ export function historyContext(
   turns: HistoryTurn[],
   current: DesignDocument,
 ): string {
-  const entries = elements(current);
+  const entries = historyElements(current);
   const retired = new Set<string>();
   let history = '';
   for (const turn of turns.slice(-10).reverse()) {

@@ -92,6 +92,8 @@ export type CreateDesignFileResult =
   | { status: 'failed'; errors: Diagnostic[] };
 
 export interface SaveDesignFileInput {
+  /** Associates this snapshot with its open editor session. */
+  sessionId?: string;
   /** `null` for an imported draft that has not been written yet. */
   filePath: string | null;
   /** Stable across first-save retries, distinct for each open draft. */

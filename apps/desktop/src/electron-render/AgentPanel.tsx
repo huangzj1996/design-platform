@@ -79,6 +79,17 @@ function AgentTurn({
               ))}
             </Trace>
           );
+        if (event.type === 'review')
+          return (
+            <p
+              key={index}
+              role="note"
+              aria-label="视觉检查"
+              className="border-l-2 border-border pl-2 text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere"
+            >
+              {event.text}
+            </p>
+          );
         if (event.type === 'error')
           return (
             <p key={index} role="alert" className="text-destructive">
