@@ -172,7 +172,9 @@ function turnText(
   budget: number,
 ) {
   const parts = [
-    turn ? '需求 ' + turn.prompt : '本轮有目标已删除或身份不明，请先澄清。',
+    turn
+      ? '需求 ' + turn.prompt
+      : '这条历史记录涉及已删除或身份不明的元素。仅当本次需求依赖该旧目标且无法从最新稿件确定指代时，请先澄清。',
   ];
   if (turn?.reply) parts.push('回复 ' + turn.reply);
   if (summary) parts.push('修改 ' + summary);

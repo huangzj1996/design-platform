@@ -17,7 +17,7 @@ for (const spec of specs) {
   ) {
     throw new Error('未找到桌面用例文件 ' + spec);
   }
-  if (spec === 'agent-live.e2e.spec.ts') {
+  if (spec.endsWith('-live.e2e.spec.ts')) {
     throw new Error(
       '真实模型会对外发送数据，请按 docs/desktop-testing.md 单独验收',
     );

@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { copyFile, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect } from './desktop';
@@ -312,10 +312,19 @@ test('中途停止与异常退出均保留已提交的卡片，下一轮可立�
   await page.getByTestId('home-create').click();
   const first = await agent.start(page, '创建登录卡片和旧标题');
   const { references } = await first.batch('one', [card()]);
+  const rejectLateWrite = (run: Round) =>
+    expect(
+      run.call('batch_design', {
+        batchId: 'two',
+        operations: [text(references.card, '迟到标题')],
+      }),
+    ).rejects.toMatchObject({ data: { status: 401 } });
   await stop(page).click();
   const next = await agent.start(page, '添加新标题');
   expect(await first.status()).toBe(401);
+  await rejectLateWrite(first);
   expect(await next.read()).toMatchObject({
+    revision: 1,
     topLevelElements: [{ id: references.card, childCount: 0 }],
   });
   await next.batch('one', [text(references.card, '新标题')]);
@@ -325,7 +334,9 @@ test('中途停止与异常退出均保留已提交的卡片，下一轮可立�
   await expect.poll(next.status).toBe(401);
   await evidence(page, '133-failed');
   const retry = await agent.start(page, '将卡片改为浅蓝色');
+  await rejectLateWrite(next);
   expect(await retry.read()).toMatchObject({
+    revision: 2,
     topLevelElements: [{ id: references.card, childCount: 1 }],
   });
   await retry.batch('one', [
@@ -348,6 +359,63 @@ test('中途停止与异常退出均保留已提交的卡片，下一轮可立�
         },
       ],
     });
+});
+
+test('只读查询和无净变化轮次保留手动编辑前后的撤销与重做', async ({
+  desktop: { page, projectDir },
+  agent,
+}, info) => {
+  await page.getByTestId('home-create').click();
+  const seed = await agent.start(page, '分批创建登录卡片和标题');
+  const { references } = await seed.batch('card', [card()]);
+  const id = references.card;
+  await stop(page).click();
+  await expect(record(page)).toContainText('已保留本轮已提交的修改');
+  await evidence(page, '157-stopped');
+
+  const layers = page.getByTestId('sidebar-tab-layers');
+  const width = page.getByTestId('property-width');
+  await layers.click();
+  await layer(page, id).click();
+  await expect(width).toHaveValue('320');
+  await width.fill('360');
+  await width.press('Enter');
+  await layers.click();
+  await expect(width).toHaveValue('360');
+  await evidence(page, '157-manual');
+  await page.keyboard.press('Control+z');
+  await expect(width).toHaveValue('320');
+
+  const query = await agent.start(page, '卡片有多宽？');
+  expect(await query.read('batch_get', { elementIds: [id] })).toMatchObject({
+    elements: [{ id, width: 320 }],
+  });
+  await finish(page, query, '宽度为 320', false);
+  const trial = await agent.start(page, '临时加宽卡片，再还原');
+  await trial.batch('widen', [update(id, { width: 400 })]);
+  await expect(width).toHaveValue('400');
+  await trial.batch('restore', [update(id, { width: 320 })]);
+  await finish(page, trial, '已还原宽度', false);
+  await expect(width).toHaveValue('320');
+  await evidence(page, '157-unchanged');
+
+  await layers.click();
+  const save = async (name: string, children: object[]) => {
+    await page.keyboard.press('Control+s');
+    await expect.poll(() => disk(projectDir)).toMatchObject({ children });
+    await copyFile(
+      path.join(projectDir, '未命名.json'),
+      info.outputPath(name + '.json'),
+    );
+    await evidence(page, name);
+  };
+  await page.keyboard.press('Control+z');
+  await expect(layer(page, id)).toHaveCount(0);
+  await save('157-undo', []);
+  await page.keyboard.press('Control+Shift+z');
+  await save('157-redo-card', [{ id, width: 320 }]);
+  await page.keyboard.press('Control+Shift+z');
+  await save('157-redo-width', [{ id, width: 360 }]);
 });
 
 test('按文字指定元素，单选和多选均不进入内置 Agent 查询', async ({

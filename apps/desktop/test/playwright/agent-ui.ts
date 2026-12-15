@@ -15,8 +15,11 @@ export async function ask(page: Page, text: string) {
   await expect(record(page)).toContainText(text);
 }
 
-export async function evidence(page: Page, name: string) {
-  const dir = process.env.DESIGN_AI_EVIDENCE;
+export async function evidence(
+  page: Page,
+  name: string,
+  dir = process.env.DESIGN_AI_EVIDENCE,
+) {
   if (!dir) return;
   await mkdir(dir, { recursive: true });
   await page.mouse.move(1, 1);
