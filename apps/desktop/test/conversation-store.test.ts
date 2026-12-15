@@ -103,6 +103,10 @@ it('手动删除元素后重开设计稿，复用 ID 不继承旧属性，其他
   open('b', second);
   const context = historyContext(store.recent('a', original), page(200));
   expect(context).toContain('请先澄清');
+  expect(context).toContain(
+    '仅当本次需求依赖该旧目标且无法从最新稿件确定指代时',
+  );
+  expect(context).not.toContain('本轮有目标已删除');
   expect(context).not.toContain('110 → 200');
   expect(historyContext(store.recent('b', other), page(200))).toContain(
     '110 → 200',

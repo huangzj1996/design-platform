@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -32,7 +32,9 @@ const path = require('node:path');
 const home=process.env.CODEX_HOME;
 const args=process.argv.slice(1);
 const output=args[args.indexOf('--output-last-message')+1];
-const prompt=fs.readFileSync(0,'utf8');
+const input=fs.readFileSync(0,'utf8');
+const prompt=input.slice(input.indexOf('\n')+1);
+const skill=fs.readFileSync(path.join(home,'skills/design/SKILL.md'),'utf8');
 function emit(item) {console.log(JSON.stringify(item));}
 const token=process.env.DESIGN_MCP_TOKEN;
 const key=process.env.CODEX_API_KEY || Object.entries(process.env).find(([k])=>k.startsWith('DESIGN_PROVIDER_'))?.[1];
@@ -50,7 +52,7 @@ if(prompt==='失败'){
   emit({type:'item.completed',item:{type:'agent_message',text:'查询中 '+token+' '+key}});
   fs.writeFileSync(output,JSON.stringify({
     config: fs.readFileSync(path.join(home,'config.toml'),'utf8'),
-    cwd:process.cwd(),home,args,prompt,token,key,
+    cwd:process.cwd(),home,args,prompt:input,token,key,skill,
     other:process.env.UNRELATED_CREDENTIAL,
     auth:fs.existsSync(path.join(home,'auth.json')),
   }));
@@ -178,8 +180,14 @@ it('starts fresh sessions and exposes only public, credential-free model and too
   const next = JSON.parse(await runDesignCodex(request));
   expect(first.home).not.toEqual(next.home);
   expect(first.cwd).not.toEqual(next.cwd);
-  expect(first.prompt).toBe('查询布局 [已隐藏]');
-  expect(next.prompt).toBe('查询布局');
+  expect(first.prompt).toBe('$design\n查询布局 [已隐藏]');
+  expect(next.prompt).toBe('$design\n查询布局');
+  for (const run of [first, next]) {
+    expect(run.skill).toContain('Design for the next edit');
+    await expect(stat(path.dirname(run.home))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+  }
   expect(first.auth).toBe(true);
   expect(first.args).toEqual(
     expect.arrayContaining([
@@ -268,6 +276,11 @@ it('classifies missing CLI, invalid JSONL and failed turns without disclosing pr
     message: expect.not.stringMatching(/credential/),
   });
   expect(request.onProgress).not.toHaveBeenCalled();
+  for (const [, , options] of fake.mock.calls) {
+    await expect(
+      stat(path.dirname(options.env.CODEX_HOME)),
+    ).rejects.toMatchObject({ code: 'ENOENT' });
+  }
 });
 
 it('preserves design dimensions while hiding overlapping credentials', async () => {
@@ -290,7 +303,7 @@ it('preserves design dimensions while hiding overlapping credentials', async () 
     'Set button1 width to 120; {"width":120}; fake1key; fake; application/json';
   const result = JSON.parse(await runDesignCodex({ ...request, prompt }));
   expect(result.prompt).toBe(
-    'Set button1 width to 120; {"width":120}; [已隐藏]; [已隐藏]; application/json',
+    '$design\nSet button1 width to 120; {"width":120}; [已隐藏]; [已隐藏]; application/json',
   );
   expect(result.key).toBe('[已隐藏]');
   expect(request.onProgress).toHaveBeenCalledWith({

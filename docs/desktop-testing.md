@@ -41,6 +41,68 @@
 | `pnpm test:desktop`                                       | 一次构建后运行以上两组 Playwright 测试                                       |
 | `pnpm test:driver`                                        | 构建并通过 electron-driver 的 MCP 接口验证拖拽、自动保存、截图和临时目录清理 |
 
+## M5 页面生成与续改
+
+先运行 `pnpm build:driver`。下面的回环测试使用真实 Electron、Codex CLI 和临时模型端点，不需要模型账号。端点只记录需求、工具名、引用和正文是否出现。检查三轮的 `explicit`、`listed`、`body`。只有 Playwright 构建的对照组应全部为假。成品复测前先运行 `pnpm package`。
+
+```powershell
+try {
+  $env:DESIGN_AI_VERIFY_SKILL = '1'
+  node .agents/skills/verify-desktop/scripts/run.mjs agent-skill.e2e.spec.ts
+  $env:DESIGN_AI_WITHOUT_DESIGN = '1'
+  $env:DESIGN_AI_VERIFY_SKILL = 'control'
+  node .agents/skills/verify-desktop/scripts/run.mjs agent-skill.e2e.spec.ts
+  $env:DESIGN_AI_VERIFY_SKILL = '1'
+  $env:DESIGN_AI_FORGE_EXECUTABLE = (Resolve-Path apps/desktop/out/design-ai-win32-x64/design-ai.exe).Path
+  pnpm --dir apps/desktop exec playwright test agent-skill.e2e.spec.ts --reporter=list --output out/test-results-forge-skill
+} finally {
+  Remove-Item Env:DESIGN_AI_VERIFY_SKILL, Env:DESIGN_AI_WITHOUT_DESIGN, Env:DESIGN_AI_FORGE_EXECUTABLE -ErrorAction SilentlyContinue
+}
+```
+
+真实生成会将测试设计稿发往本机 Codex 配置的模型服务并消耗额度。只用测试内容。保持同一构建和模型配置，每次换一个新的证据目录。每组从独立空白稿和空白对话开始。对照组不安装或引用指南。保存真实结果时保留失败样本。
+
+```powershell
+$run = Join-Path $PWD ('.temp/m5/' + (Get-Date -Format yyyyMMdd-HHmmss))
+try {
+  $env:DESIGN_AI_LIVE_CODEX = '1'
+  $env:DESIGN_AI_EVIDENCE = Join-Path $run 'control'
+  $env:DESIGN_AI_WITHOUT_DESIGN = '1'
+  pnpm exec playwright test -c apps/desktop/playwright.config.ts agent-design-live.e2e.spec.ts
+  Remove-Item Env:DESIGN_AI_WITHOUT_DESIGN
+  $env:DESIGN_AI_EVIDENCE = Join-Path $run 'design'
+  pnpm exec playwright test -c apps/desktop/playwright.config.ts agent-design-live.e2e.spec.ts agent-pages-live.e2e.spec.ts
+} finally {
+  Remove-Item Env:DESIGN_AI_LIVE_CODEX, Env:DESIGN_AI_EVIDENCE, Env:DESIGN_AI_WITHOUT_DESIGN -ErrorAction SilentlyContinue
+}
+```
+
+检查每份 `.request.json` 的原文、模型、推理强度和构建摘要。摘要便于比对配置，正文是否传入以回环请求为准。结合截图和重开后的 JSON 对比视觉、层次、业务内容、布局与可编辑性。原生稿包含临时文件路径，分享前去掉根字段 `filePath` 并检查截图和记录。
+
+用生成稿复测编辑时，按实际内容选出元素，在样本目录写一份 `targets.json`。三个对象各有一个 `file` 字段，填写对应原生稿文件名。其余字段填写该稿的元素 ID。手改和续改都在临时副本上进行。
+
+| 对象     | 选择的元素                                                                                                                            |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `crm`    | `title` 是标题文字，`add` 是新增按钮画框，`list` 是自动布局列表，`company` 是首条客户名文字，`rows` 按顺序列出表头和全部记录画框的 ID |
+| `mobile` | `option` 是可选规格文字，`buy` 是购买按钮画框                                                                                         |
+| `site`   | `title` 是主标题文字，`action` 是主操作画框                                                                                           |
+
+若 CRM 已有负责人列，保留原稿。设置 `DESIGN_AI_EXTRA_PROMPT` 为「帮我设计一个 CRM 客户管理页面，初稿请省略负责人列。」并用全新目录运行 `agent-design-live.e2e.spec.ts -g extra`。把补充样本和原始样本分开记录。指定其他风格也可用此入口。结束后清除该变量。
+
+下列命令假设三个样本放在同一目录，CRM 没有负责人列。若使用不同目录，分别指定样本与证据路径，用 `-g 'M5 手机|M5 官网|M5 独立修改|M5 长客户名'` 验证原始稿，用 `-g 'M5 手改标题'` 验证补充稿。加列后将对应的 `targets.json` 复制到续改证据目录，把 `crm.file` 改成 `crm-column.json`。将此目录作为样本，另设新证据目录并用 `-g 'M5 长客户名'` 再次验证。
+
+```powershell
+try {
+  $env:DESIGN_AI_LIVE_CODEX = '1'
+  $env:DESIGN_AI_SAMPLES = Join-Path $run 'design'
+  $env:DESIGN_AI_EVIDENCE = Join-Path $run 'edits'
+  pnpm exec playwright test -c apps/desktop/playwright.config.ts agent-handoff-live.e2e.spec.ts
+} finally {
+  Remove-Item Env:DESIGN_AI_LIVE_CODEX, Env:DESIGN_AI_SAMPLES, Env:DESIGN_AI_EVIDENCE
+}
+node .agents/skills/verify-desktop/scripts/run.mjs agent.e2e.spec.ts agent-conversations.e2e.spec.ts agent-save.e2e.spec.ts mcp-tasks.e2e.spec.ts
+```
+
 ## M3 内置 Agent 验收
 
 从仓库根目录运行 `pnpm test:desktop agent.e2e.spec.ts agent-save.e2e.spec.ts mcp.e2e.spec.ts`。这些用例通过临时目录中的可控进程驱动真实 Electron 和本机 MCP。它们验证授权、分批编辑、布局截图、停止重发、双稿互斥和保存重开。运行 `pnpm test` 可另查空闲超时、迟到事件、失败重试和撤销历史。

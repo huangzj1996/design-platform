@@ -11,6 +11,9 @@
 - `agent-conversation` 输入与复制、切换和管理对话、独立草稿、跨稿运行与阅读位置。
 - `agent-history` 分页与重启恢复、异常中断、实际属性前值与连续追问。
 - `agent-tools` 查看调用参数和结果、放大截图、关稿释放图片。
+- `agent-design` 空白稿生成可编辑页面，检查指南加载、内容和排版。
+- `agent-pages` 同稿新增页面，沿用参考页或指定新尺寸和风格。
+- `agent-handoff` 手改标题后加列、局部追问、停止接手、整轮撤销与重开。
 - `mcp-read` 分页、截图、资源警告与日志脱敏。
 
 ## How to get to it (user POV)
@@ -20,12 +23,18 @@
 
 - 点 Agent 顶部的对话标题管理历史，点「＋」新建。也可以从「图层」底部向显示的对话发送。运行时切到另一对话预写需求，点提示返回运行中的对话。
 - 在消息中展开工具名称查看详情，点击预览图放大。上滚阅读旧消息，点「回到最新」恢复跟随。
+- 在空白稿中直接描述页面用途。生成后从「图层」选中文字，在画布上双击修改。选中控件或列表画框，在属性检查器改圆角或间距。在原对话追问或要求再做一页。
 
 ## Driving it with Playwright
 
 Preconditions:
 
-- 使用隔离项目、动态端口和仅本轮有效的测试凭据。下列命令由夹具从空项目准备各自数据，互不依赖。外部客户端用本机 HTTP，内置 Agent 用[可控 Codex 进程](../../../../apps/desktop/test/playwright/agent-client.ts)替代模型，保留真实窗口、写入任务与 MCP 调用。
+- 使用隔离项目、动态端口和仅本轮有效的测试凭据。常规回归用[可控 Codex 进程](../../../../apps/desktop/test/playwright/agent-client.ts)替代模型，保留真实窗口、写入任务与本机 MCP。真实模型与回环端点的命令见 [M5 桌面测试指南](../../../../docs/desktop-testing.md#m5-页面生成与续改)。
+
+- **原生指南。** 用 `agent-skill.e2e.spec.ts` 在开发构建、无指南对照和 Forge 成品分别发送创建、查询、局部修改。查看脱敏请求，区分目录、显式引用和独立正文，核对八个设计工具和其他服务零请求。
+- **空白稿生成。** 用 `agent-design-live.e2e.spec.ts` 对照三类需求。检查每组 `.request.json`、截图、原生稿和重开稿。用 `agent-handoff-live.e2e.spec.ts` 实改客户记录、按钮和间距，拉长手机规格检查换行与购买操作下移，分别修改官网标题和主操作。加列前后在首条记录输入长客户名，检查列对齐、下一行顺延、分页文字仍在页面内。放大 CRM 顶栏，检查帮助图标的圆弧在图标内。
+- **同稿新增。** 用 `agent-pages-live.e2e.spec.ts` 手改客户页宽度后新增订单页。检查 `156-01` 至 `156-08` 的坐标、变量绑定、撤销重做和重开。指定深色平板版只改变新页。沿用未指明的版本时核对澄清问题和整稿不变。
+- **接手续改。** 在没有负责人列的生成稿中手改标题，再用 `agent-handoff-live.e2e.spec.ts` 加列，核对各行、原数据和标题。对照 `crm-undo`、`crm-redo` 和 `crm-reopen`。重开后查询、查看别的图层、仅改原按钮。用 `agent.e2e.spec.ts` 检查停止和失败后迟到批次返回 401，查询和无净变化后还能撤销及两次重做，对照 `157-*`。
 
 - **授权。** `node .agents/skills/verify-desktop/scripts/run.mjs mcp-access.e2e.spec.ts mcp.e2e.spec.ts`。外部关闭时内部仍能查规范。开启后重启，分别用两个客户端读目录，确认一个读写、一个只读。撤销前者后只有后者能继续读。端口冲突应提示新地址，重启和退出后验证端口使用和释放。
 - **外部编辑。** `node .agents/skills/verify-desktop/scripts/run.mjs mcp-login.e2e.spec.ts`。检查错误令牌返回 401。用 `create_document` 和 `begin_task` 在后台建稿，`batch_design` 先建卡片再填内容。重发首批应返回原 ID 与版本。失败批次不改变版本 2 或按钮圆角 4，用新批次修正后版本为 3。`end_task` 后手动修改标题、保存重开，再用 `batch_get` 核对标题和样式。
@@ -45,5 +54,5 @@ Preconditions:
 ## Gotchas
 
 - 不把默认端口当成本次实例。使用[客户端辅助函数](../../../../apps/desktop/test/playwright/mcp-client.ts)在测试进程内传递凭据，新建客户端前后都不要抓取含令牌的快照、截图或追踪。
-- 外部客户端的目录权限与内置 Agent 的单轮权限分开验证。模型进程替身只能证明集成路径。`run.mjs` 不运行 `agent-live.e2e.spec.ts`。需要真实模型时，按[桌面测试指南](../../../../docs/desktop-testing.md)确认已登录和外发范围，该流程会发送临时设计稿相关内容并消耗额度。
+- 外部客户端的目录权限与内置 Agent 的单轮权限分开验证。模型进程替身只能证明集成路径。`run.mjs` 不运行 `*-live.e2e.spec.ts`。需要真实模型时，按[桌面测试指南](../../../../docs/desktop-testing.md)确认已登录和外发范围，该流程会发送临时设计稿相关内容并消耗额度。
 - 新写的客户端流程在 `finally` 中关闭自己的连接。不要用实际项目目录作为授权或删除测试数据。

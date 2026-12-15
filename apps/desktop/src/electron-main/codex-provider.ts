@@ -96,7 +96,7 @@ function progress(
 
 async function executeCodex(
   request: DesignCodexRequest,
-  { env, cwd, output, redact }: Environment,
+  { env, cwd, output, redact, withDesign }: Environment,
 ) {
   const launchedAt = Date.now();
   const child = spawn(
@@ -158,7 +158,10 @@ async function executeCodex(
 
   const abort = addAbortListener(request.signal, terminate);
   try {
-    child.stdin.end(redact(request.prompt), 'utf8');
+    child.stdin.end(
+      (withDesign ? '$design\n' : '') + redact(request.prompt),
+      'utf8',
+    );
     const code = await closed.promise;
     await termination;
     if (failure) throw failure;

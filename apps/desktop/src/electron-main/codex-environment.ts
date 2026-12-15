@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { aborted } from 'node:util';
@@ -7,6 +7,8 @@ import spawn from 'cross-spawn';
 import { parse, stringify, type TomlTable } from 'smol-toml';
 
 // cspell:ignore smol PATHEXT
+
+declare const DESIGN_AI_PLAYWRIGHT: boolean;
 
 async function optionalFile(file: string) {
   try {
@@ -153,6 +155,17 @@ export async function codexEnvironment(
   const home = path.join(directory, 'codex');
   await mkdir(cwd);
   await mkdir(home);
+  const withDesign =
+    typeof DESIGN_AI_PLAYWRIGHT === 'undefined' ||
+    process.env.DESIGN_AI_WITHOUT_DESIGN !== '1';
+  if (withDesign) {
+    const skill = path.join(home, 'skills', 'design');
+    await mkdir(skill, { recursive: true });
+    await copyFile(
+      path.join(__dirname, 'design', 'SKILL.md'),
+      path.join(skill, 'SKILL.md'),
+    );
+  }
   const env: NodeJS.ProcessEnv = {
     ...pick(process.env, [
       'PATH',
@@ -307,6 +320,7 @@ export async function codexEnvironment(
   return {
     env,
     cwd,
+    withDesign,
     output: path.join(directory, 'reply.txt'),
     redact(text: string) {
       for (const value of longestFirst)

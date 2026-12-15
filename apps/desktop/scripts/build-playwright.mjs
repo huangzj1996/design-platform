@@ -8,6 +8,7 @@ for (const target of ['main', 'preload']) {
     define: {
       MAIN_WINDOW_VITE_DEV_SERVER_URL: 'undefined',
       MAIN_WINDOW_VITE_NAME: JSON.stringify('main_window'),
+      DESIGN_AI_PLAYWRIGHT: 'true',
     },
     resolve: { conditions: ['node'], mainFields: ['module', 'main'] },
     build: {
