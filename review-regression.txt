@@ -80,3 +80,16 @@ revoke 1579 个不同状态 通过
 Running 100 tests using 1 worker
   19 skipped
   81 passed (3.5m)
+
+## 合并前独立验收补测
+
+独立验证发现三轮测试替身一直报告初始底边 200，十页用例也复用了按钮描述。原图保留在早期提交。当前 164、169、170、172 的截图来自重放，使用当次 inspect_layout 的边界和越界距离生成报告。产品代码不变。
+
+- 169 按钮底边依次从 200 变为 196、192、188。第三轮结束仍越界 8，复查确认修好 0 项，第四次修复被拒。
+- 172 分页底边 198，越界 18。增量与完整复查都显示分页，未改稿。
+- 增加断言后，两条测试先复现了旧文案。修正后该文件 4 条真实 Electron 路径通过。
+  ok 1 [e2e] › apps/desktop/test/playwright/agent-review.e2e.spec.ts:96:1 › 指定按钮只读检查不受选区影响，保留整稿与重做历史，歧义或证据不足不会改稿 (3.2s)
+  ok 2 [e2e] › apps/desktop/test/playwright/agent-review.e2e.spec.ts:175:1 › 三轮多批修复均需复查，第四次申请和迟到批次被拒，整轮可撤销 (4.1s)
+  ok 3 [e2e] › apps/desktop/test/playwright/agent-review.e2e.spec.ts:253:1 › 三页一处资源缺失，独立修复两页，跳过第三页和依赖该页的问题 (2.4s)
+  ok 4 [e2e] › apps/desktop/test/playwright/agent-review.e2e.spec.ts:333:1 › 十页只重查变动的卡片、被推移的分页和上次缺图的页面，完整重查覆盖全部十页 (3.0s)
+  4 passed (13.4s)
