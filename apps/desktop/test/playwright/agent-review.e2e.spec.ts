@@ -336,6 +336,7 @@ test('十页只重查变动的卡片、被推移的分页和上次缺图的页�
 }) => {
   await page.getByTestId('home-create').click();
   const seed = await agent.start(page, '创建十张订单页并核实布局');
+  const finishPages = { ...closing, conclusion: '已核对分页位置' };
   const pages = Array.from({ length: 10 }, (_, i) => i);
   const { references: ids } = await seed.batch(
     'seed',
@@ -366,7 +367,7 @@ test('十页只重查变动的卡片、被推移的分页和上次缺图的页�
   await seed.read('inspect_layout', { review: true });
   await seed.read('get_screenshot', { region: { ...region, width: 340 * 9 } });
   const last = [ids.page9, ids.card9, ids.button9];
-  expect(await seed.read(checkpoint, closing)).toMatchObject({
+  expect(await seed.read(checkpoint, finishPages)).toMatchObject({
     unverified: last.map((elementId) => ({ elementId })),
   });
   await end(page, seed);
@@ -400,13 +401,14 @@ test('十页只重查变动的卡片、被推移的分页和上次缺图的页�
     });
   expect(
     await change.read(checkpoint, {
-      ...closing,
+      ...finishPages,
       issues: [issue(report.findings, ids.button0, '分页')],
     }),
   ).toMatchObject({ unverified: [] });
   await end(page, change);
   await expect(note(page)).toContainText('分页底部越界');
   await expect(note(page)).toContainText('底边位于 198');
+  await expect(note(page)).not.toContainText('按钮');
   await evidence(page, '172-incremental');
   const full = await agent.start(page, '完整重查当前对话生成的全部页面');
   const result = (await full.read(checkpoint, {
@@ -422,7 +424,7 @@ test('十页只重查变动的卡片、被推移的分页和上次缺图的页�
   await full.read('get_screenshot', { region: { ...region, width: 3400 } });
   expect(
     await full.read(checkpoint, {
-      ...closing,
+      ...finishPages,
       issues: [issue(all.findings, ids.button0, '分页')],
     }),
   ).toMatchObject({
@@ -431,5 +433,6 @@ test('十页只重查变动的卡片、被推移的分页和上次缺图的页�
   await end(page, full);
   await expect(note(page)).toContainText('分页底部越界');
   await expect(note(page)).toContainText('底边位于 198');
+  await expect(note(page)).not.toContainText('按钮');
   await evidence(page, '172-full');
 });
