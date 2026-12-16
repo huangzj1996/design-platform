@@ -335,7 +335,12 @@ export function useAgent(
             ? { ...event, status: 'interrupted' }
             : event,
         );
-        publish({ ...base(), ...outcome, changed: task.changed });
+        publish({
+          ...base(),
+          ...outcome,
+          changed: task.changed,
+          endedAt: Date.now(),
+        });
       },
       { once: true },
     );

@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect } from './desktop';
 import { test, type Round } from './agent-client';
-import { evidence, record, send, stop } from './agent-ui';
+import { evidence, expandSubtasks, record, send, stop } from './agent-ui';
 import { enableAccess, grantDirectory, connectClient } from './mcp-client';
 import { TASK_CAN_PUBLISH } from '../../src/electron-preload/tasks';
 
@@ -492,6 +492,10 @@ test('异常退出后保留已保存批次，未确认批次不重放，手改�
   await expect(turns(reopened)).toHaveCount(1);
   await expect(record(reopened)).toContainText('已中断');
   await expect(record(reopened)).toContainText('先提交第一批');
+  await expandSubtasks(turns(reopened));
+  await expect(turns(reopened).getByTestId('agent-attempt')).toContainText(
+    '已中断',
+  );
   const tools = turns(reopened).getByTestId('agent-tool');
   await expect(tools.filter({ hasText: 'batch_design' })).toHaveCount(2);
   await expect(tools).toHaveCount(4);

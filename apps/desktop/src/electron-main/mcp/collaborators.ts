@@ -6,7 +6,7 @@ import type {
 } from '@design-ai/mcp-server';
 import type {
   ToolDetail,
-  ToolEvent,
+  TurnEvent,
 } from '../../electron-preload/conversations';
 import { CodexProviderError, type runDesignCodex } from '../codex-provider';
 import { observeTools, sanitizeText } from './agent-history';
@@ -16,7 +16,7 @@ interface Host {
   address: string;
   execute: typeof runDesignCodex;
   track(process: Promise<void>): void;
-  publish(event: ToolEvent, detail: ToolDetail): void;
+  publish(event: TurnEvent, detail?: ToolDetail): void;
   onActivity(): void;
 }
 
@@ -30,6 +30,8 @@ interface Assignment {
 }
 
 interface Run {
+  text: string;
+  startedAt: number;
   assignment: Assignment;
   controller: AbortController;
   credential: ReturnType<IssueWorker>;
@@ -92,10 +94,15 @@ export class Collaborators implements Collaboration {
       {
         isActive: () => this.active(assignmentId),
         onActivity,
-        onTool: observeTools(host.publish, () => credential.token),
+        onTool: observeTools(
+          (event, detail) => host.publish({ ...event, assignmentId }, detail),
+          () => credential.token,
+        ),
       },
     );
     const run: Run = {
+      text: sanitizeText(input.task, credential.token),
+      startedAt: Date.now(),
       assignment,
       controller,
       credential,
@@ -103,6 +110,7 @@ export class Collaborators implements Collaboration {
       settled: Promise.withResolvers<void>(),
     };
     this.jobs.set(subtaskId, run);
+    this.record(run);
     this.host.track(this.execute(run, input, onActivity));
     return { ...assignment };
   }
@@ -125,7 +133,14 @@ export class Collaborators implements Collaboration {
         token: credential.token,
         signal: controller.signal,
         onActivity,
-        onProgress: () => {},
+        onProgress: ({ type, text }) => {
+          if (!run.revoked && (type === 'message' || type === 'error'))
+            host.publish({
+              type,
+              text: sanitizeText(text, credential.token),
+              assignmentId: assignment.assignmentId,
+            });
+        },
         onFailure: fail,
       });
       this.complete(run, {
@@ -137,6 +152,19 @@ export class Collaborators implements Collaboration {
     }
   }
 
+  private record({ assignment, text, startedAt }: Run) {
+    this.host.publish({
+      type: 'attempt',
+      ...assignment,
+      text,
+      startedAt,
+      durationMs:
+        assignment.status === 'running'
+          ? undefined
+          : Math.max(0, Date.now() - startedAt),
+    });
+  }
+
   private complete(
     run: Run,
     outcome: Pick<Assignment, 'status' | 'reply' | 'error'>,
@@ -146,6 +174,7 @@ export class Collaborators implements Collaboration {
     void run.credential.revoke().then(() => {
       if (run.controller.signal.aborted) return;
       Object.assign(run.assignment, outcome);
+      this.record(run);
       run.settled.resolve();
     });
   }

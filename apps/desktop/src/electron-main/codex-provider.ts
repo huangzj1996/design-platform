@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import spawn from 'cross-spawn';
-import type { AgentProgress } from '../electron-preload/contract';
 import { codexEnvironment } from './codex-environment';
 import { terminateCodexTree } from './codex-process-tree';
 
@@ -34,7 +33,10 @@ export interface DesignCodexRequest {
   resolveProxy?(url: string): Promise<string>;
   onActivity(): void;
   onFailure?(error: CodexProviderError): void;
-  onProgress(event: Pick<AgentProgress, 'type' | 'text'>): void;
+  onProgress(event: {
+    type: 'phase' | 'message' | 'error' | 'tool';
+    text: string;
+  }): void;
 }
 
 type Environment = Awaited<ReturnType<typeof codexEnvironment>>;

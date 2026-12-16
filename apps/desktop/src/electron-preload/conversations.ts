@@ -31,6 +31,7 @@ export type HistoryWrite =
 
 export type ToolEvent = {
   type: 'tool';
+  assignmentId?: string;
   id: string;
   text: string;
   status: 'running' | 'completed' | 'failed' | 'interrupted';
@@ -48,17 +49,46 @@ export type ToolDetail = {
     dataUrl?: string;
   };
 };
-export type TurnEvent =
-  | { type: 'message' | 'error' | 'review'; text: string }
-  | ToolEvent;
+export type AttemptEvent = {
+  type: 'attempt';
+  subtaskId: string;
+  text: string;
+  assignmentId: string;
+  workerId: string;
+  status:
+    | 'running'
+    | 'completed'
+    | 'failed'
+    | 'paused'
+    | 'stopped'
+    | 'interrupted';
+  startedAt: number;
+  durationMs?: number;
+  reply?: string;
+  error?: string;
+};
+export type SubtaskEvent = {
+  type: 'subtask';
+  subtaskId: string;
+  text: string;
+  status: 'queued' | 'paused' | 'retrying' | 'stopped' | 'failed';
+};
+export type MessageEvent = {
+  type: 'message' | 'error' | 'review';
+  text: string;
+  assignmentId?: string;
+};
+export type TurnEvent = MessageEvent | ToolEvent | AttemptEvent | SubtaskEvent;
 export type TurnOutcome =
   | { status: 'interrupted' }
   | (AgentResult & { changed: boolean });
 export type Turn = {
+  endedAt?: number;
   taskId: string;
   prompt: string;
   events: TurnEvent[];
 } & ({ status: 'running'; phase?: string } | TurnOutcome);
+
 export const collaboratorLimits: readonly number[] = [1, 2, 3, 4, 5];
 export const defaultCollaboratorLimit = 5;
 export type Conversation = {
