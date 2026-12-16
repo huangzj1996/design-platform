@@ -99,6 +99,7 @@ test('按轮授权，后台查询不串稿，停止 A 后 B 继续提交，重�
     'inspect_layout',
     'receive_messages',
     'receive_results',
+    'retry_task',
     'review_checkpoint',
     'search_elements',
     'snapshot_layout',
@@ -572,6 +573,7 @@ test('主智能体委派登录按钮改色，整批拒绝越界，完成或停�
   for (const role of [
     'review_checkpoint',
     'delegate_task',
+    'retry_task',
     'receive_results',
     'forward_message',
   ])

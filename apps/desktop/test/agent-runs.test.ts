@@ -30,6 +30,7 @@ function setup() {
         token,
         role: 'coordinator' as const,
         readOnly: false,
+        repairing: false,
         report: () => undefined,
         rememberUnfinished: () => {},
         revoke: () => {

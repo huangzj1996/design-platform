@@ -126,6 +126,7 @@ const designTools = [
   'inspect_layout',
   'receive_messages',
   'receive_results',
+  'retry_task',
   'review_checkpoint',
   'search_elements',
   'snapshot_layout',

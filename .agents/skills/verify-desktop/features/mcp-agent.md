@@ -17,6 +17,7 @@
 - `agent-history` 分页与重启恢复、异常中断、实际属性前值与连续追问。
 - `agent-tools` 查看调用参数和结果、放大截图、关稿释放图片。
 - `agent-subtasks` 按子任务查看进度，展开核对各次执行、失败原因和脱敏记录。
+- `agent-retry` 协作者独立超时，按同一子任务重试或改派，保留已提交成果。
 - `agent-design` 空白稿生成可编辑页面，检查指南加载、内容和排版。
 - `agent-pages` 同稿新增页面，沿用参考页或指定新尺寸和风格。
 - `agent-page-frame` 主智能体创建页面和有序区域，按真实 ID 分派绘制并整轮撤销。
@@ -66,6 +67,7 @@ Preconditions:
 - **当前稿协作者人数。** 运行 `node .agents/skills/verify-desktop/scripts/run.mjs agent-parallel.e2e.spec.ts agent-review.e2e.spec.ts -g '标签只显示|两份稿可各有五名|三轮多批修复'`。同窗客户稿、订单稿各启动五人。订单稿改下轮上限为 1，后台完成三项后切稿。对照 `184-orders-five.png`、`184-customers-five.png` 和 `184-orders-two.png`，确认客户稿仍为 5，订单稿显示 2 和「已完成 3/5」。新建对话时仍显示 2，第四项完成后变为 1。对照 `184-tools.json` 和 `184-orders-check.png`，最后一人完成、主智能体检查、整轮停止和外部写入时均隐藏数字。用 `184-repair.png`、`184-recheck.png` 核对修复时显示 1，复查时再次隐藏。
 - **输入与阅读。** `node .agents/skills/verify-desktop/scripts/run.mjs agent-reading.e2e.spec.ts`。输入中文、换行、预写下轮需求。将不透明度填成 130 后发送应留在图层面板，改成 80 再发送。核对八行高度、复制原文、外部图片请求、回到最新、重开后分页及上下文边界。查看 `139-reading.png`、`140-input.png`、`148-refused.png`、`141-markdown.png`、`143-history.png`。
 - **工具记录与截图。** `node .agents/skills/verify-desktop/scripts/run.mjs agent-tools.e2e.spec.ts mcp-screenshot.visual.spec.ts`。对照拒绝、修正和重试时各自的参数与结果。切稿后检查截图归属，重开后只留尺寸、警告和「截图未保留」。检查迟到结果、数据库与设置页。查看 `150-rejected.png`、`151-preview.png`、`151-reopened.png`。
+- **超时、重试与改派。** 运行 `node .agents/skills/verify-desktop/scripts/run.mjs agent-retry.e2e.spec.ts`。对照 `185-header.png`、`185-rows.png`、`185-handoff.json`，改派后读回同一个表头并只补数据行，旧写入和汇报返回 401，两次执行只计 1/1。对照 `185-incomplete.png`、`185-attempts.png`、`185-failed.json`，原人重试后等待另一人接手，三次均失败仍保留表头和筛选条件。进度为 1/2，拒绝第四次执行和正式检查，展开核对每次执行者与原因。运行 `pnpm exec vitest run apps/desktop/test/agent-retry.test.ts`，通过可控时钟和本机 MCP 核对五分钟临界点、各自续期、排队补位、停止后不可重试。
 - **子任务进度。** 运行 `node .agents/skills/verify-desktop/scripts/run.mjs agent-tools.e2e.spec.ts`，对照 `183-completed.png`、`183-reopened.png`、`183-attempt.txt`、`183-failed.png`。查看登录卡片进度从 0/1 到 1/1，切稿并切回原对话检查执行者、耗时、工具记录和公开回复。重开应显示「截图未保留」，失败后停止整轮仍显示 0/2 和两项各自的结果。用 `pnpm exec vitest run apps/desktop/test/agent-subtasks.test.tsx` 补查多次尝试的历史，重试、改派和重复完成只计一项。
 - **真实连续追问。** 按下方真实模型说明单独设置 `DESIGN_AI_LIVE_CODEX=1` 和新的 `DESIGN_AI_EVIDENCE` 目录，执行 `pnpm exec playwright test -c apps/desktop/playwright.config.ts agent-live.e2e.spec.ts -g M4`。依次核对绿色按钮、改蓝、手改标题、增大、恢复原色和重开改圆角的六张截图及实际属性。
 - **读取与资源。** `node .agents/skills/verify-desktop/scripts/run.mjs mcp-search.e2e.spec.ts mcp-screenshot.visual.spec.ts`。核对读回已提交值、连续分页无重复或遗漏、截图尺寸及资源缺失和损坏时的警告。打开「MCP 设置」的「调用记录」复核无令牌、正文或图片数据。

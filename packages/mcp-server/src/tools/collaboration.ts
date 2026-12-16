@@ -108,6 +108,20 @@ export function registerCollaboration(server: McpServer, agent: AgentGrant) {
       ),
   );
   server.registerTool(
+    'retry_task',
+    {
+      description:
+        '仅重试本轮已失败的子任务，沿用工作和范围。传最近失败的 assignmentId。same 由原协作者重试，reassign 由另一人接手。合计最多两次，没有合适空位时等待。',
+      inputSchema: z.strictObject({
+        subtaskId: z.string().uuid(),
+        assignmentId: z.string().uuid(),
+        mode: z.enum(['same', 'reassign']),
+      }),
+    },
+    async ({ subtaskId, assignmentId, mode }) =>
+      result(await collaboration.retry(subtaskId, assignmentId, mode)),
+  );
+  server.registerTool(
     'receive_results',
     {
       description:

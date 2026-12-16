@@ -122,6 +122,10 @@ export class TaskReview {
     return this.intent.readOnly;
   }
 
+  get repairing() {
+    return this.phase.kind === 'repair';
+  }
+
   pendingIds() {
     if (this.phase.kind !== 'checking') throw new Error('请先开始检查或复查');
     return [...this.phase.pending];
