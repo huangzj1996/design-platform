@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
 import { McpServer } from '@modelcontextprotocol/server';
+import { registerCollaboration } from '../tools/collaboration';
 import { registerSchemaTool } from '../tools/schema';
 import { registerInspectTool } from '../tools/inspect';
 import { registerReviewTool } from '../tools/review';
@@ -130,7 +131,8 @@ export async function startMcpServer({
           }
         });
         registerAgentBatch(server, agent);
-        registerReviewTool(server, agent);
+        registerCollaboration(server, agent);
+        if (agent.role !== 'worker') registerReviewTool(server, agent);
         registerInspectTool(server, query, agent.review);
       } else {
         const identity = client;

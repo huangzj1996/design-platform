@@ -163,7 +163,10 @@ type LocalTaskInput = Pick<
 export interface StartLocalTask {
   (
     input: LocalTaskInput,
-    beforePublish?: (signal: AbortSignal) => Promise<void>,
+    beforePublish?: (
+      signal: AbortSignal,
+      assignmentId?: string,
+    ) => Promise<void | boolean>,
   ): ReturnType<typeof startEditorTask>;
   targetFor(filePath: string): LocalTaskTarget | undefined;
 }
@@ -479,7 +482,10 @@ function AppContent({
     };
     const start = (
       input: LocalTaskInput,
-      beforePublish?: (signal: AbortSignal) => Promise<void>,
+      beforePublish?: (
+        signal: AbortSignal,
+        assignmentId?: string,
+      ) => Promise<void | boolean>,
     ) => {
       const current = workspaceRef.current;
       const { target, ...request } = input;

@@ -387,7 +387,7 @@ test('异常退出后保留已保存批次，未确认批次不重放，手改�
     return { pending };
   }, TASK_CAN_PUBLISH);
   const pending = first
-    .call('batch_design', {
+    .submit({
       batchId: 'unconfirmed',
       operations: [insert('不能重放')],
     })
@@ -411,7 +411,9 @@ test('异常退出后保留已保存批次，未确认批次不重放，手改�
   await expect(turns(reopened)).toHaveCount(1);
   await expect(record(reopened)).toContainText('已中断');
   await expect(record(reopened)).toContainText('先提交第一批');
-  await expect(turns(reopened).getByTestId('agent-tool')).toHaveCount(2);
+  const tools = turns(reopened).getByTestId('agent-tool');
+  await expect(tools.filter({ hasText: 'batch_design' })).toHaveCount(2);
+  await expect(tools).toHaveCount(4);
   await expect(stop(reopened)).toHaveCount(0);
   await evidence(reopened, '146-interrupted');
   await reopened.getByTestId('sidebar-tab-layers').click();

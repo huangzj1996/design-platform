@@ -84,7 +84,7 @@ test('逐次核对被拒批次、修正与重试，脱敏工具详情可重开�
   const { page, profile } = desktop;
   await page.getByTestId('home-create').click();
   const run = await agent.start(page, '添加登录卡片并核对修改');
-  const rejected = await run.call('batch_design', {
+  const rejected = await run.submit({
     batchId: 'missing-target',
     operations: [
       {

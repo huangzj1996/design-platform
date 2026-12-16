@@ -112,13 +112,14 @@ const builtins = [
   'request_user_input',
 ];
 const designTools = [
-  'batch_design',
   'batch_get',
+  'delegate_task',
   'get_editor_state',
   'get_schema',
   'get_screenshot',
   'get_variables',
   'inspect_layout',
+  'receive_results',
   'review_checkpoint',
   'search_elements',
   'snapshot_layout',

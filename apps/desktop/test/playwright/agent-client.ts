@@ -4,6 +4,7 @@ import { createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
+import type { Delegation } from '@design-ai/mcp-server';
 import type { Page } from '@playwright/test';
 import { ask, stop } from './agent-ui';
 import { expect, test as base } from './desktop';
@@ -73,12 +74,77 @@ async function connect(socket: Socket) {
   };
 }
 
-export type Round = Awaited<ReturnType<typeof connect>>;
+export type Instance = Awaited<ReturnType<typeof connect>>;
+type Ticket = { subtaskId: string; assignmentId: string; workerId: string };
+
+function coordinator(
+  parent: Instance,
+  take: (marker: string) => Promise<Instance>,
+) {
+  async function delegate(input: Delegation) {
+    const ticket = (await parent.read('delegate_task', input)) as Ticket;
+    return { ...ticket, worker: await take(ticket.assignmentId) };
+  }
+  // Existing sequential scenarios use one actual worker per drawing or repair phase.
+  async function drawing() {
+    const { topLevelElements } = (await parent.read()) as {
+      topLevelElements: { id: string; type: string }[];
+    };
+    return delegate({
+      task: '按需求绘制当前内容',
+      brief: '保留手动编辑，沿用本稿风格',
+      context: '读取最新稿件，再分批修改',
+      scope: {
+        elementIds: topLevelElements.map((e) => e.id),
+        frameIds: topLevelElements
+          .filter((e) => e.type === 'frame')
+          .map((e) => e.id),
+        insertAtRoot: true,
+      },
+    });
+  }
+  let pending: ReturnType<typeof drawing> | undefined;
+  async function worker() {
+    return (await (pending ??= drawing())).worker;
+  }
+  async function settle() {
+    if (!pending) return;
+    const { subtaskId, worker } = await pending;
+    worker.finish('已提交');
+    expect(await parent.read('receive_results', { subtaskId })).toMatchObject({
+      status: 'completed',
+    });
+    pending = undefined;
+    return worker;
+  }
+  return {
+    ...parent,
+    delegate,
+    settle,
+    async batch(batchId: string, operations: unknown[]) {
+      return (await worker()).batch(batchId, operations);
+    },
+    async submit(input: object) {
+      return (await worker()).call('batch_design', input);
+    },
+    async read(name?: string, args = {}) {
+      if (name === 'review_checkpoint') await settle();
+      return parent.read(name, args);
+    },
+    async finish(reply: string) {
+      await settle();
+      parent.finish(reply);
+    },
+  };
+}
+
+export type Round = ReturnType<typeof coordinator>;
 
 export const test = base.extend<{
   agent: {
     bin: string;
     readonly launches: number;
+    take(marker: string): Promise<Instance>;
     start(page: Page, prompt: string, viaKeyboard?: boolean): Promise<Round>;
   };
 }>({
@@ -87,11 +153,35 @@ export const test = base.extend<{
     const bin = await mkdtemp(path.join(tmpdir(), 'design-agent-'));
     const server = createServer();
     const sockets = new Set<Socket>();
-    const rounds: Round[] = [];
+    const rounds: Instance[] = [];
+    const ready: Instance[] = [];
+    const waiting: {
+      marker: string;
+      resolve: (round: Instance) => void;
+      reject: (error: unknown) => void;
+    }[] = [];
+    const take = (marker: string) => {
+      const index = ready.findIndex((round) => round.prompt.includes(marker));
+      if (index >= 0) return Promise.resolve(ready.splice(index, 1)[0]);
+      return new Promise<Instance>((resolve, reject) =>
+        waiting.push({ marker, resolve, reject }),
+      );
+    };
     let launches = 0;
     server.on('connection', (socket) => {
       launches++;
       sockets.add(socket);
+      void connect(socket).then(
+        (round) => {
+          rounds.push(round);
+          const index = waiting.findIndex((w) =>
+            round.prompt.includes(w.marker),
+          );
+          if (index >= 0) waiting.splice(index, 1)[0].resolve(round);
+          else ready.push(round);
+        },
+        (error) => waiting.shift()?.reject(error),
+      );
       socket.on('error', () => socket.destroy());
       socket.on('close', () => sockets.delete(socket));
     });
@@ -118,22 +208,21 @@ export const test = base.extend<{
         );
       await use({
         bin,
+        take,
         get launches() {
           return launches;
         },
         async start(page, prompt, viaKeyboard) {
-          const incoming = once(server, 'connection');
+          const incoming = take(prompt);
           if (viaKeyboard) {
             const input = page.getByRole('textbox', { name: '设计提示词' });
             await input.fill(prompt);
             await input.press('Enter');
           } else await ask(page, prompt);
           await expect(stop(page)).toBeVisible();
-          const [socket] = await incoming;
-          const round = await connect(socket);
-          rounds.push(round);
+          const round = await incoming;
           expect(round.prompt).toContain(prompt);
-          return round;
+          return coordinator(round, take);
         },
       });
     } finally {

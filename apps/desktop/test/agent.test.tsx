@@ -226,11 +226,17 @@ async function launch(
         async complete(reply: string) {
           await act(async () => run.finish({ status: 'completed', reply }));
         },
-        async submit(operations: unknown[]) {
+        async submit(operations: unknown[], assignmentId?: string) {
           const result = await receive({
             requestId: crypto.randomUUID(),
             command: 'batch-design',
-            payload: { ...binding, operations },
+            payload: {
+              ...binding,
+              operations,
+              assignment: assignmentId
+                ? { assignmentId, elementIds: ['button'] }
+                : undefined,
+            },
           });
           return 'batch' in result ? result.batch : result;
         },
@@ -970,4 +976,37 @@ it('跨对话分批删除重建同 ID 元素时只保留其他元素的属性前
   await follow.complete('已核对');
   expect(prompt).toContain('120 → 180');
   expect(prompt).not.toContain('110 → 200');
+});
+
+it('撤销迟到的子任务许可不会释放本轮写入权，接手者可以继续提交', async () => {
+  const app = await launch();
+  const run = app.send('调整登录按钮');
+  const confirm = vi
+    .spyOn(window.designAi!, 'confirmExternalWrite')
+    .mockReturnValueOnce(false);
+  await act(async () => {
+    expect(await run.submit(resize(200), 'old')).toMatchObject({
+      success: false,
+      error: { code: 'TASK_INACTIVE' },
+    });
+  });
+  expect(app.canPublish).toHaveBeenCalledWith({
+    ...run.input.binding,
+    assignmentId: 'old',
+  });
+  expect(confirm).toHaveBeenCalledWith({
+    ...run.input.binding,
+    assignmentId: 'old',
+  });
+  expect(app.width()).toBe(120);
+  expect(button('停止')).toBeEnabled();
+  await act(async () => {
+    expect(await run.submit(resize(180), 'new')).toMatchObject({
+      success: true,
+      revision: 1,
+    });
+  });
+  expect(app.width()).toBe(180);
+  await run.complete('已调整');
+  expect(screen.getByText('撤销')).toBeEnabled();
 });

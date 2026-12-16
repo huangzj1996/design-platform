@@ -58,7 +58,11 @@ export function registerAgentBatch(server: McpServer, agent: AgentGrant) {
         agent.batches.submit(
           {
             ...agent.task.session,
-            submit: (operations) => agent.review.submit(operations),
+            submit: (operations) =>
+              agent.review.submit(
+                operations,
+                agent.role === 'worker' ? agent : undefined,
+              ),
           },
           batch,
         ),

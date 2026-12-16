@@ -25,3 +25,15 @@ TLC 应报告 `No error has been found`。要复现旧许可导致的迟到写�
 | 历史       | [编辑器会话](../../../editor-core/src/session/editor-session.ts) 在任务结束时按净变化记录撤销。模型以 0 表示任务起点，每次提交在四种内容间循环，可回到起点。释放后检查一次撤销、重做以及无净变化的情况。                                                            |
 
 模型只跟踪一份设计稿、一个待修复问题和一次接手。证据是否完整、操作是否越界由输入表示。模型不验证几何计算、身份解析、文件别名或实际 IPC 时延，也不假设 Agent 必然自行结束。上面的源码测试补查真实请求、批次校验和撤权时序。
+
+## 同一写入任务内收回分派
+
+[AssignmentTurn.tla](./AssignmentTurn.tla) 用两个先后分派和同一个批次名，补充 ReviewTurn 对单次授权的检查。在本目录运行以下命令。
+
+```powershell
+java -Xmx512m -XX:+UseParallelGC -cp $env:TLA2TOOLS tlc2.TLC -workers 1 -fp 0 -seed 1 -config AssignmentTurn.cfg AssignmentTurn
+```
+
+- `Delegate` 和 `Revoke` 对应主进程的 Collaborators 分派与撤权，同轮共用编辑锁，两次分派可以使用同一名协作者。模型允许撤权时仍有旧许可在途，甚至在旧响应到达前交接。实现还会等已提交的结果确定再报告完成。
+- `Permit` 表示异步许可，`Publish` 同步确认分派仍有效并提交。把临时配置的 `ConfirmAssignment` 改成 FALSE 应违反 Authorized。渲染进程测试 `agent.test.tsx` 另查旧许可失效后，同一轮仍能继续提交。
+- 每次分派只跟踪一个产生净变化的批次，重发取缓存视为停顿，停止后直接切到手动编辑。净变化抵消及检查轮次由 ReviewTurn 覆盖。此模型不模拟几何、进程清理、并发调度或文件别名。

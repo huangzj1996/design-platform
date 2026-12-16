@@ -2,6 +2,7 @@ import type { DesignDocument } from '@design-ai/design-schema';
 import type {
   DesignOperationResponse,
   RepairScope,
+  AssignmentScope,
 } from '@design-ai/design-tools';
 
 export interface TaskInput {
@@ -17,6 +18,7 @@ export interface TaskSession {
   submit(
     operations: unknown[],
     repair?: RepairScope,
+    assignment?: AssignmentScope,
   ): Promise<DesignOperationResponse>;
   end(): Promise<void>;
 }

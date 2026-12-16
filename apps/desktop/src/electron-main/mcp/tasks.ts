@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { RepairScope } from '@design-ai/design-tools';
+import type { RepairScope, AssignmentScope } from '@design-ai/design-tools';
 import path from 'node:path';
 import { fileIdentity } from '../design-path';
 import { writeDeniedError } from '@design-ai/editor-core';
@@ -28,7 +28,7 @@ export class TaskBridge {
       binding: TaskBinding;
       owner: 'agent' | 'external';
       onFinish(reason?: string): void;
-      canPublish(): boolean;
+      canPublish(assignmentId?: string): boolean;
     }
   >();
 
@@ -93,7 +93,7 @@ export class TaskBridge {
       task.binding.documentId === binding.documentId &&
       task.binding.sessionId === binding.sessionId &&
       this.matches(binding) &&
-      task.canPublish()
+      task.canPublish(binding.assignmentId)
     );
   }
 
@@ -147,7 +147,7 @@ export class TaskBridge {
     binding: TaskBinding,
     revision: number,
     onFinish: (reason?: string) => void,
-    canPublish: () => boolean,
+    canPublish: (assignmentId?: string) => boolean,
   ) {
     if (
       this.sender !== sender ||
@@ -168,20 +168,26 @@ export class TaskBridge {
     binding: TaskBinding,
     revision: number,
     onFinish: (reason?: string) => void,
-    canPublish: () => boolean,
+    canPublish: (assignmentId?: string) => boolean,
   ) {
     const { taskId } = binding;
     const entry = { owner, binding, onFinish, canPublish };
     this.active.set(taskId, entry);
     return {
       revision,
-      submit: async (operations: unknown[], repair?: RepairScope) => {
+      submit: async (
+        operations: unknown[],
+        repair?: RepairScope,
+        assignment?: AssignmentScope,
+      ) => {
+        if (assignment && !canPublish(assignment.assignmentId))
+          throw new Error('TASK_INACTIVE');
         if (this.active.get(taskId) !== entry || !this.matches(binding))
           throw new Error('TASK_INACTIVE');
         const { batch } = await this.send(sender, {
           command: 'batch-design',
           requestId: randomUUID(),
-          payload: { ...binding, operations, repair },
+          payload: { ...binding, operations, repair, assignment },
         });
         if (!batch) throw new Error('TASK_INACTIVE');
         return batch;

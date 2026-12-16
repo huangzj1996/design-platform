@@ -9,6 +9,7 @@ import {
   invalidDocumentError,
   type DesignTaskInput,
   type RepairScope,
+  type AssignmentScope,
 } from '@design-ai/design-tools';
 import {
   createEditorSession,
@@ -270,7 +271,10 @@ type UpdateEditor = (update: (state: EditorState) => EditorState) => void;
 export function startEditorTask(
   input: DesignTaskInput,
   updateEditor: UpdateEditor,
-  beforePublish?: (signal: AbortSignal) => Promise<void>,
+  beforePublish?: (
+    signal: AbortSignal,
+    assignmentId?: string,
+  ) => Promise<void | boolean>,
   linkedSessions: EditorSession[] = [],
 ) {
   const { session } = input;
@@ -328,7 +332,8 @@ export function startEditorTask(
       ),
     {
       writer: task.writer,
-      beforePublish: beforePublish && (() => beforePublish(controller.signal)),
+      beforePublish:
+        beforePublish && ((id) => beforePublish(controller.signal, id)),
     },
   );
   return {
@@ -339,8 +344,12 @@ export function startEditorTask(
       return changed;
     },
     signal: controller.signal,
-    submit: (request: unknown, repair?: RepairScope) =>
-      submit(request, repair).catch((error: unknown) => {
+    submit: (
+      request: unknown,
+      repair?: RepairScope,
+      assignment?: AssignmentScope,
+    ) =>
+      submit(request, repair, assignment).catch((error: unknown) => {
         task.finish();
         throw error;
       }),

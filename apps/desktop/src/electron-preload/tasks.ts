@@ -2,6 +2,7 @@ import type { DesignDocument } from '@design-ai/design-schema';
 import type {
   DesignOperationResponse,
   RepairScope,
+  AssignmentScope,
 } from '@design-ai/design-tools';
 import type { TaskInput } from '@design-ai/mcp-server';
 import type { EditorSessionTarget } from './editor';
@@ -12,6 +13,7 @@ export const TASK_CAN_PUBLISH = 'design-ai:task-can-publish';
 
 export interface TaskBinding extends EditorSessionTarget {
   taskId: string;
+  assignmentId?: string;
 }
 
 // Begin may open a new tab. Timeout cleanup may precede its binding reply.
@@ -30,7 +32,11 @@ export type TaskRequest = {
   | { command: 'begin-task'; payload: BeginTaskPayload }
   | {
       command: 'batch-design';
-      payload: TaskBinding & { operations: unknown[]; repair?: RepairScope };
+      payload: TaskBinding & {
+        operations: unknown[];
+        repair?: RepairScope;
+        assignment?: AssignmentScope;
+      };
     }
   | { command: 'end-task'; payload: UnboundTask }
 );

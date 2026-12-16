@@ -307,7 +307,7 @@ test('三轮多批修复均需复查，第四次申请和迟到批次被拒，�
     expect(await run.batch('step' + n, ops)).toEqual(batch);
     expect(
       (
-        await run.call('batch_design', {
+        await run.submit({
           batchId: 'denied' + n,
           operations: [update(id, 50), update(root, 22)],
         })
@@ -320,10 +320,14 @@ test('三轮多批修复均需复查，第四次申请和迟到批次被拒，�
       elements: [{ y: 153 - n * 4 }],
     });
     await run.batch('adjust' + n, [update(id, 152 - n * 4)]);
+    expect(await run.batch('step' + n, ops)).toEqual(batch);
+    const previous = await run.settle();
     expect(
       await run.read(checkpoint, { action: 'recheck', round: n }),
     ).toMatchObject({ phase: 'recheck', remaining: 3 - n });
-    expect(await run.batch('step' + n, ops)).toEqual(batch);
+    await expect(previous!.batch('step' + n, ops)).rejects.toMatchObject({
+      data: { status: 401 },
+    });
     expect(
       (await run.call('batch_design', { batchId: 'late' + n, operations: ops }))
         .isError,
@@ -405,7 +409,7 @@ test('三页一处资源缺失，独立修复两页，跳过第三页和依赖�
   });
   expect(
     (
-      await run.call('batch_design', {
+      await run.submit({
         batchId: 'third',
         operations: [update(ids.button2, 100)],
       })

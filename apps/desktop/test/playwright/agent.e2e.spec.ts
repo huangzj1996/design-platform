@@ -1,4 +1,4 @@
-import { copyFile, readFile } from 'node:fs/promises';
+import { copyFile, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect } from './desktop';
@@ -88,13 +88,14 @@ test('按轮授权，后台查询不串稿，停止 A 后 B 继续提交，重�
   const a = await agent.start(page, '在 A 稿创建蓝色卡片');
   const tools = (await a.client.listTools()).tools;
   expect(tools.map((tool) => tool.name).sort()).toEqual([
-    'batch_design',
     'batch_get',
+    'delegate_task',
     'get_editor_state',
     'get_schema',
     'get_screenshot',
     'get_variables',
     'inspect_layout',
+    'receive_results',
     'review_checkpoint',
     'search_elements',
     'snapshot_layout',
@@ -236,7 +237,7 @@ test('分批创建登录卡片，失败整批拒绝，重试去重，读取后�
   await expect(width).toBeDisabled();
   await page.keyboard.press('Control+z');
   await expect(layer(page, id)).toBeVisible();
-  const rejected = await run.call('batch_design', {
+  const rejected = await run.submit({
     batchId: 'bad',
     operations: [text(id), update('missing', { name: '错误' })],
   });
@@ -316,7 +317,7 @@ test('中途停止与异常退出均保留已提交的卡片，下一轮可立�
   const { references } = await first.batch('one', [card()]);
   const rejectLateWrite = (run: Round) =>
     expect(
-      run.call('batch_design', {
+      run.submit({
         batchId: 'two',
         operations: [text(references.card, '迟到标题')],
       }),
@@ -508,4 +509,174 @@ test('按文字指定元素，单选和多选均不进入内置 Agent 查询', a
       })),
     });
   await evidence(page, '128-multi');
+});
+
+test('主智能体委派登录按钮改色，整批拒绝越界，完成或停止即撤权并整轮撤销', async ({
+  desktop: { page, projectDir },
+  agent,
+}, info) => {
+  await page.getByTestId('home-create').click();
+  const seed = await agent.start(page, '创建带标题的登录卡片');
+  const {
+    references: { button: id, title },
+  } = await seed.batch('card', [card(), text('@card'), button('@card')]);
+  await finish(page, seed, '已创建');
+  const prompt = '把登录按钮改成蓝色';
+  const request = {
+    task: '仅调整登录按钮填充',
+    brief: '使用品牌蓝 #185ADB',
+    context: '保留登录标题和圆角',
+    scope: { elementIds: [id] },
+  };
+  const count = agent.launches;
+  const run = await agent.start(page, prompt);
+  const edit = update(id, { fill: fill('#185ADB') });
+  const denied = await run.call('batch_design', {
+    batchId: 'direct',
+    operations: [edit],
+  });
+  expect(denied.structuredContent).toMatchObject({
+    success: false,
+    revision: 1,
+    error: { code: 'OUT_OF_EDIT_SCOPE' },
+  });
+  const { worker, subtaskId } = await run.delegate(request);
+  expect(agent.launches).toBe(count + 2);
+  for (const phrase of [
+    prompt,
+    request.task,
+    request.brief,
+    request.context,
+    id,
+  ])
+    expect(worker.prompt).toContain(phrase);
+  const tools = (await worker.client.listTools()).tools
+    .map((t) => t.name)
+    .sort();
+  expect(tools).toEqual([
+    'batch_design',
+    'batch_get',
+    'get_editor_state',
+    'get_schema',
+    'get_screenshot',
+    'get_variables',
+    'inspect_layout',
+    'search_elements',
+    'snapshot_layout',
+  ]);
+  for (const role of ['review_checkpoint', 'delegate_task', 'receive_results'])
+    await expect(worker.call(role)).rejects.toThrow(/not found/);
+  expect(
+    (await worker.call('get_editor_state', { documentId: 'other' })).isError,
+  ).toBe(true);
+  expect(
+    (
+      await worker.call('batch_design', {
+        batchId: 'forged',
+        scope: { elementIds: [title] },
+        operations: [edit],
+      })
+    ).isError,
+  ).toBe(true);
+  const read = () => worker.read('batch_get', { elementIds: [id, title] });
+  const before = await read();
+  expect(before).toMatchObject({
+    elements: [
+      { id, fill: fill('#485F79') },
+      { id: title, name: '标题' },
+    ],
+  });
+  const mixed = await worker.call('batch_design', {
+    batchId: 'mixed',
+    operations: [edit, update(title, { name: '越界' })],
+  });
+  expect(mixed.structuredContent).toMatchObject({
+    success: false,
+    revision: 1,
+    error: { code: 'OUT_OF_EDIT_SCOPE', operationIndex: 1 },
+  });
+  expect(await read()).toEqual(before);
+  const applied = await worker.batch('blue', [edit]);
+  expect(applied.revision).toBe(2);
+  const after = await read();
+  expect(after).toMatchObject({
+    elements: [
+      { id, fill: fill('#185ADB') },
+      { id: title, name: '标题' },
+    ],
+  });
+  await evidence(page, '178-blue');
+  worker.finish('已经改成品牌蓝。Bearer worker-secret');
+  const report = await run.read('receive_results', { subtaskId });
+  expect(report).toMatchObject({
+    status: 'completed',
+    reply: '已经改成品牌蓝。[已隐藏]',
+  });
+  expect(await worker.status()).toBe(401);
+  await expect(worker.batch('late', [edit])).rejects.toMatchObject({
+    data: { status: 401 },
+  });
+  expect(await run.read()).toMatchObject({ revision: 2 });
+  await finish(page, run, '已将登录按钮改为蓝色，标题未变');
+  await expect(record(page)).not.toContainText('worker-secret');
+  await writeFile(
+    info.outputPath('178-delegation.json'),
+    JSON.stringify(
+      {
+        tools,
+        direct: denied.structuredContent,
+        mixed: mixed.structuredContent,
+        applied,
+        before,
+        after,
+        report,
+      },
+      null,
+      2,
+    ),
+  );
+  const saved = async (color: string) => {
+    await page.keyboard.press('Control+s');
+    await expect
+      .poll(() => disk(projectDir))
+      .toMatchObject({
+        children: [
+          {
+            children: [
+              { id: title, name: '标题' },
+              { id, fill: fill(color) },
+            ],
+          },
+        ],
+      });
+  };
+  await page.keyboard.press('Control+z');
+  await saved('#485F79');
+  await evidence(page, '178-undo');
+  await page.keyboard.press('Control+Shift+z');
+  await saved('#185ADB');
+  const next = await agent.start(page, '再调整登录按钮的宽度');
+  const second = await next.delegate({ ...request, task: '将宽度改成 250' });
+  await second.worker.batch('size', [update(id, { width: 250 })]);
+  await page.getByTestId('sidebar-tab-layers').click();
+  await layer(page, id).locator('.layer-row').first().click();
+  const width = page.getByTestId('property-width');
+  await expect(width).toHaveValue('250');
+  await expect(width).toBeDisabled();
+  await stop(page).click();
+  await expect(width).toBeEnabled();
+  await width.fill('245');
+  await width.press('Enter');
+  await expect.poll(second.worker.status).toBe(401);
+  expect(await next.status()).toBe(401);
+  await expect(
+    second.worker.batch('late', [update(id, { width: 240 })]),
+  ).rejects.toMatchObject({ data: { status: 401 } });
+  await expect(width).toHaveValue('245');
+  await evidence(page, '178-manual');
+  await page.getByTestId('sidebar-tab-layers').click();
+  await page.keyboard.press('Control+z');
+  await expect(width).toHaveValue('250');
+  await page.keyboard.press('Control+z');
+  await expect(width).toHaveValue('272');
 });

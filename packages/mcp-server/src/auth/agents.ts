@@ -1,4 +1,6 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import type { AssignmentScope } from '@design-ai/design-tools';
+import type { Delegation } from '../tools/collaboration';
 import type { CommittedSnapshot } from '../contracts/editor';
 import type { TaskSession } from '../contracts/tasks';
 import { TaskBatches } from '../tasks/batches';
@@ -21,7 +23,19 @@ export type AgentToolCall = {
 );
 
 /** The editor owns the lock and idle deadline for this exact session. */
+export type IssueWorker = (
+  scope: AssignmentScope,
+  hooks: Pick<AgentTask, 'isActive' | 'onActivity' | 'onTool'>,
+) => { token: string; revoke(): Promise<void> };
+
+export interface Collaboration {
+  delegate(input: Delegation, issue: IssueWorker): Record<string, unknown>;
+  receive(subtaskId: string, waitMs?: number): Promise<Record<string, unknown>>;
+  busy(): boolean;
+}
+
 export interface AgentTask {
+  collaboration?: Collaboration;
   taskId: string;
   session: TaskSession;
   read(): Promise<Omit<CommittedSnapshot, 'selection'> & { filePath: string }>;
@@ -35,7 +49,11 @@ export type AgentGrant = {
   task: AgentTask;
   review: TaskReview;
   isActive(): boolean;
-} & ({ role: 'coordinator' } | { role: 'designer'; batches: TaskBatches });
+} & (
+  | { role: 'coordinator'; issueWorker: IssueWorker }
+  | { role: 'designer'; batches: TaskBatches }
+  | { role: 'worker'; batches: TaskBatches; scope: AssignmentScope }
+);
 
 export class AgentAccess {
   private readonly grants = new Map<string, AgentGrant>();
@@ -48,22 +66,51 @@ export class AgentAccess {
     const token = randomBytes(32).toString('base64url');
     const isActive = () => this.grants.has(token) && task.isActive();
     const review = new TaskReview(task, isActive);
+    const children = new Set<string>();
+    const issueWorker: IssueWorker = (scope, hooks) => {
+      if (!isActive() || !task.collaboration || review.readOnly)
+        throw new Error('TASK_INACTIVE');
+      const key = randomBytes(32).toString('base64url');
+      const active = () =>
+        this.grants.has(key) && isActive() && hooks.isActive();
+      this.grants.set(key, {
+        task: { ...task, collaboration: undefined, ...hooks, isActive: active },
+        role: 'worker',
+        scope,
+        review,
+        batches: new TaskBatches(),
+        isActive: active,
+      });
+      children.add(key);
+      return {
+        token: key,
+        revoke: () => {
+          this.grants.delete(key);
+          children.delete(key);
+          // A batch may already be published but still awaiting its IPC response.
+          return review.settled();
+        },
+      };
+    };
     const grant: AgentGrant = {
       task,
       isActive,
       review,
-      ...(review.readOnly
-        ? { role: 'coordinator' }
+      ...(review.readOnly || task.collaboration
+        ? { role: 'coordinator', issueWorker }
         : { role: 'designer', batches: new TaskBatches() }),
     };
     this.grants.set(token, grant);
     return {
       token,
       role: grant.role,
+      readOnly: review.readOnly,
       report: () => review.report(),
       rememberUnfinished: review.rememberUnfinished.bind(review),
       revoke: () => {
         this.grants.delete(token);
+        for (const key of children) this.grants.delete(key);
+        children.clear();
       },
     };
   }

@@ -1,6 +1,10 @@
 export type { ElementInput } from '@design-ai/design-schema';
 export type { ElementProperties } from './element';
-export { applyDesignOperationBatch, type RepairScope } from './batch';
+export {
+  applyDesignOperationBatch,
+  type RepairScope,
+  type AssignmentScope,
+} from './batch';
 export { createDesignBatchSubmitter, type ActiveTaskLookup } from './submit';
 export {
   bindDesignTask,

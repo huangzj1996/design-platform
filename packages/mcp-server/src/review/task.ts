@@ -3,7 +3,9 @@ import {
   designOperationFailure,
   type RepairScope,
 } from '@design-ai/design-tools';
-import type { AgentTask } from '../auth/agents';
+import { findElementLocation } from '@design-ai/editor-core';
+import type { Delegation } from '../tools/collaboration';
+import type { AgentTask, AgentGrant, IssueWorker } from '../auth/agents';
 import type { Checkpoint, ReviewIssue } from '../tools/review';
 import { documentVersion } from '../tools/version';
 import { reviewIntent, repairLimit } from './intent';
@@ -118,8 +120,46 @@ export class TaskReview {
     return [...this.phase.pending];
   }
 
-  submit(operations: unknown[]) {
+  settled() {
+    return this.queue;
+  }
+
+  delegate(input: Delegation, issue: IssueWorker) {
     return this.serialize(async () => {
+      const { scope } = input;
+      const { collaboration } = this.task;
+      if (
+        !collaboration ||
+        this.readOnly ||
+        !['design', 'repair'].includes(this.phase.kind)
+      )
+        throw new Error('当前阶段不能分派');
+      if (
+        !scope.elementIds?.length &&
+        !scope.frameIds?.length &&
+        !scope.insertAtRoot
+      )
+        throw new Error('请指定子任务编辑范围');
+      const { document } = await this.task.read();
+      if (!this.active()) throw new Error('TASK_INACTIVE');
+      for (const id of scope.elementIds ?? []) {
+        if (!findElementLocation(document, id))
+          throw new Error('目标元素不存在');
+      }
+      for (const id of scope.frameIds ?? []) {
+        if (findElementLocation(document, id)?.element.type !== 'frame')
+          throw new Error('请指定有效的区域画框');
+      }
+      return collaboration.delegate(input, issue);
+    });
+  }
+
+  submit(
+    operations: unknown[],
+    worker?: Extract<AgentGrant, { role: 'worker' }>,
+  ) {
+    return this.serialize(async () => {
+      if (worker && !worker.isActive()) throw new Error('TASK_INACTIVE');
       const state = this.phase;
       if (
         this.intent.readOnly ||
@@ -132,7 +172,11 @@ export class TaskReview {
         });
       }
       const permission = state.kind === 'repair' ? state.permission : undefined;
-      const result = await this.task.session.submit(operations, permission);
+      const result = await this.task.session.submit(
+        operations,
+        permission,
+        worker?.scope,
+      );
       if (result.success) {
         if (permission) permission.revision = result.revision;
         if (affectsLayout(operations)) this.needsCheck = true;
@@ -144,6 +188,8 @@ export class TaskReview {
   checkpoint(input: Checkpoint) {
     return this.serialize(async () => {
       const { action, round } = input;
+      if (this.task.collaboration?.busy())
+        throw new Error('请等待所有协作者完成提交');
       const state = this.phase;
       if (
         state.kind === 'done' ||

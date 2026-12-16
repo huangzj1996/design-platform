@@ -39,14 +39,19 @@ export function useMcpTasks(
         ...(external && { target: binding }),
         maxCreatedPerBatch: 500,
       },
-      async () => {
+      async (_, assignmentId) => {
         const api = window.designAi;
+        const permission = assignmentId
+          ? { ...binding, assignmentId }
+          : binding;
         if (
           !api ||
-          !(await api.canPublishTask(binding)) ||
-          !api.confirmExternalWrite(binding)
-        )
+          !(await api.canPublishTask(permission)) ||
+          !api.confirmExternalWrite(permission)
+        ) {
+          if (assignmentId) return false;
           throw new Error('TASK_INACTIVE');
+        }
       },
     );
     if (!task.ok) return task;
@@ -109,6 +114,7 @@ export function useMcpTasks(
           const batch = await entry.task.submit(
             { operations: payload.operations },
             payload.repair,
+            payload.assignment,
           );
           return { binding: entry.binding, revision: batch.revision, batch };
         }

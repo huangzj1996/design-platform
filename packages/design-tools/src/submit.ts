@@ -1,5 +1,10 @@
 import type { EditorSnapshot } from '@design-ai/editor-core';
-import { prepareBatch, publishBatch, type RepairScope } from './batch';
+import {
+  prepareBatch,
+  publishBatch,
+  type RepairScope,
+  type AssignmentScope,
+} from './batch';
 import { validateDesignOperationRequest } from './request';
 import { designOperationFailure } from './response';
 import { invalidReference, type DesignTaskBinding } from './scope';
@@ -19,7 +24,7 @@ export function createDesignBatchSubmitter(
     beforePublish,
   }: {
     writer?: symbol;
-    beforePublish?: () => Promise<void>;
+    beforePublish?: (assignmentId?: string) => Promise<void | boolean>;
   } = {},
 ) {
   const { windowId, sessionId, taskId, scope, session, bodyReferences } =
@@ -46,7 +51,27 @@ export function createDesignBatchSubmitter(
   let queue = Promise.resolve();
   let authorized:
     { round: number; identities: Map<string, symbol | undefined> } | undefined;
-  return (input: unknown, repair?: RepairScope) => {
+  const assignments = new Map<
+    string,
+    { direct: Map<string, symbol>; frames: Map<string, symbol> }
+  >();
+  const bindIds = (ids: string[] = []) => {
+    const bound = new Map<string, symbol>();
+    for (const id of ids) {
+      const identity = session.elementIdentity(id);
+      if (identity) bound.set(id, identity);
+    }
+    return bound;
+  };
+  const liveIds = (ids: Map<string, symbol>) =>
+    [...ids]
+      .filter(([id, identity]) => session.elementIdentity(id) === identity)
+      .map(([id]) => id);
+  return (
+    input: unknown,
+    repair?: RepairScope,
+    assignment?: AssignmentScope,
+  ) => {
     const parsed = validateDesignOperationRequest(input);
     const result = queue
       .then(() => {
@@ -91,18 +116,36 @@ export function createDesignBatchSubmitter(
             ),
           };
         }
+        if (assignment) {
+          const { assignmentId } = assignment;
+          let bound = assignments.get(assignmentId);
+          if (!bound) {
+            bound = {
+              direct: bindIds(assignment.elementIds),
+              frames: bindIds(assignment.frameIds),
+            };
+            assignments.set(assignmentId, bound);
+          }
+          assignment = {
+            ...assignment,
+            elementIds: liveIds(bound.direct),
+            frameIds: liveIds(bound.frames),
+          };
+        }
         return prepareBatch(
           session.getSnapshot(),
           parsed,
           roots,
           binding.maxCreatedPerBatch,
           repair,
+          assignment,
         );
       })
       .then(async (batch) => {
         if (!('success' in batch) && beforePublish && isActive()) {
           try {
-            await beforePublish();
+            if ((await beforePublish(assignment?.assignmentId)) === false)
+              return inactive(batch.revision);
           } catch (error) {
             if (!isActive()) return inactive(batch.revision);
             throw error;
@@ -112,6 +155,15 @@ export function createDesignBatchSubmitter(
         if ('success' in batch) return batch;
         const response = publishBatch(session, batch, writer);
         if (response.success && response.revision !== batch.revision) {
+          if (assignment) {
+            const bound = assignments.get(assignment.assignmentId)!;
+            for (const id of batch.fresh) {
+              const identity = session.elementIdentity(id);
+              if (!identity) continue;
+              bound.direct.set(id, identity);
+              bound.frames.set(id, identity);
+            }
+          }
           onCommit?.(session.getSnapshot());
         }
         return response;

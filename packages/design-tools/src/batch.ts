@@ -112,10 +112,19 @@ function retainedRanks(
 
 interface Candidate {
   sources: BatchSources;
+  fresh: Set<string>;
   document: DesignDocument;
   revision: number;
   references: Record<string, string>;
   summary: DesignOperationSummary;
+}
+
+/** Only the host supplies this scope. A frame grants its interior, not its own properties. */
+export interface AssignmentScope {
+  assignmentId: string;
+  elementIds?: string[];
+  frameIds?: string[];
+  insertAtRoot?: boolean;
 }
 
 export interface RepairScope {
@@ -142,6 +151,7 @@ export function prepareBatch(
   roots: ReadonlySet<string> | 'document' = 'document',
   maxCreated = Infinity,
   repair?: RepairScope,
+  assignment?: AssignmentScope,
 ): Candidate | DesignOperationResponse {
   if (!parsed.ok) return designOperationFailure(revision, parsed.error);
   if (repair && repair.revision !== revision)
@@ -151,6 +161,15 @@ export function prepareBatch(
     });
   const approved = repair && new Set(repair.elementIds);
 
+  const fresh = new Set<string>();
+  const direct = new Set(assignment?.elementIds);
+  const frames = new Set(assignment?.frameIds);
+  function assigned(id: string | null, parent: boolean) {
+    if (!assignment) return true;
+    if (id === null) return !!assignment.insertAtRoot;
+    if (fresh.has(id) || (!parent && direct.has(id))) return true;
+    return (parent || !frames.has(id)) && canWrite(candidate, frames, id);
+  }
   const references = new Map<string, string>();
   const sources = new BatchSources();
   const allocate = createElementIdAllocator(document);
@@ -158,7 +177,9 @@ export function prepareBatch(
   function newId(type: DesignElement['type']) {
     if (allocated >= maxCreated) return undefined;
     allocated++;
-    return allocate(type);
+    const id = allocate(type);
+    fresh.add(id);
+    return id;
   }
   const touched = new Set<string>();
   const moved = new Set<string>();
@@ -236,6 +257,7 @@ export function prepareBatch(
         writes &&
         (location || id === null) &&
         (!canWrite(candidate, roots, location?.element.id ?? null) ||
+          !assigned(location?.element.id ?? null, field === 'parentId') ||
           (approved && (!location || !approved.has(location.element.id))))
       ) {
         return {
@@ -311,24 +333,27 @@ export function prepareBatch(
       }
       const { element, siblings, index } = location;
       if (
-        approved &&
+        (approved || assignment) &&
         operation.type !== 'update' &&
         operation.type !== 'copy'
       ) {
         const descendants = [element];
         for (const node of descendants) {
-          if (!approved.has(node.id))
+          if ((approved && !approved.has(node.id)) || !assigned(node.id, false))
             return fail('OUT_OF_EDIT_SCOPE', 'id', '未批准改动后代 ' + node.id);
           if (node.type === 'frame' && node.children)
             descendants.push(...node.children);
         }
         if (operation.type !== 'replace') {
           const parent = findElementParent(candidate, element.id);
-          if (parent && !approved.has(parent.id))
+          if (
+            !assigned(parent?.id ?? null, true) ||
+            (parent && approved && !approved.has(parent.id))
+          )
             return fail(
               'OUT_OF_EDIT_SCOPE',
               'id',
-              '未批准改动原父级 ' + parent.id,
+              '未批准改动原父级 ' + (parent?.id ?? '顶层'),
             );
         }
       }
@@ -482,7 +507,14 @@ export function prepareBatch(
   const ids = Object.fromEntries(
     [...references].filter(([, id]) => final.has(id)),
   );
-  return { document: candidate, revision, references: ids, summary, sources };
+  return {
+    document: candidate,
+    revision,
+    references: ids,
+    summary,
+    sources,
+    fresh,
+  };
 }
 
 export function publishBatch(

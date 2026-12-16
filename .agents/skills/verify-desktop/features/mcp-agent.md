@@ -7,6 +7,7 @@
 - `mcp-access` 授权、只读和读写、撤权、内部与外部访问。
 - `mcp-batch` 外部客户端分批创建、失败回滚、重试和桌面接手。
 - `mcp-lock` 同稿互斥、不同路径和不同稿件、停止与旧任务迟到。
+- `agent-delegate` 主智能体分派按钮改色，协作者按范围整批提交，撤权后手动接管。
 - `agent-edit` 发送提示词、查看运行记录、停止、失败后重发。
 - `agent-conversation` 输入与复制、切换和管理对话、独立草稿、跨稿运行与阅读位置。
 - `agent-history` 分页与重启恢复、异常中断、实际属性前值与连续追问。
@@ -36,7 +37,7 @@ Preconditions:
 
 - 使用隔离项目、动态端口和仅本轮有效的测试凭据。常规回归用[可控 Codex 进程](../../../../apps/desktop/test/playwright/agent-client.ts)替代模型，保留真实窗口、写入任务与本机 MCP。真实模型与回环端点的命令见 [M5 桌面测试指南](../../../../docs/desktop-testing.md#m5-页面生成与续改)。
 
-- **原生指南。** 用 `agent-skill.e2e.spec.ts` 在开发构建、无指南对照和 Forge 成品分别发送创建、查询、局部修改。查看脱敏请求，区分目录、显式引用和独立正文，核对两份指南全文、十个设计工具、其他服务零请求，并确认模型请求中的实际图片和工具预览逐字节相同。
+- **原生指南。** 用 `agent-skill.e2e.spec.ts` 在开发构建、无指南对照和 Forge 成品分别发送创建、查询、局部修改。查看脱敏请求，区分目录、显式引用和独立正文，核对两份指南全文、主智能体的设计工具清单、其他服务零请求，并确认模型请求中的实际图片和工具预览逐字节相同。
 - **空白稿生成。** 用 `agent-design-live.e2e.spec.ts` 对照三类需求。检查每组 `.request.json`、截图、原生稿和重开稿。用 `agent-handoff-live.e2e.spec.ts` 实改客户记录、按钮和间距，拉长手机规格检查换行与购买操作下移，分别修改官网标题和主操作。加列前后在首条记录输入长客户名，检查列对齐、下一行顺延、分页文字仍在页面内。放大 CRM 顶栏，检查帮助图标的圆弧在图标内。
 - **同稿新增。** 用 `agent-pages-live.e2e.spec.ts` 手改客户页宽度后新增订单页。检查 `156-01` 至 `156-08` 的坐标、变量绑定、撤销重做和重开。指定深色平板版只改变新页。沿用未指明的版本时核对澄清问题和整稿不变。
 - **接手续改。** 在没有负责人列的生成稿中手改标题，再用 `agent-handoff-live.e2e.spec.ts` 加列，核对各行、原数据和标题。对照 `crm-undo`、`crm-redo` 和 `crm-reopen`。重开后查询、查看别的图层、仅改原按钮。用 `agent.e2e.spec.ts` 检查停止和失败后迟到批次返回 401，查询和无净变化后还能撤销及两次重做，对照 `157-*`。
@@ -48,6 +49,7 @@ Preconditions:
 - **对话恢复。** 在首条进度到达前用标签栏停止，检查原对话和新对话都能发送。保存一批修改再重载窗口，应显示「已中断」，新任务还能读到已保存的元素。后台任务结束后打开历史，核对排序与重启后一致，当前草稿不丢字。
 - **属性前值。** 在另一对话中分批删除并重建相同 ID 的矩形，再回原对话追问。检查发给模型的上下文中已去掉旧矩形的宽度变化，同时保留未删除按钮的宽度变化。补测整轮撤销与重做，运行 `pnpm exec vitest run apps/desktop/test/agent.test.tsx apps/desktop/test/conversation-store.test.ts packages/editor-core/test/editor-session.test.ts`。
 - **长对话。** 连发超过 20 轮，回到第一轮，再新建对话并切回。第一轮仍在视口中。用 `design token: brand.primary，标题不变` 作为草稿，重启后核对原文。
+- **委派改色。** 运行 `node .agents/skills/verify-desktop/scripts/run.mjs agent.e2e.spec.ts -g '主智能体委派'`。创建登录卡片后发送「把登录按钮改成蓝色」。核对两个独立进程、主智能体不能直接改稿、协作者无法启动检查或扩大权限。对照 `178-delegation.json`、`178-blue.png` 与 `178-undo.png`，确认夹带标题被整批拒绝、仅按钮改色、一次撤销恢复原色。下一轮改宽度后停止，手动改为 245，核对旧凭据返回 401 及 `178-manual.png`。
 - **内置编辑。** `node .agents/skills/verify-desktop/scripts/run.mjs agent.e2e.spec.ts agent-save.e2e.spec.ts`。用 `page.getByRole('textbox', { name: '设计提示词' })` 和「发送提示词」发起一轮。在「Codex 运行记录」对照失败批次与修正操作。停止并重发后旧凭据返回 401，已提交的卡片保留，失败后再编辑可保存新标题。对照 `screenshots/130-rejected.png`、`130-fixed.png`、`133-failed.png` 和 `133-retry.png`。
 - **对话与任务。** `node .agents/skills/verify-desktop/scripts/run.mjs agent-conversations.e2e.spec.ts mcp-tasks.e2e.spec.ts`。多选子元素，对照内部和外部实时读稿、撤销与恢复颜色。由图层发送，切换对话与稿件，核对计数从 2 到 1 再隐藏。检查目录联接、硬链接和撤权。异常退出重开后只保留确认保存的批次，原轮显示「已中断」，新一轮使用手动修改后的稿件。查看 `138-selection.png`、`146-interrupted.png`、`147-history.png`、`148-draft.png`、`149-parallel.png`。
 - **输入与阅读。** `node .agents/skills/verify-desktop/scripts/run.mjs agent-reading.e2e.spec.ts`。输入中文、换行、预写下轮需求。将不透明度填成 130 后发送应留在图层面板，改成 80 再发送。核对八行高度、复制原文、外部图片请求、回到最新、重开后分页及上下文边界。查看 `139-reading.png`、`140-input.png`、`148-refused.png`、`141-markdown.png`、`143-history.png`。
