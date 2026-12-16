@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Delegation } from '@design-ai/mcp-server';
 import { expect } from './desktop';
-import { test } from './agent-client';
+import { test, type Round } from './agent-client';
 import { evidence, stop } from './agent-ui';
 import { connectClient, enableAccess, grantDirectory } from './mcp-client';
 
@@ -241,6 +241,119 @@ test('活动分派独占新增画框，结束后允许再分派，父级与后�
   await expect.poll(nav.worker.status).toBe(401);
 });
 
+async function draw(run: Round, name: string) {
+  const workers = await Promise.all(
+    Array.from({ length: 5 }, (_, i) =>
+      run.delegate({
+        task: name + '模块' + i,
+        brief: '同一字号，模块间隔 8',
+        context: '按编号从上到下',
+        scope: { insertAtRoot: true },
+      }),
+    ),
+  );
+  expect(new Set(workers.map((w) => w.workerId)).size).toBe(5);
+  return { run, workers };
+}
+
+test('Agent 标签只显示当前稿的执行人数，后台完成、切换对话和主智能体检查时不串稿', async ({
+  desktop: { page },
+  agent,
+}, info) => {
+  const tabs = page.getByTestId('tab-bar').getByRole('tab');
+  const count = page
+    .getByTestId('sidebar-tab-agent')
+    .getByTestId('agent-running-count');
+  const progress = page.getByTestId('agent-subtasks');
+  await page.getByTestId('home-create').click();
+  const a = await draw(await agent.start(page, '绘制客户页五个模块'), '客户');
+  await expect(count).toHaveText('5');
+  await page.getByTestId('tab-create').click();
+  await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
+  await expect(count).toHaveCount(0);
+  const b = await draw(await agent.start(page, '绘制订单页五个模块'), '订单');
+  await expect(count).toHaveText('5');
+  await page
+    .getByRole('combobox', { name: '协作者人数上限' })
+    .selectOption('1');
+  await expect(count).toHaveText('5');
+  await expect(progress).toContainText('已完成 0/5');
+  await evidence(page, '184-orders-five');
+  await tabs.nth(1).click();
+  await expect(count).toHaveText('5');
+
+  const finishModule = async (i: number) => {
+    const { worker, subtaskId } = b.workers[i];
+    const title = label(
+      '',
+      ['订单编号', '客户名称', '下单时间', '金额', '状态'][i],
+    );
+    const batch = await worker.batch('module', [
+      {
+        ...title,
+        parentId: null,
+        element: { ...title.element, y: 12 + i * 32 },
+      },
+    ]);
+    worker.finish('已绘制' + title.element.name);
+    const result = await b.run.read('receive_results', { subtaskId });
+    expect(result).toMatchObject({ status: 'completed' });
+    return { batch, result };
+  };
+  const modules = [];
+  for (const i of [0, 1, 2]) modules.push(await finishModule(i));
+  await expect(count).toHaveText('5');
+  await expect(progress).toContainText('已完成 0/5');
+  await evidence(page, '184-customers-five');
+  await tabs.nth(2).click();
+  await expect(count).toHaveText('2');
+  await expect(count).toHaveAccessibleName('2 名协作者正在执行子任务');
+  await expect(progress).toContainText('已完成 3/5');
+  await evidence(page, '184-orders-two');
+  await page.getByRole('button', { name: '新建对话' }).click();
+  await expect(page.getByTestId('agent-title')).toHaveText('新对话');
+  await expect(count).toHaveText('2');
+  await expect(progress).toHaveCount(0);
+  modules.push(await finishModule(3));
+  await expect(count).toHaveText('1');
+  await page.getByRole('button', { name: '返回运行中的对话' }).click();
+  await expect(progress).toContainText('已完成 4/5');
+  modules.push(await finishModule(4));
+  await expect(count).toHaveCount(0);
+  const review = await b.run.read('review_checkpoint', {
+    action: 'start',
+    mode: 'check',
+    scope: 'conversation',
+  });
+  expect(review).toMatchObject({
+    phase: 'check',
+    mayRepair: false,
+    revision: 5,
+  });
+  await expect(stop(page)).toBeVisible();
+  await expect(count).toHaveCount(0);
+  await expect(progress).toContainText('已完成 5/5');
+  await evidence(page, '184-orders-check');
+  await tabs.nth(1).click();
+  await expect(count).toHaveText('5');
+  await b.run.finish('订单模块绘制结束');
+  await expect.poll(b.run.status).toBe(401);
+  await expect(count).toHaveText('5');
+  await stop(page).click();
+  await expect(count).toHaveCount(0);
+  for (const { worker } of a.workers)
+    await expect.poll(worker.status).toBe(401);
+  await tabs.nth(2).click();
+  await expect(stop(page)).toBeHidden();
+  await expect(count).toHaveCount(0);
+  await tabs.nth(1).click();
+  await expect(count).toHaveCount(0);
+  await writeFile(
+    info.outputPath('184-tools.json'),
+    JSON.stringify({ modules, review }, null, 2),
+  );
+});
+
 test('两份稿可各有五名协作者，外部客户端不能抢锁，停止一稿后另一稿仍能提交', async ({
   desktop: { page },
   agent,
@@ -250,23 +363,11 @@ test('两份稿可各有五名协作者，外部客户端不能抢锁，停止�
   await settings.getByRole('button', { name: '关闭设置' }).click();
   const client = await connectClient(address, token);
   try {
-    const draw = async (name: string) => {
-      const run = await agent.start(page, '在' + name + '稿绘制五个独立模块');
-      const workers = await Promise.all(
-        Array.from({ length: 5 }, (_, i) =>
-          run.delegate({
-            task: name + '模块' + i,
-            brief: '同一字号，模块间隔 8',
-            context: '按编号从上到下',
-            scope: { insertAtRoot: true },
-          }),
-        ),
-      );
-      expect(new Set(workers.map((w) => w.workerId)).size).toBe(5);
-      return { run, workers };
-    };
     await page.getByTestId('home-create').click();
-    const a = await draw('客户');
+    const a = await draw(
+      await agent.start(page, '在客户稿绘制五个独立模块'),
+      '客户',
+    );
     const documents = await client.callTool({
       name: 'search_documents',
       arguments: {},
@@ -283,7 +384,10 @@ test('两份稿可各有五名协作者，外部客户端不能抢锁，停止�
     await page.getByTestId('tab-create').click();
     const tabs = page.getByTestId('tab-bar').getByRole('tab');
     await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
-    const b = await draw('订单');
+    const b = await draw(
+      await agent.start(page, '在订单稿绘制五个独立模块'),
+      '订单',
+    );
     const create = (name: string) => ({ ...label('', name), parentId: null });
     await a.workers[4].worker.batch('module', [create('客户编号')]);
     expect(await b.workers[4].worker.read()).toMatchObject({
@@ -299,6 +403,7 @@ test('两份稿可各有五名协作者，外部客户端不能抢锁，停止�
       await expect.poll(worker.status).toBe(401);
     const external = await begin();
     expect(external.isError).toBeFalsy();
+    await expect(page.getByTestId('agent-running-count')).toHaveCount(0);
     const { taskId } = external.structuredContent as { taskId: string };
     await client.callTool({ name: 'end_task', arguments: { taskId } });
     await b.workers[4].worker.batch('module', [create('订单编号')]);

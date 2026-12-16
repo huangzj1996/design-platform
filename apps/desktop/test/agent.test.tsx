@@ -23,7 +23,11 @@ import type {
   DesignAiApi,
 } from '../src/electron-preload/contract';
 import { App, type StartLocalTask } from '../src/electron-render/App';
-import { publicPrompt } from '../src/electron-preload/conversations';
+import {
+  publicPrompt,
+  type AttemptEvent,
+  type TurnEvent,
+} from '../src/electron-preload/conversations';
 import { ConversationStore } from '../src/electron-main/conversation-store';
 import {
   changesBetween,
@@ -213,24 +217,29 @@ async function launch(
       expect(runs.at(-1)?.input.prompt).toBe(prompt);
       const run = runs.at(-1)!;
       const { binding } = run.input;
+      function emit(event: TurnEvent | { type: 'phase'; text: string }) {
+        if (event.type !== 'phase') store?.event(binding.taskId, event);
+        act(() =>
+          listeners.forEach((listener) => listener({ ...event, binding })),
+        );
+      }
       return {
         ...run,
+        emit,
         progress(
           type: Exclude<AgentProgress['type'], 'attempt' | 'subtask'>,
           text: string,
         ) {
-          const event: AgentProgress =
+          emit(
             type === 'tool'
               ? {
-                  binding,
                   type,
                   text,
                   id: crypto.randomUUID(),
                   status: 'completed',
                 }
-              : { binding, type, text };
-          if (event.type !== 'phase') store?.event(binding.taskId, event);
-          act(() => listeners.forEach((listener) => listener(event)));
+              : { type, text },
+          );
         },
         async complete(reply: string) {
           await act(async () => run.finish({ status: 'completed', reply }));
@@ -516,11 +525,27 @@ it('停止时撤销未发布的批次并立即重发，旧进度、清理和答�
   expect(record()).toHaveTextContent('新宽度为 240');
 });
 
+function attempt(subtaskId: string, workerId: string): AttemptEvent {
+  return {
+    type: 'attempt',
+    subtaskId,
+    text: subtaskId,
+    workerId,
+    assignmentId: crypto.randomUUID(),
+    startedAt: Date.now(),
+    status: 'running',
+  };
+}
+
 it('两稿并行，前后台进度分别显示，关闭后台稿仅停止对应任务', async () => {
   const app = await launch();
   const first = app.send('A 的需求');
+  first.emit(attempt('导航', 'one'));
   await app.open('B.json');
   const second = app.send('B 的需求');
+  expect(screen.queryByTestId('agent-running-count')).not.toBeInTheDocument();
+  second.emit(attempt('列表', 'one'));
+  second.emit(attempt('分页', 'two'));
   expect(screen.getByTestId('agent-running-count')).toHaveTextContent('2');
   first.progress('message', '查看 A 稿');
   second.progress('message', '查看 B 稿');
@@ -528,6 +553,7 @@ it('两稿并行，前后台进度分别显示，关闭后台稿仅停止对应�
   expect(record()).not.toHaveTextContent('查看 A 稿');
   await act(async () => screen.getByRole('tab', { name: 'A.json' }).click());
   expect(record()).toHaveTextContent('查看 A 稿');
+  expect(screen.getByTestId('agent-running-count')).toHaveTextContent('1');
   await act(async () => button('关闭 B.json').click());
   expect(screen.getByTestId('agent-running-count')).toHaveTextContent('1');
   expect(app.stop).toHaveBeenCalledExactlyOnceWith(second.input.binding);
@@ -537,6 +563,50 @@ it('两稿并行，前后台进度分别显示，关闭后台稿仅停止对应�
   expect(screen.queryByTestId('agent-running-count')).not.toBeInTheDocument();
   expect(record()).toHaveTextContent('A 已完成');
   expect(record()).not.toHaveTextContent('B 已关闭');
+});
+
+it('Agent 标签不计排队、暂停和待重试的工作，过期进度不会恢复人数', async () => {
+  const app = await launch();
+  const run = app.send('绘制订单页');
+  const count = () => screen.queryByTestId('agent-running-count');
+  const list = attempt('订单列表', 'one');
+  const queued = {
+    type: 'subtask',
+    status: 'queued',
+    subtaskId: '筛选区',
+    text: '筛选区',
+  } as const;
+  run.emit(queued);
+  run.emit(list);
+  run.emit(list);
+  expect(count()).toHaveTextContent('1');
+  run.emit({ ...list, status: 'paused' });
+  run.emit(list);
+  expect(count()).not.toBeInTheDocument();
+  const resumed = attempt('订单列表', 'two');
+  run.emit(resumed);
+  expect(count()).toHaveTextContent('1');
+  run.emit({ ...resumed, status: 'failed' });
+  run.emit({
+    type: 'subtask',
+    status: 'retrying',
+    subtaskId: list.subtaskId,
+    text: list.text,
+  });
+  expect(count()).not.toBeInTheDocument();
+  const filter = attempt('筛选区', 'two');
+  run.emit(filter);
+  run.emit(resumed);
+  expect(count()).toHaveTextContent('1');
+  fireEvent.click(button('停止'));
+  expect(count()).not.toBeInTheDocument();
+  const next = app.send('只检查订单页');
+  run.emit(filter);
+  await run.complete('迟到结果');
+  expect(count()).not.toBeInTheDocument();
+  await next.complete('检查完毕');
+  run.emit(list);
+  expect(count()).not.toBeInTheDocument();
 });
 
 it('退出前停止两稿，保存失败只重试未保存的内容，不恢复旧任务', async () => {

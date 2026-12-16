@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AgentResult } from '../electron-preload/contract';
 import type {
   Conversation,
@@ -8,6 +8,7 @@ import type {
   TurnEvent,
 } from '../electron-preload/conversations';
 import type { useMcpTasks } from './mcp/useMcpTasks';
+import { subtasksOf } from './subtasks';
 import { activeProjectOf, type WorkspaceState } from './workspace';
 
 export const defaultCollaboratorLimit = 5;
@@ -382,6 +383,16 @@ export function useAgent(
   }
   const running =
     state?.latest?.turn.status === 'running' ? state.latest : undefined;
+  const runningCount = useMemo(() => {
+    if (!running) return 0;
+    const workers = new Set<string>();
+    for (const job of subtasksOf(running.turn)) {
+      const attempt = job.attempts.at(-1);
+      if (job.status === 'running' && attempt?.status === 'running')
+        workers.add(attempt.workerId);
+    }
+    return workers.size;
+  }, [running]);
   const owner = running?.id ?? state?.sending;
   const runningId =
     owner === sessionId && state?.imported ? state.imported.id : owner;
@@ -391,9 +402,7 @@ export function useAgent(
       state?.imported?.id === current.id
         ? [...state.imported.turns, ...page.turns]
         : page.turns,
-    runningCount: Array.from(sessions.values()).filter(
-      (item) => item.latest?.turn.status === 'running',
-    ).length,
+    runningCount,
     runningId,
     stop: runningId === current.id ? running?.stop : undefined,
     error: state?.error,
