@@ -16,6 +16,7 @@ import { AgentRuns } from '../../../apps/desktop/src/electron-main/mcp/agent';
 import { McpEditor } from '../../../apps/desktop/src/electron-main/mcp/editor';
 import type { DesignAiApi } from '../../../apps/desktop/src/electron-preload/contract';
 import { publicPrompt } from '../../../apps/desktop/src/electron-preload/conversations';
+import type { EditorRequest } from '../../../apps/desktop/src/electron-preload/editor';
 import type { TaskRequest } from '../../../apps/desktop/src/electron-preload/tasks';
 import type { StartLocalTask } from '../../../apps/desktop/src/electron-render/App';
 import { startEditorTask } from '../../../apps/desktop/src/electron-render/editor-state';
@@ -119,8 +120,10 @@ async function desktop(file: string, alias: string, omitIdentity = false) {
 
   const editor = new McpEditor();
   const queue: TaskRequest[] = [];
-  const sender = { send: (_channel: string, request: TaskRequest) => {
-    if (request.command) queue.push(request);
+  let readSession!: Parameters<DesignAiApi['onEditorRequest']>[0];
+  const sender = { send: (_channel: string, request: TaskRequest | EditorRequest) => {
+    if (request.command === 'read-session') editor.receive(sender, readSession(request));
+    else if (request.command) queue.push(request);
   } };
   editor.attach(sender);
   const access = new McpAccess();
@@ -149,6 +152,7 @@ async function desktop(file: string, alias: string, omitIdentity = false) {
   vi.stubGlobal('designAi', {
     publicPrompt,
     syncEditor: (sync) => editor.sync(sender, sync),
+    onEditorRequest(listener) { readSession = listener; return () => {}; },
     onTaskRequest(listener) { receive = listener; return () => {}; },
     confirmExternalWrite(binding) {
       const approved = editor.tasks.canPublish(sender, binding);
@@ -221,8 +225,20 @@ async function desktop(file: string, alias: string, omitIdentity = false) {
       const grant = agents.authenticate(Buffer.from(token!))!;
       expect(grant.isActive()).toBe(true);
       expect(hook.result.current.local.running.size).toBe(2);
+      if (grant.role !== 'coordinator') throw new Error('需要主智能体授权');
+      const assignment = await grant.review.delegate({
+        task: '写入验证', brief: '创建画框', context: '空白稿', scope: { insertAtRoot: true },
+      }, grant.issueWorker);
+      expect(assignment.status).toBe('running');
+      const worker = agents.authenticate(Buffer.from(token!))!;
+      if (worker.role !== 'worker') throw new Error('需要协作者授权');
+      expect(worker.scope.assignmentId).toBe(assignment.assignmentId);
       const one = submit(external.taskId);
-      const two = grant.batches.submit(grant.task.session, { batchId: 'batch', operations });
+      worker.beforeBatch();
+      const two = worker.batches.submit({
+        ...worker.task.session, submit: (ops) => worker.review.submit(ops, worker),
+      }, { batchId: 'batch', operations });
+      await vi.waitFor(() => expect(queue).toHaveLength(2));
       await deliver('batch-design');
       await deliver('batch-design');
       expect((await one).success).toBe(true);
