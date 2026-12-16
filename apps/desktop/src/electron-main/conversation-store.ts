@@ -14,7 +14,11 @@ import {
 } from './element-origins';
 import { fingerprintSnapshot } from './fingerprint';
 import type { AgentResult } from '../electron-preload/contract';
-import { conversationTitle } from '../electron-preload/conversations';
+import {
+  collaboratorLimits,
+  conversationTitle,
+  defaultCollaboratorLimit,
+} from '../electron-preload/conversations';
 import type {
   Change,
   Conversation,
@@ -122,6 +126,13 @@ export class ConversationStore {
       UPDATE turns SET outcome = '{"status":"interrupted"}' WHERE outcome IS NULL;
       COMMIT;
     `);
+    if (
+      !this.sql
+        .get`SELECT 1 FROM pragma_table_info('conversations') WHERE name = 'collaboratorLimit'`
+    )
+      this.db
+        .exec(`ALTER TABLE conversations ADD COLUMN collaboratorLimit INTEGER
+        NOT NULL DEFAULT ${defaultCollaboratorLimit} CHECK (collaboratorLimit BETWEEN 1 AND 5)`);
   }
 
   private transaction<T>(write: () => T) {
@@ -372,6 +383,7 @@ export class ConversationStore {
   private blank(documentId: string, occupied = '', importedId?: string) {
     const empty = this.sql.get`SELECT id FROM conversations c
       WHERE documentId = ${documentId} AND draft = ''
+      AND collaboratorLimit = ${defaultCollaboratorLimit}
       AND id <> ${occupied}
       AND NOT EXISTS (SELECT 1 FROM turns WHERE conversationId = c.id)
       AND NOT EXISTS (SELECT 1 FROM elementOrigins WHERE conversationId = c.id)
@@ -450,10 +462,11 @@ export class ConversationStore {
         }
       });
     }
-    const current = this.sql.get`SELECT c.id, title, draft FROM conversations c
+    const current = this.sql
+      .get`SELECT c.id, title, draft, collaboratorLimit FROM conversations c
       JOIN documents d ON d.selected = c.id WHERE d.id = ${documentId}` as Conversation;
     const conversations = this.sql
-      .all`SELECT id, title, draft FROM conversations
+      .all`SELECT id, title, draft, collaboratorLimit FROM conversations
       WHERE documentId = ${documentId} ORDER BY activity DESC LIMIT ${conversationLimit + 1}` as Conversation[];
     const rows = this.sql.all`SELECT taskId, prompt, outcome,
         (SELECT json_group_array(json(event) ORDER BY seq) FROM events WHERE taskId = t.taskId) AS events
@@ -492,6 +505,15 @@ export class ConversationStore {
     if (!session) return;
     const { documentId } = session;
     void this.sql.run`UPDATE conversations SET draft = ${sanitizeText(text)},
+      activity = (SELECT MAX(activity) + 1 FROM conversations WHERE documentId = ${documentId})
+      WHERE id = ${id} AND documentId = ${documentId}`;
+  }
+
+  setCollaboratorLimit(sessionId: string, id: string, limit: number) {
+    const session = this.sessions.get(sessionId);
+    if (!session || !collaboratorLimits.includes(limit)) return;
+    const { documentId } = session;
+    void this.sql.run`UPDATE conversations SET collaboratorLimit = ${limit},
       activity = (SELECT MAX(activity) + 1 FROM conversations WHERE documentId = ${documentId})
       WHERE id = ${id} AND documentId = ${documentId}`;
   }

@@ -59,9 +59,13 @@ test('图层输入中文组词、八行上限、换行和快捷键，运行中�
   await field.press('Control+z');
   await field.press('Delete');
   await expect(frame).toHaveAttribute('data-selected', 'true');
-  for (const name of ['加速 6 倍', '使用本地 Codex 配置']) {
-    await expect(page.getByRole('button', { name })).toBeDisabled();
-  }
+  await expect(page.getByRole('button', { name: '加速 6 倍' })).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: '使用本地 Codex 配置' }),
+  ).toBeDisabled();
+  const limit = page.getByRole('combobox', { name: '协作者人数上限' });
+  await expect(limit).toHaveValue('5');
+  await limit.selectOption('4');
   const lines = [
     '调整登录按钮',
     '保留标题',
@@ -94,10 +98,12 @@ test('图层输入中文组词、八行上限、换行和快捷键，运行中�
   );
   await expect(opacity).toHaveValue('130');
   await expect(field).toHaveValue(lines.join('\n'));
+  await expect(limit).toHaveValue('4');
   await expect(stop(page)).toHaveCount(0);
   await evidence(page, '148-refused');
   await opacity.fill('80');
   const round = await agent.start(page, lines.join('\n'), true);
+  expect(round.prompt).toMatch(/"collaboratorLimit"\s*:\s*4\b/);
   await expect(field).toHaveValue('');
   await expect(page.getByTestId('sidebar-tab-agent')).toHaveAttribute(
     'aria-pressed',

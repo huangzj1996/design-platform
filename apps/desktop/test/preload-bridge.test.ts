@@ -71,6 +71,7 @@ describe('preload bridge', () => {
       binding,
       revision: 1,
       conversationId: 'topic',
+      collaboratorLimit: 2,
       document: { version: 2 as const, children: [], variables: {} },
       prompt: '修改宽度',
     };

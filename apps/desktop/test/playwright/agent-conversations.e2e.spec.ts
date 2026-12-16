@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect } from './desktop';
@@ -11,6 +11,8 @@ import { TASK_CAN_PUBLISH } from '../../src/electron-preload/tasks';
 const button = (page: Page, name: string) =>
   page.getByRole('button', { name, exact: true });
 const input = (page: Page) => page.getByRole('textbox', { name: '设计提示词' });
+const limit = (page: Page) =>
+  page.getByRole('combobox', { name: '协作者人数上限' });
 const title = (page: Page) => page.getByTestId('agent-title');
 const history = (page: Page) => page.getByRole('dialog', { name: '对话历史' });
 const turns = (page: Page) => page.getByTestId('agent-turn');
@@ -62,6 +64,85 @@ async function fresh(page: Page) {
   await expect(title(page)).toHaveText('新对话');
   await expect(input(page)).toHaveValue('');
 }
+
+test('协作者人数上限由两个输入入口共享，切换和重开各自恢复，设置不改稿', async ({
+  desktop,
+}, testInfo) => {
+  const { page, projectDir } = desktop;
+  await page.getByTestId('home-create').click();
+  await expect(limit(page)).toBeEnabled();
+  await expect(limit(page)).toHaveValue('5');
+  const file = path.join(projectDir, '未命名.json');
+  const before = await readFile(file);
+  await writeFile(testInfo.outputPath('177-before.json'), before);
+  await rename(page, '客户页');
+  await limit(page).selectOption('2');
+  await page.getByTestId('sidebar-tab-layers').click();
+  await expect(limit(page)).toHaveValue('2');
+  await evidence(page, '177-layers');
+  await page.getByTestId('sidebar-tab-agent').click();
+  await fresh(page);
+  await expect(limit(page)).toHaveValue('5');
+  await rename(page, '订单页');
+  await page.getByTestId('sidebar-tab-layers').click();
+  await limit(page).selectOption('3');
+  await page.getByTestId('sidebar-tab-agent').click();
+  await expect(limit(page)).toHaveValue('3');
+  await select(page, '客户页');
+  await expect(limit(page)).toHaveValue('2');
+  await expect(turns(page)).toHaveCount(0);
+  await expect(page.getByTestId('tab-unsaved')).toHaveCount(0);
+  await page.getByTestId('file-actions-toggle').click();
+  await expect(page.getByTestId('save-status')).toHaveText('已保存');
+  await expect(button(page, '撤销')).toBeDisabled();
+  await page.getByTestId('file-actions-toggle').click();
+  const reopened = await desktop.restart();
+  await expect(title(reopened)).toHaveText('客户页');
+  await expect(limit(reopened)).toHaveValue('2');
+  await select(reopened, '订单页');
+  await expect(limit(reopened)).toHaveValue('3');
+  await expect(turns(reopened)).toHaveCount(0);
+  await evidence(reopened, '177-reopened');
+  const after = await readFile(file);
+  await writeFile(testInfo.outputPath('177-after.json'), after);
+  expect(after).toEqual(before);
+});
+
+test('协作者人数上限在发送时确定，运行中从五人改为两人只影响下一轮', async ({
+  desktop: { page },
+  agent,
+}, testInfo) => {
+  await page.getByTestId('home-create').click();
+  const first = await agent.start(page, '看看有哪些页面');
+  await limit(page).selectOption('2');
+  await expect(stop(page)).toBeVisible();
+  await expect(limit(page)).toHaveValue('2');
+  await evidence(page, '177-running');
+  expect(await first.read()).toMatchObject({
+    revision: 0,
+    topLevelElements: [],
+  });
+  await finish(page, first, '当前为空');
+  await page.getByTestId('sidebar-tab-layers').click();
+  await expect(limit(page)).toHaveValue('2');
+  const second = await agent.start(page, '再核对一次', true);
+  expect(await second.read()).toMatchObject({
+    revision: 0,
+    topLevelElements: [],
+  });
+  await finish(page, second, '仍为空');
+  await expect(turns(page)).toHaveCount(2);
+  const received = [first, second].map(({ prompt }) =>
+    [...prompt.matchAll(/"collaboratorLimit"\s*:\s*(\d+)/g)].map(([, value]) =>
+      Number(value),
+    ),
+  );
+  await writeFile(
+    testInfo.outputPath('177-limits.json'),
+    JSON.stringify(received),
+  );
+  expect(received).toEqual([[5], [2]]);
+});
 
 test('对话复用、图层发送、改名删除、双稿并行、关稿重启', async ({
   desktop,
