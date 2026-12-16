@@ -297,10 +297,13 @@ test('三轮多批修复均需复查，第四次申请和迟到批次被拒，�
 }) => {
   await page.getByTestId('home-create').click();
   const run = await agent.start(page, '生成订单页并修复越界');
+  const count = page.getByTestId('agent-running-count');
   const {
     references: { button0: id, page0: root },
   } = await run.batch('seed', [pageFrame(0), button(0)]);
+  await expect(count).toHaveText('1');
   await run.read(checkpoint, start);
+  await expect(count).toHaveCount(0);
   for (let n = 1; n <= 3; n++) {
     const ask = request(n - 1, issue(await inspect(run), id));
     expect(await run.read(checkpoint, ask)).toMatchObject({
@@ -308,8 +311,11 @@ test('三轮多批修复均需复查，第四次申请和迟到批次被拒，�
       approvedIds: [id],
     });
     expect((await run.call(checkpoint, ask)).isError).toBe(true);
+    await expect(count).toHaveCount(0);
     const ops = [update(id, 153 - n * 4)];
     const batch = await run.batch('step' + n, ops);
+    await expect(count).toHaveText('1');
+    if (n === 1) await evidence(page, '184-repair');
     expect(await run.batch('step' + n, ops)).toEqual(batch);
     expect(
       (
@@ -331,6 +337,8 @@ test('三轮多批修复均需复查，第四次申请和迟到批次被拒，�
     expect(
       await run.read(checkpoint, { action: 'recheck', round: n }),
     ).toMatchObject({ phase: 'recheck', remaining: 3 - n });
+    await expect(count).toHaveCount(0);
+    if (n === 1) await evidence(page, '184-recheck');
     await expect(previous!.batch('step' + n, ops)).rejects.toMatchObject({
       data: { status: 401 },
     });
@@ -361,8 +369,10 @@ test('三轮多批修复均需复查，第四次申请和迟到批次被拒，�
   const unresolved = issue(await inspect(abort), id);
   await abort.read(checkpoint, request(0, unresolved));
   await abort.batch('one', [update(id, 130)]);
+  await expect(count).toHaveText('1');
   await stop(page).click();
   await expect.poll(abort.status).toBe(401);
+  await expect(count).toHaveCount(0);
   await expect(
     abort.call(checkpoint, { action: 'recheck', round: 1 }),
   ).rejects.toThrow();

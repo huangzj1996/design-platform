@@ -3,6 +3,7 @@ import type {
   Collaboration,
   Delegation,
   IssueWorker,
+  Revalidate,
 } from '@design-ai/mcp-server';
 import type {
   ToolDetail,
@@ -30,19 +31,33 @@ interface Assignment {
   error?: string;
 }
 
+interface Job {
+  input: Delegation;
+  source?: Job;
+  revalidate: Revalidate;
+  result:
+    | Assignment
+    | {
+        subtaskId: string;
+        status: 'queued' | 'failed' | 'stopped';
+        error?: string;
+      };
+  settled: ReturnType<typeof Promise.withResolvers<void>>;
+}
+
 interface Run {
+  job: Job;
   text: string;
   startedAt: number;
   assignment: Assignment;
   controller: AbortController;
   credential: ReturnType<IssueWorker>;
-  settled: ReturnType<typeof Promise.withResolvers<void>>;
   revoked: boolean;
 }
 
 function instruction(
   prompt: string,
-  input: Delegation,
+  { input, source }: Job,
   assignment: Assignment,
 ) {
   return [
@@ -54,6 +69,15 @@ function instruction(
     '统一设计要求：' + input.brief,
     '子任务：' + input.task,
     '相关上下文：' + input.context,
+    ...(source?.result.status === 'completed'
+      ? [
+          '前置任务与公开回复（仅作参考，以最新稿为准）：' +
+            JSON.stringify({
+              task: sanitizeText(source.input.task),
+              reply: source.result.reply,
+            }),
+        ]
+      : []),
     '编辑范围：' + JSON.stringify(input.scope),
     '本次分派：' + assignment.assignmentId,
   ].join('\n');
@@ -62,7 +86,8 @@ function instruction(
 /** Owns child credentials and processes for one writer. Never starts a writer itself. */
 export class Collaborators implements Collaboration {
   readonly sanitizeText = sanitizeText;
-  private readonly jobs = new Map<string, Run>();
+  private readonly jobs = new Map<string, Job>();
+  private readonly running = new Map<string, Run>();
   private readonly workerIds: string[];
   constructor(private host: Host) {
     this.workerIds = Array.from({ length: host.collaboratorLimit }, () =>
@@ -70,35 +95,98 @@ export class Collaborators implements Collaboration {
     );
   }
 
-  private running() {
-    return [...this.jobs.values()].filter(
-      (run) => run.assignment.status === 'running',
-    );
+  private freeWorker(source?: Job) {
+    if (source) {
+      if (source.result.status !== 'completed') return;
+      if (!this.running.has(source.result.workerId))
+        return source.result.workerId;
+    }
+    return this.workerIds.find((id) => !this.running.has(id));
   }
 
   busy() {
-    return this.running().length > 0;
+    return (
+      this.running.size > 0 ||
+      [...this.jobs.values()].some((job) => job.result.status === 'queued')
+    );
   }
 
   active(assignmentId: string) {
-    return [...this.jobs.values()].some(
+    return [...this.running.values()].some(
       (run) => run.assignment.assignmentId === assignmentId && !run.revoked,
     );
   }
 
-  delegate(input: Delegation, issue: IssueWorker) {
-    const running = this.running();
-    const workerId = this.workerIds.find(
-      (id) => !running.some((run) => run.assignment.workerId === id),
-    );
-    if (!workerId) throw new Error('已达本轮协作者人数上限，请等待空位');
+  delegate(input: Delegation, issue: IssueWorker, revalidate: Revalidate) {
+    const source = input.continueFrom
+      ? this.jobs.get(input.continueFrom)
+      : undefined;
+    if (input.continueFrom && (!source || source.result.status === 'failed'))
+      throw new Error('前置子任务不存在或已失败');
+    const subtaskId = randomUUID();
+    const job: Job = {
+      input,
+      source,
+      revalidate,
+      result: { subtaskId, status: 'queued' },
+      settled: Promise.withResolvers<void>(),
+    };
+    const workerId = this.freeWorker(source);
+    if (workerId) this.start(job, workerId, issue);
+    else
+      this.host.publish({
+        type: 'subtask',
+        subtaskId,
+        text: sanitizeText(input.task),
+        status: 'queued',
+      });
+    this.jobs.set(subtaskId, job);
+    return { ...job.result };
+  }
+
+  private failQueued(job: Job, error: string) {
+    const { subtaskId } = job.result;
+    job.result = { subtaskId, status: 'failed', error };
+    this.host.publish({
+      type: 'subtask',
+      subtaskId,
+      text: sanitizeText(job.input.task),
+      status: 'failed',
+    });
+    job.settled.resolve();
+  }
+
+  private async refill() {
+    for (const job of this.jobs.values()) {
+      if (!this.freeWorker()) return;
+      if (job.result.status !== 'queued') continue;
+      if (job.source?.result.status === 'failed') {
+        this.failQueued(job, '前置子任务失败');
+        continue;
+      }
+      if (!this.freeWorker(job.source)) continue;
+      try {
+        await job.revalidate((issue) => {
+          const workerId = this.freeWorker(job.source);
+          if (workerId && job.result.status === 'queued')
+            this.start(job, workerId, issue);
+        });
+      } catch {
+        if (job.result.status !== 'queued') continue;
+        this.failQueued(job, '子任务编辑范围已失效，请核对最新稿件');
+      }
+    }
+  }
+
+  private start(job: Job, workerId: string, issue: IssueWorker) {
+    const { input } = job;
     const assignment: Assignment = {
-      subtaskId: randomUUID(),
+      subtaskId: job.result.subtaskId,
       assignmentId: randomUUID(),
       workerId,
       status: 'running',
     };
-    const { assignmentId, subtaskId } = assignment;
+    const { assignmentId } = assignment;
     const controller = new AbortController();
     const { host } = this;
     const onActivity = () => {
@@ -116,21 +204,21 @@ export class Collaborators implements Collaboration {
       },
     );
     const run: Run = {
+      job,
       text: sanitizeText(input.task, credential.token),
       startedAt: Date.now(),
       assignment,
       controller,
       credential,
       revoked: false,
-      settled: Promise.withResolvers<void>(),
     };
-    this.jobs.set(subtaskId, run);
+    job.result = assignment;
+    this.running.set(workerId, run);
     this.record(run);
-    this.host.track(this.execute(run, input, onActivity));
-    return { ...assignment };
+    this.host.track(this.execute(run, onActivity));
   }
 
-  private async execute(run: Run, input: Delegation, onActivity: () => void) {
+  private async execute(run: Run, onActivity: () => void) {
     const { host } = this;
     const { assignment, credential, controller } = run;
     const fail = (error: unknown) =>
@@ -144,7 +232,7 @@ export class Collaborators implements Collaboration {
     try {
       const reply = await host.execute({
         address: host.address,
-        prompt: instruction(host.prompt, input, assignment),
+        prompt: instruction(host.prompt, run.job, assignment),
         token: credential.token,
         signal: controller.signal,
         onActivity,
@@ -189,34 +277,41 @@ export class Collaborators implements Collaboration {
     void run.credential.revoke().then(() => {
       if (run.controller.signal.aborted) return;
       Object.assign(run.assignment, outcome);
+      this.running.delete(run.assignment.workerId);
       this.record(run);
-      run.settled.resolve();
+      run.job.settled.resolve();
+      this.host.track(this.refill());
     });
   }
 
   async receive(subtaskId: string, waitMs = 10000) {
-    const run = this.jobs.get(subtaskId);
-    if (!run) throw new Error('子任务不存在');
-    if (waitMs > 0 && run.assignment.status === 'running') {
+    const job = this.jobs.get(subtaskId);
+    if (!job) throw new Error('子任务不存在');
+    if (waitMs > 0 && ['running', 'queued'].includes(job.result.status)) {
       const deadline = Promise.withResolvers<void>();
       const timer = setTimeout(deadline.resolve, waitMs);
       try {
-        await Promise.race([run.settled.promise, deadline.promise]);
+        await Promise.race([job.settled.promise, deadline.promise]);
       } finally {
         clearTimeout(timer);
       }
     }
-    return { ...run.assignment };
+    return { ...job.result };
   }
 
   stop() {
-    for (const run of this.jobs.values()) {
-      if (run.assignment.status !== 'running') continue;
+    for (const job of this.jobs.values()) {
+      if (job.result.status !== 'queued') continue;
+      job.result.status = 'stopped';
+      job.settled.resolve();
+    }
+    for (const run of this.running.values()) {
       run.revoked = true;
       void run.credential.revoke();
       run.assignment.status = 'stopped';
-      run.settled.resolve();
+      run.job.settled.resolve();
       run.controller.abort();
     }
+    this.running.clear();
   }
 }

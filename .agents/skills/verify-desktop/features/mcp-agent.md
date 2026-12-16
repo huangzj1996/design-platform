@@ -10,8 +10,10 @@
 - `agent-delegate` 主智能体分派按钮改色，协作者按范围整批提交，撤权后手动接管。
 - `agent-parallel` 已有页面的多个区域并行绘制，逐批保存并整轮停止、撤销与重做。
 - `agent-messages` 主智能体定向转发协作说明，核对收件分派、权限与脱敏。
+- `agent-queue` 同轮按人数上限排队、空位补位和公开上下文交接。
 - `agent-edit` 发送提示词、查看运行记录、停止、失败后重发。
 - `agent-conversation` 输入与复制、切换和管理对话、独立草稿、跨稿运行与阅读位置。
+- `agent-running-count` Agent 标签仅显示当前稿正在执行绘制或修复子任务的协作者人数。
 - `agent-history` 分页与重启恢复、异常中断、实际属性前值与连续追问。
 - `agent-tools` 查看调用参数和结果、放大截图、关稿释放图片。
 - `agent-subtasks` 按子任务查看进度，展开核对各次执行、失败原因和脱敏记录。
@@ -59,7 +61,8 @@ Preconditions:
 - **委派改色。** 运行 `node .agents/skills/verify-desktop/scripts/run.mjs agent.e2e.spec.ts -g '主智能体委派'`。创建登录卡片后发送「把登录按钮改成蓝色」。核对两个独立进程、主智能体不能直接改稿、协作者无法启动检查或扩大权限。对照 `178-delegation.json`、`178-blue.png` 与 `178-undo.png`，确认夹带标题被整批拒绝、仅按钮改色、一次撤销恢复原色。下一轮改宽度后停止，手动改为 245，核对旧凭据返回 401 及 `178-manual.png`。
 - **内置编辑。** `node .agents/skills/verify-desktop/scripts/run.mjs agent.e2e.spec.ts agent-save.e2e.spec.ts`。用 `page.getByRole('textbox', { name: '设计提示词' })` 和「发送提示词」发起一轮。在「Codex 运行记录」对照失败批次与修正操作。停止并重发后旧凭据返回 401，已提交的卡片保留，失败后再编辑可保存新标题。对照 `screenshots/130-rejected.png`、`130-fixed.png`、`133-failed.png` 和 `133-retry.png`。
 - **分区并行。** 运行 `node .agents/skills/verify-desktop/scripts/run.mjs agent-parallel.e2e.spec.ts`。打开已有客户页，分别委派导航、筛选区和列表。检查三人同时运行、跨区域读取、同名批次各自生效，重发只生效一次。对照 `180-nav-list.png` 和 `180-results.json`，筛选区混入移动导航文字时整批拒绝。导航完成后仍可保存，停止整轮后旧凭据均返回 401。用 Ctrl+Z、Ctrl+Shift+Z 核对 `180-saved.png`、`180-undo.png` 与 `180-redo.png`。另查重叠分派被拒，双稿各五人时外部客户端不能抢锁，停止一稿不影响另一稿。
-- **对话与任务。** `node .agents/skills/verify-desktop/scripts/run.mjs agent-conversations.e2e.spec.ts mcp-tasks.e2e.spec.ts`。多选子元素，对照内部和外部实时读稿、撤销与恢复颜色。由图层发送，切换对话与稿件，核对计数从 2 到 1 再隐藏。检查目录联接、硬链接和撤权。异常退出重开后只保留确认保存的批次，原轮显示「已中断」，新一轮使用手动修改后的稿件。查看 `138-selection.png`、`146-interrupted.png`、`147-history.png`、`148-draft.png`、`149-parallel.png`。
+- **对话与任务。** `node .agents/skills/verify-desktop/scripts/run.mjs agent-conversations.e2e.spec.ts mcp-tasks.e2e.spec.ts`。多选子元素，对照内部和外部实时读稿、撤销与恢复颜色。由图层发送，切换对话与稿件，核对登录稿绘制时显示 1，另稿独立检查和登录稿停止后隐藏数字。检查目录联接、硬链接和撤权。异常退出重开后只保留确认保存的批次，原轮显示「已中断」，新一轮使用手动修改后的稿件。查看 `138-selection.png`、`146-interrupted.png`、`147-history.png`、`148-draft.png`、`149-parallel.png`。
+- **当前稿协作者人数。** 运行 `node .agents/skills/verify-desktop/scripts/run.mjs agent-parallel.e2e.spec.ts agent-review.e2e.spec.ts -g '标签只显示|两份稿可各有五名|三轮多批修复'`。同窗客户稿、订单稿各启动五人。订单稿改下轮上限为 1，后台完成三项后切稿。对照 `184-orders-five.png`、`184-customers-five.png` 和 `184-orders-two.png`，确认客户稿仍为 5，订单稿显示 2 和「已完成 3/5」。新建对话时仍显示 2，第四项完成后变为 1。对照 `184-tools.json` 和 `184-orders-check.png`，最后一人完成、主智能体检查、整轮停止和外部写入时均隐藏数字。用 `184-repair.png`、`184-recheck.png` 核对修复时显示 1，复查时再次隐藏。
 - **输入与阅读。** `node .agents/skills/verify-desktop/scripts/run.mjs agent-reading.e2e.spec.ts`。输入中文、换行、预写下轮需求。将不透明度填成 130 后发送应留在图层面板，改成 80 再发送。核对八行高度、复制原文、外部图片请求、回到最新、重开后分页及上下文边界。查看 `139-reading.png`、`140-input.png`、`148-refused.png`、`141-markdown.png`、`143-history.png`。
 - **工具记录与截图。** `node .agents/skills/verify-desktop/scripts/run.mjs agent-tools.e2e.spec.ts mcp-screenshot.visual.spec.ts`。对照拒绝、修正和重试时各自的参数与结果。切稿后检查截图归属，重开后只留尺寸、警告和「截图未保留」。检查迟到结果、数据库与设置页。查看 `150-rejected.png`、`151-preview.png`、`151-reopened.png`。
 - **子任务进度。** 运行 `node .agents/skills/verify-desktop/scripts/run.mjs agent-tools.e2e.spec.ts`，对照 `183-completed.png`、`183-reopened.png`、`183-attempt.txt`、`183-failed.png`。查看登录卡片进度从 0/1 到 1/1，切稿并切回原对话检查执行者、耗时、工具记录和公开回复。重开应显示「截图未保留」，失败后停止整轮仍显示 0/2 和两项各自的结果。用 `pnpm exec vitest run apps/desktop/test/agent-subtasks.test.tsx` 补查多次尝试的历史，重试、改派和重复完成只计一项。
@@ -76,6 +79,13 @@ Preconditions:
 - 不把默认端口当成本次实例。使用[客户端辅助函数](../../../../apps/desktop/test/playwright/mcp-client.ts)在测试进程内传递凭据，新建客户端前后都不要抓取含令牌的快照、截图或追踪。
 - 外部客户端的目录权限与内置 Agent 的单轮权限分开验证。模型进程替身只能证明集成路径。`run.mjs` 不运行 `*-live.e2e.spec.ts`。需要真实模型时，按[桌面测试指南](../../../../docs/desktop-testing.md)确认已登录和外发范围，该流程会发送临时设计稿相关内容并消耗额度。
 - 新写的客户端流程在 `finally` 中关闭自己的连接。不要用实际项目目录作为授权或删除测试数据。
+
+### `agent-queue` 协作者空闲后立即补位
+
+- Preconditions: 隔离项目中新建空稿，使用可控 Codex 进程和真实本机 MCP。执行 `node .agents/skills/verify-desktop/scripts/run.mjs agent-queue.e2e.spec.ts`。
+- 设 2 人并安排 8 页。对照 `181-queued.png`、`181-jobs.json` 和 `181-pages.png`，核对 2 人执行、6 项排队。第 2 项一直执行到最后，另一人从第 1 项接手第 3～8 项，每次换授权，8 次提交依次增加版本，进度从 0/8 到 8/8。
+- 设 1 人，核对相关任务带上前项的脱敏回复，独立任务重置上下文。旧凭据写入返回 401，跨轮不可延续旧任务。排队期间删除并复用 ID 时拒绝过期任务，两个排队项范围重叠时先处理可执行的独立任务。
+- 从 5 人运行中改为 2 人，核对 `181-five.png`。前置任务尚未完成时独立任务可以补足 5 人，下一轮最多 2 人。切换另一稿独立执行，原稿仍可后台补位提交。
 
 ### `agent-collaborator-limit` 按对话设置协作者人数上限
 

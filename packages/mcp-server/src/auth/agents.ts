@@ -29,9 +29,16 @@ export type IssueWorker = (
   hooks: Pick<AgentTask, 'isActive' | 'onActivity' | 'onTool'>,
 ) => { token: string; revoke(): Promise<void> };
 
+/** Validate and grant in the same serialized step as a fresh delegation. */
+export type Revalidate = (start: (issue: IssueWorker) => void) => Promise<void>;
+
 export interface Collaboration {
   sanitizeText(text: string, token: string): string;
-  delegate(input: Delegation, issue: IssueWorker): Record<string, unknown>;
+  delegate(
+    input: Delegation,
+    issue: IssueWorker,
+    revalidate: Revalidate,
+  ): Record<string, unknown>;
   receive(subtaskId: string, waitMs?: number): Promise<Record<string, unknown>>;
   busy(): boolean;
 }

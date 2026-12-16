@@ -11,6 +11,13 @@ const delegation = z.strictObject({
   task: text.describe('这名协作者的具体工作及完成条件'),
   brief: text.describe('统一设计要求'),
   context: text.describe('相关内容、参考对象和注意事项'),
+  continueFrom: z
+    .string()
+    .uuid()
+    .optional()
+    .describe(
+      '需要延续上下文时填写同轮前置子任务的 subtaskId。等待成功后带上其任务和公开回复。省略则独立开始。',
+    ),
   scope: z.strictObject({
     elementIds: ids.optional().describe('可直接修改的具体元素，不含其后代'),
     frameIds: ids
@@ -84,7 +91,7 @@ export function registerCollaboration(server: McpServer, agent: AgentGrant) {
     'delegate_task',
     {
       description:
-        '把一项具体绘制或已获准的修复交给协作者。仅指定必要范围的真实 ID。用 receive_results 等待公开汇报。',
+        '把一项具体绘制或已获准的修复交给协作者。仅指定必要范围的真实 ID。超过人数上限自动排队。用 receive_results 等待公开汇报。',
       inputSchema: delegation,
     },
     async (input) =>
@@ -103,7 +110,8 @@ export function registerCollaboration(server: McpServer, agent: AgentGrant) {
   server.registerTool(
     'receive_results',
     {
-      description: '按子任务等待提交结果与公开汇报。仍在执行时可继续等待。',
+      description:
+        '按子任务等待提交结果与公开汇报。排队或仍在执行时可继续等待。',
       inputSchema: z.strictObject({
         subtaskId: z.string().min(1),
         waitMs: z.int().min(0).max(20000).optional(),

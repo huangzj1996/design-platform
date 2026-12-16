@@ -13,7 +13,7 @@ const area = (ref: string, name: string, x: number) => ({
     name,
     x,
     y: 0,
-    width: 144,
+    width: 112,
     height: 156,
     layout: 'none',
     fill: [{ type: 'color', color: '#EEF3FF' }],
@@ -43,9 +43,9 @@ test('公共导航由主智能体仅转给客户页和订单页，登录页保�
   const { references: ids } = await seed.batch('base', [
     area('nav', '公共导航', 0),
     label('@nav', '工作台'),
-    area('customers', '客户页', 160),
-    area('orders', '订单页', 320),
-    area('login', '登录页', 480),
+    area('customers', '客户页', 128),
+    area('orders', '订单页', 256),
+    area('login', '登录页', 384),
   ]);
   await seed.finish('初稿完成');
   await expect(stop(page)).toBeHidden();

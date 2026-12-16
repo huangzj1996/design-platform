@@ -6,6 +6,7 @@ export type {
   AgentToolCall,
   Collaboration,
   IssueWorker,
+  Revalidate,
 } from './auth/agents';
 export type { ReviewContext } from './review/scene';
 export type { CommittedSnapshot, ReadSession } from './contracts/editor';
