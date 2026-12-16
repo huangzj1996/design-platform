@@ -349,6 +349,11 @@ test('换岗、跨稿及下一轮都不能投递旧消息，转发混入无效�
   await invalid(first, footer.workerId);
   await invalid(first, footer.subtaskId);
   await page.getByTestId('tab-create').click();
+  const tabs = page.getByTestId('tab-bar').getByRole('tab');
+  await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
+  const limit = page.getByRole('combobox', { name: '协作者人数上限' });
+  await expect(limit).toBeEnabled();
+  await expect(limit).toHaveValue('5');
   const second = await agent.start(page, '第二稿绘制封面');
   const cover = await assign(second, '封面');
   const unrelated = await invalid(
@@ -384,7 +389,8 @@ test('换岗、跨稿及下一轮都不能投递旧消息，转发混入无效�
   const active = await inbox(footer.worker);
   expect(active).toEqual({ messages: [{ text: '只交给原分派' }] });
   await stop(page).click();
-  await page.getByTestId('tab-bar').getByRole('tab').nth(1).click();
+  await tabs.nth(1).click();
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
   await stop(page).click();
   await expect.poll(footer.worker.status).toBe(401);
   await writeFile(
