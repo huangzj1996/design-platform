@@ -58,14 +58,7 @@ export function registerAgentBatch(server: McpServer, agent: AgentGrant) {
     'batch_design',
     { description, inputSchema: batchInput },
     (batch) => {
-      if (agent.role === 'worker') {
-        try {
-          agent.handoff?.check();
-        } catch (error) {
-          agent.batches.reject();
-          throw error;
-        }
-      }
+      if (agent.role === 'worker') agent.handoff?.check();
       return batchResponse(() =>
         agent.batches.submit(
           {

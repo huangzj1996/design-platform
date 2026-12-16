@@ -49,7 +49,7 @@ const card = {
   ],
 };
 
-it.each(['已被拒绝', '尚未发布'])(
+it.each(['已被拒绝', '缺少操作', '尚未发布'])(
   '末批%s时协作者正常退出，失败可重试且不能检查',
   async (state) => {
     const entered = Promise.withResolvers<void>();
@@ -73,7 +73,10 @@ it.each(['已被拒绝', '尚未发布'])(
     } else {
       const rejected = await request(1, 'batch_design', {
         batchId: 'bad',
-        operations: [{ type: 'delete', id: 'missing' }],
+        operations:
+          state === '缺少操作'
+            ? undefined
+            : [{ type: 'delete', id: 'missing' }],
       });
       expect(await rejected.json()).toMatchObject({
         result: { isError: true },

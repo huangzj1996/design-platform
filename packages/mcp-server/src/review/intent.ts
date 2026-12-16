@@ -7,7 +7,7 @@ const edit =
   /(?:修改|调整|优化|解决|改下|加[宽高大]|变[宽窄大小高矮]|扩宽|缩小|放大)(?![过了]?的)|\bedit\b/i;
 const repair = /修复(?![过了]?的)|\b(?:fix|repair)\b/i;
 const design =
-  /(?:绘制|画[一出个]|新增|增加|添加|生成|创建|设计(?!稿|者|要求|规范|意图|风格)|改成|改为|加(?:一|个|上|列)|移动|删除)(?![过了]?的)|\b(?:create|add|move|draw|design(?=\s+(?:a|an|the|new)\b)|resize)\b/i;
+  /(?:绘制|画[一出个]|新增|增加|添加|生成|创建|设计一|改成|改为|加(?:一|个|上|列)|移动|删除)(?![过了]?的)|(?:^|请|帮我|先|再|重新|[，。；,\s])设计(?!稿|者|要求|规范|意图|风格)|\b(?:create|add|move|draw|design(?=\s+(?:a|an|the|new)\b)|resize)\b/i;
 
 export function reviewIntent(prompt: string) {
   const affirmative = prompt.replace(

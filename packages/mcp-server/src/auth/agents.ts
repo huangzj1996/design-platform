@@ -113,6 +113,16 @@ export class AgentAccess {
           collaboration: undefined,
           ...hooks,
           isActive: active,
+          onTool(call) {
+            // Schema and handoff rejections precede TaskBatches.submit.
+            if (
+              call.name === 'batch_design' &&
+              call.status === 'failed' &&
+              !call.result
+            )
+              batches.reject();
+            hooks.onTool?.(call);
+          },
         },
         role: 'worker',
         handoff: requireRead ? new Handoff(scope) : undefined,

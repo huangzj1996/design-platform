@@ -141,6 +141,7 @@ it.each([
   ['绘制订单列表并检查和修复遮挡', true],
   ['请设计客户管理页，然后检查并修复遮挡', true],
   ['请检查并修复现有设计稿的表头遮挡', false],
+  ['请检查并修复已有设计中的表头裁剪', false],
   ['Check and fix the existing design.', false],
   ['只允许修改表头，改成蓝色', true],
 ] as const)('按需求决定检查前能否分派普通绘制 %s', async (prompt, design) => {
