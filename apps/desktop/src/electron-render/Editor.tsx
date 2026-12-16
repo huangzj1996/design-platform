@@ -701,7 +701,8 @@ export function Editor({
                       {agent && agent.runningCount > 0 && (
                         <span
                           data-testid="agent-running-count"
-                          aria-label={`${agent.runningCount} 个内置 Agent 正在运行`}
+                          role="status"
+                          aria-label={`${agent.runningCount} 名协作者正在执行子任务`}
                           className="ml-1.5 min-w-4 rounded-full bg-[#23272F] px-1 text-[10px] leading-4 text-white"
                         >
                           {agent.runningCount}

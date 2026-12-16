@@ -165,7 +165,7 @@ test('对话复用、图层发送、改名删除、双稿并行、关稿重启',
   const prompt = '请把登录按钮的主色改成绿色，位置放在登录卡片里。';
   const a = await agent.start(page, prompt, true);
   await expect(title(page)).toHaveText([...prompt].slice(0, 20).join(''));
-  await expect(count(page)).toHaveText('1');
+  await expect(count(page)).toHaveCount(0);
   await expect(input(page)).toHaveValue('');
   await rename(page, '登录页');
   await title(page).click();
@@ -179,15 +179,19 @@ test('对话复用、图层发送、改名删除、双稿并行、关稿重启',
   await expect(send(page)).toBeDisabled();
   await expect(turns(page)).toHaveCount(0);
   await a.batch('a', [insert('登录卡片')]);
+  await expect(count(page)).toHaveText('1');
   a.message('已创建登录卡片');
   await evidence(page, '148-draft');
   await page.getByTestId('tab-create').click();
   await expect(tabs(page).nth(2)).toHaveAttribute('aria-selected', 'true');
   const b = await agent.start(page, '另稿独立检查');
-  await expect(count(page)).toHaveText('2');
+  await expect(count(page)).toHaveCount(0);
+  expect(await a.read()).toMatchObject({ isActive: false, revision: 1 });
   await input(page).fill('第二稿的独立草稿');
   await tabs(page).nth(1).click();
   await expect(button(page, '返回运行中的对话')).toBeVisible();
+  await expect(count(page)).toHaveText('1');
+  expect(await b.read()).toMatchObject({ isActive: false, revision: 0 });
   await expect(record(page)).not.toContainText('已创建登录卡片');
   await expect(input(page)).toHaveValue(draft);
   await evidence(page, '149-parallel');
@@ -196,7 +200,8 @@ test('对话复用、图层发送、改名删除、双稿并行、关稿重启',
   await input(page).fill('下一轮手动发送');
   await stop(page).click();
   await expect(input(page)).toHaveValue('下一轮手动发送');
-  await expect(count(page)).toHaveText('1');
+  await expect(count(page)).toHaveCount(0);
+  expect(await b.read()).toMatchObject({ isActive: false, revision: 0 });
   await expect(record(page)).toContainText('已保留本轮已提交的修改');
   const retry = await agent.start(page, '核实当前内容');
   await expect.poll(a.status).toBe(401);
@@ -205,7 +210,7 @@ test('对话复用、图层发送、改名删除、双稿并行、关稿重启',
     topLevelElements: [{ name: '登录卡片' }],
   });
   await finish(page, retry, '只有登录卡片');
-  await expect(count(page)).toHaveText('1');
+  await expect(count(page)).toHaveCount(0);
   await tabs(page).nth(2).click();
   await expect(input(page)).toHaveValue('第二稿的独立草稿');
   expect(await b.read()).toMatchObject({ revision: 0, topLevelElements: [] });
