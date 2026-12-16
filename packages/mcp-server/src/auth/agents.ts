@@ -6,6 +6,7 @@ import type { TaskSession } from '../contracts/tasks';
 import { TaskBatches } from '../tasks/batches';
 import { TaskReview } from '../review/task';
 import type { ReviewContext } from '../review/scene';
+import { TurnMessages } from './messages';
 
 export type AgentToolCall = {
   id: string;
@@ -29,6 +30,7 @@ export type IssueWorker = (
 ) => { token: string; revoke(): Promise<void> };
 
 export interface Collaboration {
+  sanitizeText(text: string, token: string): string;
   delegate(input: Delegation, issue: IssueWorker): Record<string, unknown>;
   receive(subtaskId: string, waitMs?: number): Promise<Record<string, unknown>>;
   busy(): boolean;
@@ -50,9 +52,14 @@ export type AgentGrant = {
   review: TaskReview;
   isActive(): boolean;
 } & (
-  | { role: 'coordinator'; issueWorker: IssueWorker }
+  | { role: 'coordinator'; issueWorker: IssueWorker; messages?: TurnMessages }
   | { role: 'designer'; batches: TaskBatches }
-  | { role: 'worker'; batches: TaskBatches; scope: AssignmentScope }
+  | {
+      role: 'worker';
+      batches: TaskBatches;
+      scope: AssignmentScope;
+      messages: ReturnType<TurnMessages['open']>;
+    }
 );
 
 export class AgentAccess {
@@ -67,8 +74,13 @@ export class AgentAccess {
     const isActive = () => this.grants.has(token) && task.isActive();
     const review = new TaskReview(task, isActive);
     const children = new Set<string>();
+    const { collaboration } = task;
+    const messages =
+      collaboration && !review.readOnly
+        ? new TurnMessages((text) => collaboration.sanitizeText(text, token))
+        : undefined;
     const issueWorker: IssueWorker = (scope, hooks) => {
-      if (!isActive() || !task.collaboration || review.readOnly)
+      if (!isActive() || !collaboration || !messages)
         throw new Error('TASK_INACTIVE');
       const key = randomBytes(32).toString('base64url');
       review.reserve(scope);
@@ -77,6 +89,9 @@ export class AgentAccess {
       this.grants.set(key, {
         task: { ...task, collaboration: undefined, ...hooks, isActive: active },
         role: 'worker',
+        messages: messages.open(scope.assignmentId, active, (text) =>
+          collaboration.sanitizeText(text, key),
+        ),
         scope,
         review,
         batches: new TaskBatches(),
@@ -87,6 +102,7 @@ export class AgentAccess {
         token: key,
         revoke: () => {
           this.grants.delete(key);
+          messages.close(scope.assignmentId);
           children.delete(key);
           review.release(scope.assignmentId);
           // A batch may already be published but still awaiting its IPC response.
@@ -99,7 +115,7 @@ export class AgentAccess {
       isActive,
       review,
       ...(review.readOnly || task.collaboration
-        ? { role: 'coordinator', issueWorker }
+        ? { role: 'coordinator', issueWorker, messages }
         : { role: 'designer', batches: new TaskBatches() }),
     };
     this.grants.set(token, grant);

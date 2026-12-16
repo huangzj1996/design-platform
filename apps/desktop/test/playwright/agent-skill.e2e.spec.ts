@@ -55,6 +55,8 @@ const guides = {
 };
 
 const region = { x: -8, y: 10, width: 64, height: 32 };
+const probe = '为新增的页面安排导航绘制';
+const workerTask = '核对导航设计要求并公开汇报';
 const screenshot = {
   type: 'function_call',
   id: 'fc_screenshot',
@@ -98,6 +100,7 @@ function inspect({ input, tools = [] }: ModelRequest, prompt: string) {
     };
   }
   return {
+    worker: !!request?.includes(workerTask),
     promptReceived: !!request,
     design: receipt('design'),
     review: receipt('design-review'),
@@ -115,16 +118,65 @@ const designTools = [
   'batch_get',
   'create_page_frame',
   'delegate_task',
+  'forward_message',
   'get_editor_state',
   'get_schema',
   'get_screenshot',
   'get_variables',
   'inspect_layout',
+  'receive_messages',
   'receive_results',
   'review_checkpoint',
   'search_elements',
   'snapshot_layout',
 ].map((name) => 'mcp__design__' + name);
+const workerTools = [
+  'batch_design',
+  'batch_get',
+  'get_editor_state',
+  'get_schema',
+  'get_screenshot',
+  'get_variables',
+  'inspect_layout',
+  'receive_messages',
+  'report_progress',
+  'search_elements',
+  'snapshot_layout',
+].map((name) => 'mcp__design__' + name);
+
+function probeCall({ input }: ModelRequest, worker: boolean) {
+  const output = (id: string) =>
+    input.find(
+      (item) =>
+        item.type === 'function_call_output' && item.call_id === 'call_' + id,
+    )?.output;
+  const call = (name: string, args: object) => ({
+    type: 'function_call',
+    id: 'fc_' + name,
+    call_id: 'call_' + name,
+    namespace: 'mcp__design',
+    name,
+    arguments: JSON.stringify(args),
+  });
+  if (worker) {
+    if (!output('report_progress'))
+      return call('report_progress', { kind: 'note', text: '已核对导航要求' });
+    return;
+  }
+  const ticket = output('delegate_task');
+  if (!ticket)
+    return call('delegate_task', {
+      task: workerTask,
+      brief: '统一配色',
+      context: '新页面',
+      scope: { insertAtRoot: true },
+    });
+  if (!output('receive_results')) {
+    const value = typeof ticket === 'string' ? ticket : ticket[0]?.text;
+    const subtaskId = value?.match(/"subtaskId"\s*:\s*"([^"]+)"/)?.[1];
+    if (subtaskId) return call('receive_results', { subtaskId });
+  }
+}
 
 test('真实 Codex 在创建、查询和局部修改时向模型提供设计与检查指南、限定工具和截图像素', async ({
   desktop,
@@ -145,7 +197,8 @@ test('真实 Codex 在创建、查询和局部修改时向模型提供设计与�
     const parts: Buffer[] = [];
     for await (const part of req) parts.push(part);
     const body: ModelRequest = JSON.parse(Buffer.concat(parts).toString());
-    receipts.push(inspect(body, prompt));
+    const receipt = inspect(body, prompt);
+    receipts.push(receipt);
     if (receipts.length === 2) {
       const output = body.input.find(
         (item) =>
@@ -164,7 +217,7 @@ test('真实 Codex 在创建、查询和局部修改时向模型提供设计与�
     const item =
       receipts.length === 1
         ? screenshot
-        : {
+        : (prompt === probe && probeCall(body, receipt.worker)) || {
             type: 'message',
             id: 'msg_test',
             role: 'assistant',
@@ -208,6 +261,7 @@ test('真实 Codex 在创建、查询和局部修改时向模型提供设计与�
       '用中文设计一个客户管理页面。',
       '页面标题的字号是多少？',
       '只把新增客户按钮的圆角改成 8。',
+      probe,
     ]) {
       const start = receipts.length;
       await ask(page, prompt);
@@ -238,6 +292,12 @@ test('真实 Codex 在创建、查询和局部修改时向模型提供设计与�
       });
       expect(otherCalls).toBe(0);
       expect(round.length).toBeGreaterThan(0);
+      if (prompt === probe) {
+        expect(round.filter(({ worker }) => worker)).toHaveLength(2);
+        await expect(page.getByTestId('agent-subtasks')).toContainText(
+          '已完成 1/1',
+        );
+      }
       if (capture) {
         expect(capture).toEqual({ inputImage: true, hasBounds: true });
         await page
@@ -264,7 +324,7 @@ test('真实 Codex 在创建、查询和局部修改时向模型提供设计与�
         });
         expect(
           receipt.tools.filter((name) => !builtins.includes(name)),
-        ).toEqual(designTools);
+        ).toEqual(receipt.worker ? workerTools : designTools);
       }
       await expect(page.getByTestId('agent-turn').last()).toContainText(
         '设计稿无变化',

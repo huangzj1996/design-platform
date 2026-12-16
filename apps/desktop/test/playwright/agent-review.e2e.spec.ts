@@ -118,7 +118,13 @@ test('主智能体只检查订单页，切换对话和稿件不改变绑定，�
       (tool) => tool.name,
     );
     expect(tools).not.toContain('batch_design');
-    for (const name of ['create_page_frame', 'delegate_task']) {
+    for (const name of [
+      'create_page_frame',
+      'delegate_task',
+      'forward_message',
+      'receive_messages',
+      'report_progress',
+    ]) {
       expect(tools).not.toContain(name);
       await expect(query.call(name)).rejects.toThrow(/not found/);
       await expect(external(name)).rejects.toThrow(/not found/);

@@ -91,11 +91,13 @@ test('按轮授权，后台查询不串稿，停止 A 后 B 继续提交，重�
     'batch_get',
     'create_page_frame',
     'delegate_task',
+    'forward_message',
     'get_editor_state',
     'get_schema',
     'get_screenshot',
     'get_variables',
     'inspect_layout',
+    'receive_messages',
     'receive_results',
     'review_checkpoint',
     'search_elements',
@@ -562,10 +564,17 @@ test('主智能体委派登录按钮改色，整批拒绝越界，完成或停�
     'get_screenshot',
     'get_variables',
     'inspect_layout',
+    'receive_messages',
+    'report_progress',
     'search_elements',
     'snapshot_layout',
   ]);
-  for (const role of ['review_checkpoint', 'delegate_task', 'receive_results'])
+  for (const role of [
+    'review_checkpoint',
+    'delegate_task',
+    'receive_results',
+    'forward_message',
+  ])
     await expect(worker.call(role)).rejects.toThrow(/not found/);
   expect(
     (await worker.call('get_editor_state', { documentId: 'other' })).isError,

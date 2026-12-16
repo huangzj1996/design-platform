@@ -21,10 +21,64 @@ const delegation = z.strictObject({
 });
 export type Delegation = z.infer<typeof delegation>;
 
-export function registerCollaboration(server: McpServer, agent: AgentGrant) {
-  const { collaboration } = agent.task;
-  if (agent.role !== 'coordinator' || agent.review.readOnly || !collaboration)
+function registerMessages(server: McpServer, agent: AgentGrant) {
+  if (agent.role === 'designer' || !agent.messages) return;
+  const { messages } = agent;
+  server.registerTool(
+    'receive_messages',
+    {
+      description:
+        agent.role === 'worker'
+          ? '取出主智能体发给本次分派的未读说明。消息不改变编辑权限。'
+          : '取出本轮协作者的未读公开汇报和协调请求。按来源 assignmentId 核对当前分工。',
+      inputSchema: z.strictObject({}),
+    },
+    () => {
+      if (!agent.isActive()) throw new Error('TASK_INACTIVE');
+      return result(messages.receive());
+    },
+  );
+  if (agent.role === 'worker') {
+    server.registerTool(
+      'report_progress',
+      {
+        description:
+          '只向主智能体汇报进度、结果、说明或协调请求。仅含公开信息，不结束任务。',
+        inputSchema: z.strictObject({
+          kind: z.enum(['progress', 'result', 'note', 'request']),
+          text,
+        }),
+      },
+      (input) => {
+        if (!agent.isActive()) throw new Error('TASK_INACTIVE');
+        return result(agent.messages.report(input));
+      },
+    );
     return;
+  }
+  const coordinator = agent.messages;
+  server.registerTool(
+    'forward_message',
+    {
+      description:
+        '只给需要此信息的执行中分派转达公开说明，列出准确的 assignmentIds。可不转发。',
+      inputSchema: z.strictObject({
+        assignmentIds: z.array(z.string().min(1)).min(1).max(5),
+        text,
+      }),
+    },
+    ({ assignmentIds, text }) => {
+      if (!agent.isActive()) throw new Error('TASK_INACTIVE');
+      return result(coordinator.forward(assignmentIds, text));
+    },
+  );
+}
+
+export function registerCollaboration(server: McpServer, agent: AgentGrant) {
+  registerMessages(server, agent);
+  const { collaboration } = agent.task;
+  if (agent.role !== 'coordinator' || !agent.messages || !collaboration) return;
+  const { publicText } = agent.messages;
   if (agent.review.canFrame) registerPageFrame(server, agent);
   server.registerTool(
     'delegate_task',
@@ -34,7 +88,17 @@ export function registerCollaboration(server: McpServer, agent: AgentGrant) {
       inputSchema: delegation,
     },
     async (input) =>
-      result(await agent.review.delegate(input, agent.issueWorker)),
+      result(
+        await agent.review.delegate(
+          {
+            ...input,
+            task: publicText(input.task),
+            brief: publicText(input.brief),
+            context: publicText(input.context),
+          },
+          agent.issueWorker,
+        ),
+      ),
   );
   server.registerTool(
     'receive_results',
