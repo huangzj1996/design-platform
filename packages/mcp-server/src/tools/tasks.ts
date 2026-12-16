@@ -1,4 +1,5 @@
 import { elementIdSchema } from '@design-ai/design-schema';
+import { designOperationFailure } from '@design-ai/design-tools';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { McpIdentity } from '../auth/access';
@@ -31,6 +32,24 @@ async function batchResponse(submit: () => ReturnType<TaskBatches['submit']>) {
 }
 
 export function registerAgentBatch(server: McpServer, agent: AgentGrant) {
+  if (agent.role === 'coordinator') {
+    // Keep the structured rejection for direct calls without exposing a writer.
+    server.server.use('tools/call', async (call, context, next) => {
+      if (call.params?.name !== 'batch_design') return next(call, context);
+      const { revision } = await agent.task.read();
+      if (!agent.isActive()) throw new Error('TASK_INACTIVE');
+      return {
+        ...result(
+          designOperationFailure(revision, {
+            code: 'OUT_OF_EDIT_SCOPE',
+            message: '主智能体只能读取设计稿和提交检查结论',
+          }),
+        ),
+        isError: true,
+      };
+    });
+    return;
+  }
   server.registerTool(
     'batch_design',
     { description, inputSchema: batchInput },

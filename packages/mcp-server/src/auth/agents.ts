@@ -31,12 +31,11 @@ export interface AgentTask {
   review?: ReviewContext;
 }
 
-export interface AgentGrant {
+export type AgentGrant = {
   task: AgentTask;
-  batches: TaskBatches;
   review: TaskReview;
   isActive(): boolean;
-}
+} & ({ role: 'coordinator' } | { role: 'designer'; batches: TaskBatches });
 
 export class AgentAccess {
   private readonly grants = new Map<string, AgentGrant>();
@@ -49,14 +48,18 @@ export class AgentAccess {
     const token = randomBytes(32).toString('base64url');
     const isActive = () => this.grants.has(token) && task.isActive();
     const review = new TaskReview(task, isActive);
-    this.grants.set(token, {
+    const grant: AgentGrant = {
       task,
-      batches: new TaskBatches(),
       isActive,
       review,
-    });
+      ...(review.readOnly
+        ? { role: 'coordinator' }
+        : { role: 'designer', batches: new TaskBatches() }),
+    };
+    this.grants.set(token, grant);
     return {
       token,
+      role: grant.role,
       report: () => review.report(),
       rememberUnfinished: review.rememberUnfinished.bind(review),
       revoke: () => {
