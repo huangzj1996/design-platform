@@ -10,7 +10,7 @@ import {
 import path from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { test } from './agent-client';
-import { evidence, record, send, stop } from './agent-ui';
+import { evidence, expandSubtasks, record, send, stop } from './agent-ui';
 import { expect } from './desktop';
 import { connectClient, enableAccess, grantDirectory } from './mcp-client';
 
@@ -258,6 +258,7 @@ test('导入稿首次保存与改名沿用原任务，关闭重开只保留已�
       },
     },
   ]);
+  await expandSubtasks(record(page));
   await expect(record(page)).toContainText('batch_design');
   await evidence(page, '135-import');
   await page.getByRole('button', { name: '关闭 登录页.json' }).press('Enter');

@@ -36,7 +36,12 @@ type Session = {
   documentId: string;
   origins: ElementOrigins;
   previews: Map<string, Map<string, string>>;
-  active?: { taskId: string; conversationId: string; removed: Set<string> };
+  active?: {
+    taskId: string;
+    conversationId: string;
+    removed: Set<string>;
+    hasAttempts?: boolean;
+  };
 };
 
 export type ReleaseStatus = 'stopped' | 'interrupted';
@@ -569,6 +574,7 @@ export class ConversationStore {
   event(taskId: string, event: TurnEvent, detail?: ToolDetail) {
     const session = this.running(taskId);
     if (!session?.active) return;
+    if (event.type === 'attempt') session.active.hasAttempts = true;
     const toolId = event.type === 'tool' ? event.id : null;
     const dataUrl = detail?.screenshot?.dataUrl;
     const stored =
@@ -628,10 +634,11 @@ export class ConversationStore {
   private endTurn(taskId: string, outcome: TurnOutcome, changes: Change[]) {
     const session = this.running(taskId);
     if (!session?.active) return;
-    const { conversationId } = session.active;
+    const { conversationId, hasAttempts } = session.active;
+    const result = hasAttempts ? { ...outcome, endedAt: Date.now() } : outcome;
     this.transaction(() => {
       void this.sql
-        .run`UPDATE turns SET outcome = ${JSON.stringify(outcome)}, changes = ${JSON.stringify(changes)}
+        .run`UPDATE turns SET outcome = ${JSON.stringify(result)}, changes = ${JSON.stringify(changes)}
         WHERE taskId = ${taskId} AND outcome IS NULL`;
       this.touch(session.documentId, conversationId);
     });

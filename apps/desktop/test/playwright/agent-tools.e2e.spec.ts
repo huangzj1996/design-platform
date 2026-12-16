@@ -1,10 +1,10 @@
 import { once } from 'node:events';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { test, type Round } from './agent-client';
-import { evidence, record, stop } from './agent-ui';
+import { evidence, expandSubtasks, record, stop } from './agent-ui';
 import { expect } from './desktop';
 
 const tools = (page: Page, name: string) =>
@@ -77,6 +77,148 @@ async function openOriginal(page: Page) {
   ).toBeVisible();
 }
 
+test('在原对话展开子任务查看协作者的公开记录，切稿并重开后只保留脱敏文字和截图信息', async ({
+  desktop,
+  agent,
+}) => {
+  const { page, profile } = desktop;
+  await page.getByTestId('home-create').click();
+  const title = '新增登录卡片';
+  const run = await agent.start(page, title);
+  run.message('我来安排绘制');
+  const { worker, subtaskId } = await run.delegate({
+    task: '绘制登录卡片',
+    brief: '浅蓝底色',
+    context: '空白稿',
+    scope: { insertAtRoot: true },
+  });
+  const history = record(page);
+  const list = history.getByTestId('agent-subtasks');
+  await expect(list).toHaveText(/已完成 0\/1/);
+  await list.click();
+  const job = history.getByTestId('agent-subtask');
+  await expect(job).toHaveText(/绘制登录卡片.*执行中/);
+  await job.click();
+  const attempt = history.getByTestId('agent-attempt');
+  await expect(attempt).toContainText('协作者 1');
+  await expect(stop(page)).toHaveCount(1);
+  worker.reasoning('private-worker-thought');
+  worker.message('正在绘制 Bearer private-worker-message');
+  await expect(attempt).toContainText('正在绘制 [已隐藏]');
+  await worker.batch('login-183', [card]);
+  const result = await worker.call('get_screenshot');
+  const png = result.content.find((item) => item.type === 'image')!;
+  const shot = attempt
+    .getByTestId('agent-tool')
+    .filter({ hasText: 'get_screenshot' });
+  await shot.click();
+  await expect(
+    attempt.getByAltText('工具截图', { exact: true }),
+  ).toHaveAttribute('src', 'data:image/png;base64,' + png.data);
+  await shot.click();
+  await page.getByRole('button', { name: '新建对话' }).click();
+  await expect(list).toHaveCount(0);
+  await page.getByTestId('tab-create').click();
+  await expect(list).toHaveCount(0);
+  worker.finish('已绘制卡片 password=private-worker-reply');
+  expect(await run.read('receive_results', { subtaskId })).toMatchObject({
+    status: 'completed',
+    reply: '已绘制卡片 [已隐藏]',
+  });
+  await run.finish('登录卡片已就绪');
+  await expect(history).not.toContainText('登录卡片已就绪');
+  await openOriginal(page);
+  await expect(list).toHaveCount(0);
+  await page.getByTestId('agent-title').click();
+  await page.getByRole('button', { name: title, exact: true }).click();
+  await expect(history.getByText('登录卡片已就绪')).toBeVisible();
+  await expect(history.getByText('已绘制卡片 [已隐藏]')).toBeHidden();
+  await expect(list).toHaveText(/已完成 1\/1/);
+  await list.click();
+  await job.click();
+  await expect(attempt).toContainText(/耗时 \d+ ms/);
+  await expect(attempt).toContainText('已绘制卡片 [已隐藏]');
+  await expect(attempt).not.toContainText('登录卡片已就绪');
+  await expect(history).not.toContainText('private-worker');
+  await list.scrollIntoViewIfNeeded();
+  await evidence(page, '183-completed');
+  await page.getByTestId('tab-close').first().press('Enter');
+  await expect(page.getByTestId('tab-close')).toHaveCount(1);
+  await openOriginal(page);
+  await expect(list).toHaveText(/已完成 1\/1/);
+  await list.click();
+  await job.click();
+  await expect(attempt).toContainText('正在绘制 [已隐藏]');
+  await expect(attempt).toContainText('已绘制卡片 [已隐藏]');
+  await shot.click();
+  await expect(attempt).toContainText('截图未保留');
+  await expect(attempt).toContainText('320 × 180');
+  await expect(attempt.locator('img')).toHaveCount(0);
+  await expect(history).not.toContainText('private-worker');
+  await shot.scrollIntoViewIfNeeded();
+  await evidence(page, '183-reopened');
+  if (process.env.DESIGN_AI_EVIDENCE)
+    await writeFile(
+      path.join(process.env.DESIGN_AI_EVIDENCE, '183-attempt.txt'),
+      await attempt.innerText(),
+    );
+  await desktop.close();
+  const stored = await readFile(
+    path.join(profile, 'conversations.sqlite'),
+    'utf8',
+  );
+  expect(stored).toContain('login-183');
+  expect(stored).not.toMatch(/private-worker|data:image|iVBORw0KGgo/);
+});
+
+test('协作者失败留下原因，停止整轮后未完成项不再执行，重开仍可追溯', async ({
+  desktop: { page },
+  agent,
+}) => {
+  await page.getByTestId('home-create').click();
+  const run = await agent.start(page, '绘制订单列表和筛选区');
+  const input = {
+    task: '订单列表',
+    brief: '紧凑',
+    context: '空白稿',
+    scope: { insertAtRoot: true },
+  };
+  const first = await run.delegate(input);
+  first.worker.message('列表尚未完成');
+  first.worker.fail();
+  expect(
+    await run.read('receive_results', { subtaskId: first.subtaskId }),
+  ).toMatchObject({ status: 'failed' });
+  await run.delegate({ ...input, task: '筛选区' });
+  const list = record(page).getByTestId('agent-subtasks');
+  const jobs = record(page).getByTestId('agent-subtask');
+  await expect(list).toHaveText(/已完成 0\/2/);
+  await list.click();
+  await jobs.first().click();
+  const attempts = record(page).getByTestId('agent-attempt');
+  await expect(attempts.first()).toContainText('列表尚未完成');
+  await expect(attempts.first()).toContainText('本地 Codex 运行失败');
+  await expect(jobs.last()).toContainText('执行中');
+  await stop(page).click();
+  await expect(jobs).toHaveText([/订单列表.*执行失败/, /筛选区.*已停止/]);
+  await jobs.last().click();
+  await expect(attempts.last()).toContainText(/耗时 \d+ ms/);
+  await expect(attempts.last()).toContainText('已停止');
+  await page.getByTestId('tab-close').first().press('Enter');
+  await expect(page.getByTestId('tab-close')).toHaveCount(0);
+  await openOriginal(page);
+  await expect(list).toHaveText(/已完成 0\/2/);
+  await list.click();
+  await expect(jobs).toHaveText([/订单列表.*执行失败/, /筛选区.*已停止/]);
+  await jobs.first().click();
+  await jobs.last().click();
+  await expect(attempts.first()).toContainText('本地 Codex 运行失败');
+  await expect(attempts.last()).toContainText(/耗时 \d+ ms/);
+  await expect(attempts.last()).toContainText('已停止');
+  await list.scrollIntoViewIfNeeded();
+  await evidence(page, '183-failed');
+});
+
 test('逐次核对被拒批次、修正与重试，脱敏工具详情可重开，设置页只有摘要', async ({
   desktop,
   agent,
@@ -109,6 +251,7 @@ test('逐次核对被拒批次、修正与重试，脱敏工具详情可重开�
   run.finish('已修正目标并添加一张登录卡片。');
   await expect(record(page)).toContainText('设计稿已修改');
   const batches = tools(page, 'batch_design');
+  await expandSubtasks(record(page));
   await expect(batches).toHaveText([/失败/, /成功/, /成功/]);
   await expect(detail(page)).toHaveCount(0);
   await batches.first().click();
@@ -147,6 +290,7 @@ test('逐次核对被拒批次、修正与重试，脱敏工具详情可重开�
   await page.getByTestId('tab-close').first().press('Enter');
   await expect(page.getByTestId('tab-close')).toHaveCount(0);
   await openOriginal(page);
+  await expandSubtasks(record(page));
   await expect(batches).toHaveText([/失败/, /成功/, /成功/]);
   await batches.first().click();
   await expect(detail(page)).toContainText('ELEMENT_NOT_FOUND');

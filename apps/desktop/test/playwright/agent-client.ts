@@ -65,6 +65,14 @@ async function connect(socket: Socket) {
         },
       });
     },
+    reasoning(text: string) {
+      write({
+        event: {
+          type: 'item.completed',
+          item: { type: 'reasoning', text },
+        },
+      });
+    },
     finish(reply: string) {
       write({ reply });
     },

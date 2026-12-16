@@ -4,7 +4,7 @@ import path from 'node:path';
 import { parse } from 'smol-toml';
 import { inspectLayout } from '@design-ai/editor-core';
 import type { DesignDocument } from '@design-ai/design-schema';
-import { ask, stop } from './agent-ui';
+import { ask, expandSubtasks, stop } from './agent-ui';
 import { save } from './agent-design-ui';
 import { expect, test } from './desktop';
 import { m5Sample } from './m5-sample';
@@ -198,6 +198,7 @@ for (const scenario of ['crm', 'mobile', 'controls'] as const) {
       await expect(stop(page)).toBeVisible();
       await expect(stop(page)).toBeHidden({ timeout: 900_000 });
       const turn = page.getByTestId('agent-turn').last();
+      await expandSubtasks(turn);
       await writeFile(
         path.join(dir, scenario + '.txt'),
         await turn.innerText(),

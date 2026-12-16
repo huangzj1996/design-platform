@@ -215,7 +215,10 @@ async function launch(
       const { binding } = run.input;
       return {
         ...run,
-        progress(type: AgentProgress['type'], text: string) {
+        progress(
+          type: Exclude<AgentProgress['type'], 'attempt' | 'subtask'>,
+          text: string,
+        ) {
           const event: AgentProgress =
             type === 'tool'
               ? {

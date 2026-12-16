@@ -2,8 +2,13 @@ import { ArrowDown, LoaderCircle } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Trace } from '@/components/ui/trace';
-import type { Turn, ToolEvent } from '../electron-preload/conversations';
+import type {
+  Turn,
+  ToolEvent,
+  MessageEvent,
+} from '../electron-preload/conversations';
 import { AgentMessage } from './AgentMessage';
+import { AgentSubtasks } from './AgentSubtasks';
 import { AgentTool } from './AgentTool';
 import { ConversationMenu } from './ConversationMenu';
 import { MessageScroller } from '@shadcn/react/message-scroller';
@@ -19,9 +24,14 @@ const statuses = {
 };
 
 function groupTools(events: Turn['events']) {
-  const groups: (ToolEvent[] | Exclude<Turn['events'][number], ToolEvent>)[] =
-    [];
+  const groups: (ToolEvent[] | MessageEvent)[] = [];
   for (const event of events) {
+    if (
+      event.type === 'attempt' ||
+      event.type === 'subtask' ||
+      event.assignmentId
+    )
+      continue;
     const previous = groups.at(-1);
     if (event.type !== 'tool') groups.push(event);
     else if (Array.isArray(previous)) previous.push(event);
@@ -40,7 +50,7 @@ function AgentTurn({
   detail: AgentControls['detail'];
 }) {
   const lastMessage = turn.events.findLastIndex(
-    (event) => event.type === 'message',
+    (event) => event.type === 'message' && !event.assignmentId,
   );
   const showReply =
     turn.status === 'completed' &&
@@ -98,6 +108,7 @@ function AgentTurn({
           );
         return <AgentMessage key={index} text={event.text} />;
       })}
+      <AgentSubtasks turn={turn} detail={detail} />
       {showReply && <AgentMessage text={turn.reply} />}
       {'error' in turn && (
         <p role="alert" className="text-destructive">

@@ -13,6 +13,7 @@
 - `agent-conversation` 输入与复制、切换和管理对话、独立草稿、跨稿运行与阅读位置。
 - `agent-history` 分页与重启恢复、异常中断、实际属性前值与连续追问。
 - `agent-tools` 查看调用参数和结果、放大截图、关稿释放图片。
+- `agent-subtasks` 按子任务查看进度，展开核对各次执行、失败原因和脱敏记录。
 - `agent-design` 空白稿生成可编辑页面，检查指南加载、内容和排版。
 - `agent-pages` 同稿新增页面，沿用参考页或指定新尺寸和风格。
 - `agent-page-frame` 主智能体创建页面和有序区域，按真实 ID 分派绘制并整轮撤销。
@@ -30,6 +31,7 @@
 
 - 点 Agent 顶部的对话标题管理历史，点「＋」新建。也可以从「图层」底部向显示的对话发送。运行时切到另一对话预写需求，点提示返回运行中的对话。
 - 在消息中展开工具名称查看详情，点击预览图放大。上滚阅读旧消息，点「回到最新」恢复跟随。
+- 在「子任务」中查看已完成数，展开一项工作，按次查看协作者的回复和工具记录。只可在提示词面板停止整轮。
 - 在对话中发送「只检查第一张订单页的购买按钮」。查看「视觉检查」和展开的工具详情。对照「检查并修复整个订单页」，检查修改范围、复查结论和仍需补查的区域。修复中按「停止」，手动改稿，撤销整轮。
 - 在空白稿中直接描述页面用途。生成后从「图层」选中文字，在画布上双击修改。选中控件或列表画框，在属性检查器改圆角或间距。在原对话追问或要求再做一页。
 
@@ -58,6 +60,7 @@ Preconditions:
 - **对话与任务。** `node .agents/skills/verify-desktop/scripts/run.mjs agent-conversations.e2e.spec.ts mcp-tasks.e2e.spec.ts`。多选子元素，对照内部和外部实时读稿、撤销与恢复颜色。由图层发送，切换对话与稿件，核对计数从 2 到 1 再隐藏。检查目录联接、硬链接和撤权。异常退出重开后只保留确认保存的批次，原轮显示「已中断」，新一轮使用手动修改后的稿件。查看 `138-selection.png`、`146-interrupted.png`、`147-history.png`、`148-draft.png`、`149-parallel.png`。
 - **输入与阅读。** `node .agents/skills/verify-desktop/scripts/run.mjs agent-reading.e2e.spec.ts`。输入中文、换行、预写下轮需求。将不透明度填成 130 后发送应留在图层面板，改成 80 再发送。核对八行高度、复制原文、外部图片请求、回到最新、重开后分页及上下文边界。查看 `139-reading.png`、`140-input.png`、`148-refused.png`、`141-markdown.png`、`143-history.png`。
 - **工具记录与截图。** `node .agents/skills/verify-desktop/scripts/run.mjs agent-tools.e2e.spec.ts mcp-screenshot.visual.spec.ts`。对照拒绝、修正和重试时各自的参数与结果。切稿后检查截图归属，重开后只留尺寸、警告和「截图未保留」。检查迟到结果、数据库与设置页。查看 `150-rejected.png`、`151-preview.png`、`151-reopened.png`。
+- **子任务进度。** 运行 `node .agents/skills/verify-desktop/scripts/run.mjs agent-tools.e2e.spec.ts`，对照 `183-completed.png`、`183-reopened.png`、`183-attempt.txt`、`183-failed.png`。查看登录卡片进度从 0/1 到 1/1，切稿并切回原对话检查执行者、耗时、工具记录和公开回复。重开应显示「截图未保留」，失败后停止整轮仍显示 0/2 和两项各自的结果。用 `pnpm exec vitest run apps/desktop/test/agent-subtasks.test.tsx` 补查多次尝试的历史，重试、改派和重复完成只计一项。
 - **真实连续追问。** 按下方真实模型说明单独设置 `DESIGN_AI_LIVE_CODEX=1` 和新的 `DESIGN_AI_EVIDENCE` 目录，执行 `pnpm exec playwright test -c apps/desktop/playwright.config.ts agent-live.e2e.spec.ts -g M4`。依次核对绿色按钮、改蓝、手改标题、增大、恢复原色和重开改圆角的六张截图及实际属性。
 - **读取与资源。** `node .agents/skills/verify-desktop/scripts/run.mjs mcp-search.e2e.spec.ts mcp-screenshot.visual.spec.ts`。核对读回已提交值、连续分页无重复或遗漏、截图尺寸及资源缺失和损坏时的警告。打开「MCP 设置」的「调用记录」复核无令牌、正文或图片数据。
 - **布局与区域截图。** 用 `inspect-layout.e2e.spec.ts`、`mcp-region.visual.spec.ts` 和 `mcp-screenshot.visual.spec.ts` 核对 CRM 分页文字底边 1048.3、手机规格宽 56 且换成八行。对照 `162-overlay`、`162-button` 和分段截图中的像素、警告和版本。重开后预览释放。用 `packages/mcp-server/test/inspect.test.ts` 再测未打开文件在同一版本号下内容变化时拒绝旧游标。

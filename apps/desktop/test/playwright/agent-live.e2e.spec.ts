@@ -6,7 +6,7 @@ import {
   buildCanvasScene,
   findSceneNodeBox,
 } from '../../src/electron-render/canvas-scene';
-import { ask, record, stop } from './agent-ui';
+import { ask, expandSubtasks, record, stop } from './agent-ui';
 
 test.skip(
   process.env.DESIGN_AI_LIVE_CODEX !== '1',
@@ -64,6 +64,7 @@ async function complete(
   await expect(page.getByTestId('agent-turn').last()).toContainText(
     changed ? '设计稿已修改' : '设计稿无变化',
   );
+  if (changed) await expandSubtasks(page.getByTestId('agent-turn').last());
   await expect(record(page)).toContainText(
     changed ? 'batch_design' : 'get_editor_state',
   );
