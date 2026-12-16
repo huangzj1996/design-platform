@@ -386,6 +386,16 @@ export function prepareBatch(
         continue;
       }
       if (operation.type === 'replace') {
+        if (
+          operation.element.type === 'frame' &&
+          operation.element.children?.length &&
+          !assigned(element.id, true)
+        )
+          return fail(
+            'OUT_OF_EDIT_SCOPE',
+            'element',
+            '未批准向此画框内增加内容',
+          );
         const replacement = { ...operation.element, id: element.id };
         const [next] = copyTree([replacement], preserveId);
         if (!next) return limitExceeded('element');

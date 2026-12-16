@@ -13,6 +13,7 @@ import { observeTools, sanitizeText } from './agent-history';
 
 interface Host {
   prompt: string;
+  collaboratorLimit: number;
   address: string;
   execute: typeof runDesignCodex;
   track(process: Promise<void>): void;
@@ -58,13 +59,21 @@ function instruction(
 /** Owns child credentials and processes for one writer. Never starts a writer itself. */
 export class Collaborators implements Collaboration {
   private readonly jobs = new Map<string, Run>();
-  private readonly workerId = randomUUID();
-  constructor(private host: Host) {}
+  private readonly workerIds: string[];
+  constructor(private host: Host) {
+    this.workerIds = Array.from({ length: host.collaboratorLimit }, () =>
+      randomUUID(),
+    );
+  }
 
-  busy() {
-    return [...this.jobs.values()].some(
+  private running() {
+    return [...this.jobs.values()].filter(
       (run) => run.assignment.status === 'running',
     );
+  }
+
+  busy() {
+    return this.running().length > 0;
   }
 
   active(assignmentId: string) {
@@ -74,11 +83,15 @@ export class Collaborators implements Collaboration {
   }
 
   delegate(input: Delegation, issue: IssueWorker) {
-    if (this.busy()) throw new Error('请等待当前协作者完成');
+    const running = this.running();
+    const workerId = this.workerIds.find(
+      (id) => !running.some((run) => run.assignment.workerId === id),
+    );
+    if (!workerId) throw new Error('已达本轮协作者人数上限，请等待空位');
     const assignment: Assignment = {
       subtaskId: randomUUID(),
       assignmentId: randomUUID(),
-      workerId: this.workerId,
+      workerId,
       status: 'running',
     };
     const { assignmentId, subtaskId } = assignment;

@@ -153,6 +153,11 @@ export function createDesignBatchSubmitter(
         }
         if (!isActive()) return inactive(batch.revision);
         if ('success' in batch) return batch;
+        // A worker allowed to add independent top-level content also owns its
+        // new roots while running. This includes moves out of an assigned frame.
+        const previousRoots = assignment?.insertAtRoot
+          ? new Set(session.getSnapshot().document.children.map(({ id }) => id))
+          : undefined;
         const response = publishBatch(session, batch, writer);
         if (response.success && response.revision !== batch.revision) {
           if (assignment) {
@@ -165,6 +170,12 @@ export function createDesignBatchSubmitter(
             }
           }
           onCommit?.(session.getSnapshot());
+          if (previousRoots) {
+            const addedRoots = batch.document.children
+              .map(({ id }) => id)
+              .filter((id) => !previousRoots.has(id));
+            if (addedRoots.length) return { ...response, addedRoots };
+          }
         }
         return response;
       });

@@ -71,6 +71,7 @@ export class AgentAccess {
       if (!isActive() || !task.collaboration || review.readOnly)
         throw new Error('TASK_INACTIVE');
       const key = randomBytes(32).toString('base64url');
+      review.reserve(scope);
       const active = () =>
         this.grants.has(key) && isActive() && hooks.isActive();
       this.grants.set(key, {
@@ -87,6 +88,7 @@ export class AgentAccess {
         revoke: () => {
           this.grants.delete(key);
           children.delete(key);
+          review.release(scope.assignmentId);
           // A batch may already be published but still awaiting its IPC response.
           return review.settled();
         },
