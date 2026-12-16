@@ -33,6 +33,7 @@ type Phase =
       kind: 'repair';
       permission: RepairScope;
       problems: ReviewIssue[];
+      delegated: boolean;
     } & Inspection)
   | { kind: 'done'; report: string };
 
@@ -47,11 +48,16 @@ function missing(state: Inspection, id: string) {
     : '对象不存在或不可见';
 }
 
-function authorize(state: Inspection, issue: ReviewIssue) {
+function authorize(
+  state: Inspection,
+  issue: ReviewIssue,
+  uncertain: Set<string>,
+) {
   const { elementId, targets, relatedIds = [], reason } = issue;
   if (!state.pending.has(elementId)) return '问题不在待查范围';
   if (!targets?.length) return '需列出具体修复对象';
   for (const id of new Set([elementId, ...relatedIds, ...targets])) {
+    if (uncertain.has(id)) return id + ' 尚未核实';
     const lack = missing(state, id);
     if (lack) return id + ' ' + lack;
     if (!related(state.scene, state.initial, elementId, id))
@@ -206,6 +212,12 @@ export class TaskReview {
   private async scopeAvailable(scope: Delegation['scope']) {
     if (this.readOnly || !['design', 'repair'].includes(this.phase.kind))
       throw new Error('当前阶段不能分派');
+    if (this.phase.kind === 'repair') {
+      const approved = new Set(this.phase.permission.elementIds);
+      const targets = [...(scope.elementIds ?? []), ...(scope.frameIds ?? [])];
+      if (!targets.length || targets.some((id) => !approved.has(id)))
+        throw new Error('本轮只能分派 approvedIds 中的修复对象');
+    }
     if (
       !scope.elementIds?.length &&
       !scope.frameIds?.length &&
@@ -225,9 +237,11 @@ export class TaskReview {
   }
 
   delegate(input: Delegation, issue: IssueWorker) {
+    const phase = this.phase;
     return this.serialize(async () => {
       const { collaboration } = this.task;
-      if (!collaboration) throw new Error('当前阶段不能分派');
+      if (!collaboration || this.phase !== phase)
+        throw new Error('当前阶段不能分派');
       const { scope } = input;
       if (!(await this.scopeAvailable(scope)))
         throw new Error('子任务编辑范围冲突，请等待相关协作者完成');
@@ -235,7 +249,6 @@ export class TaskReview {
       const identity = this.task.review?.identity;
       const targets = [...(scope.elementIds ?? []), ...(scope.frameIds ?? [])];
       const expected = targets.map((id) => identity?.(id));
-      const phase = this.phase;
       const ticket = collaboration.delegate(input, issue, (start) =>
         this.serialize(async () => {
           // Two queued jobs may overlap. Keep the later one waiting while
@@ -250,6 +263,7 @@ export class TaskReview {
         }),
       );
       this.delegated = true;
+      if (phase.kind === 'repair') phase.delegated = true;
       return ticket;
     });
   }
@@ -316,11 +330,13 @@ export class TaskReview {
       if (state.kind === 'design') return this.start(input, document, revision);
       if (state.kind === 'repair') {
         if (action !== 'recheck') throw new Error('必须先进入只读复查');
+        if (this.task.collaboration && !state.delegated)
+          throw new Error('请先分派并完成本轮获准的修复任务');
         return this.recheck(state, document, revision);
       }
       if (state.evidence.version !== documentVersion(document, revision))
         throw new Error('检查证据版本已失效');
-      if (action === 'repair') return this.repair(state, input.issues ?? []);
+      if (action === 'repair') return this.repair(state, input);
       if (action !== 'finish' || !input.conclusion)
         throw new Error('请提交检查结论');
       return this.finish(state, input, input.conclusion);
@@ -409,14 +425,18 @@ export class TaskReview {
     };
   }
 
-  private repair(state: Inspection, issues: ReviewIssue[]) {
+  private repair(
+    state: Inspection,
+    { issues = [], unverifiedIds }: Checkpoint,
+  ) {
     if (!state.writable || state.round >= 3)
       throw new Error('只读检查或已达到三轮修复上限');
     const approved = new Set<string>();
+    const uncertain = new Set(unverifiedIds);
     const problems: ReviewIssue[] = [];
     const rejected = [];
     for (const issue of issues) {
-      const reason = authorize(state, issue);
+      const reason = authorize(state, issue, uncertain);
       if (reason) {
         rejected.push({ elementId: issue.elementId, reason });
         continue;
@@ -451,6 +471,7 @@ export class TaskReview {
     this.phase = {
       ...state,
       kind: 'repair',
+      delegated: false,
       round: state.round + 1,
       permission,
       problems,
@@ -481,8 +502,10 @@ export class TaskReview {
     for (const id of state.permission.elementIds)
       if (scene.nodes.has(id)) pending.add(id);
     for (const issue of state.problems) {
+      // A changed neighbor invalidates cached evidence, but it does not
+      // prove the approved target itself was edited.
       const changed = issue.targets!.some(
-        (id) => state.scene.fingerprints.get(id) !== scene.fingerprints.get(id),
+        (id) => state.scene.direct.get(id) !== scene.direct.get(id),
       );
       if (changed) {
         const dependencies =
@@ -549,6 +572,10 @@ export class TaskReview {
     );
     const verified = new Set(verifiedIds);
     const confirmed = issues.filter((i) => verified.has(i.elementId));
+    const unresolved = verifiedIds.filter(
+      (id) =>
+        this.outstanding.has(id) && !confirmed.some((i) => i.elementId === id),
+    );
     const lines = [
       '视觉检查已核实 ' +
         verifiedIds.length +
@@ -571,7 +598,12 @@ export class TaskReview {
       lines.push('共 ' + unverified.length + ' 项未核实，详见检查记录。');
     if (this.modified.size)
       lines.push('已提交修复，复查确认 ' + repairedIds.length + ' 项。');
-    if (!unverified.length) lines.push(conclusion);
+    if (unresolved.length)
+      lines.push(
+        '尚未确认修复：' + unresolved.map((id) => label(scene, id)).join('、'),
+      );
+    const complete = !unverified.length && !unresolved.length;
+    if (complete) lines.push(conclusion);
     this.phase = { kind: 'done', report: lines.join('\n') };
     return {
       phase: 'done',
@@ -580,7 +612,7 @@ export class TaskReview {
       repairedIds,
       unverified,
       issues: confirmed,
-      conclusion,
+      conclusion: complete ? conclusion : this.phase.report,
     };
   }
 

@@ -91,7 +91,7 @@ export function registerCollaboration(server: McpServer, agent: AgentGrant) {
     'delegate_task',
     {
       description:
-        '把一项具体绘制或已获准的修复交给协作者。仅指定必要范围的真实 ID。超过人数上限自动排队。用 receive_results 等待公开汇报。',
+        '把一项具体绘制或已获准的修复交给协作者。仅指定必要范围的真实 ID。修复阶段仅分派本轮 approvedIds 内的对象，用 elementIds 指定直接修改的元素。超过人数上限自动排队。用 receive_results 等待公开汇报。',
       inputSchema: delegation,
     },
     async (input) =>

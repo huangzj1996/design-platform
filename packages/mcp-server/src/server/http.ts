@@ -81,6 +81,10 @@ export async function startMcpServer({
     response.once('close', () => void server.close());
     try {
       let query;
+      const review =
+        'task' in client && client.role !== 'worker'
+          ? client.review
+          : undefined;
       if ('task' in client) {
         const agent = client;
         history.observe(server);
@@ -133,7 +137,7 @@ export async function startMcpServer({
         registerAgentBatch(server, agent);
         registerCollaboration(server, agent);
         if (agent.role !== 'worker') registerReviewTool(server, agent);
-        registerInspectTool(server, query, agent.review);
+        registerInspectTool(server, query, review);
       } else {
         const identity = client;
         history.observe(server, identity);
@@ -145,12 +149,7 @@ export async function startMcpServer({
       }
       registerSchemaTool(server);
       registerDocumentTools(server, query);
-      registerScreenshotTool(
-        server,
-        query,
-        renderScreenshot,
-        'task' in client ? client.review : undefined,
-      );
+      registerScreenshotTool(server, query, renderScreenshot, review);
       registerLayoutTool(server, query, measureLayout);
       const transport = new NodeStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,

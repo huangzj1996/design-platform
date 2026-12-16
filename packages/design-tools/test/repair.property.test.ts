@@ -23,6 +23,13 @@ it('修复按实际对象授权，拒绝越界操作时保留前一批次且本�
         { type: 'move', id: 'card', parentId: 'page' },
         { type: 'replace', id: 'card', element: frame },
         { type: 'insert', parentId: null, element: frame },
+        { type: 'insert', parentId: 'card', element: frame },
+        { type: 'copy', id: 'title', parentId: 'card' },
+        {
+          type: 'replace',
+          id: 'empty',
+          element: { ...frame, children: [frame] },
+        },
         { type: 'copy', id: 'card', parentId: 'title' },
       ),
       async (height, forbidden) => {
@@ -36,6 +43,7 @@ it('修复按实际对象授权，拒绝越界操作时保留前一批次且本�
                 { ...frame, id: 'card', children: [{ ...frame, id: 'title' }] },
               ],
             },
+            { ...frame, id: 'empty' },
           ],
         });
         const binding = {
@@ -46,7 +54,7 @@ it('修复按实际对象授权，拒绝越界操作时保留前一批次且本�
           session,
         };
         const submit = createDesignBatchSubmitter(binding, () => binding);
-        const elementIds = ['card', 'page'];
+        const elementIds = ['card', 'page', 'empty'];
         const update = { type: 'update', id: 'card', properties: { height } };
         const first = await submit(
           { operations: [update] },

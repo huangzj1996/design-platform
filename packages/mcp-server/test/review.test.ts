@@ -206,6 +206,43 @@ it('并发批次和阶段切换按顺序处理，第三轮复查不能被重放�
   expect(a.editor.getSnapshot().revision).toBe(3);
 });
 
+it('第三轮复查未取新截图时，不能照录已修复的结论', async () => {
+  const a = await setup();
+  await a.check(start);
+  for (let round = 1; round <= 3; round++) {
+    await a.proof();
+    expect(
+      (await a.check({ ...repair, round: round - 1 })).isError,
+    ).toBeFalsy();
+    expect(await a.batch('step' + round, [move(98 - round * 8)])).toMatchObject(
+      {
+        revision: round,
+      },
+    );
+    // Even a preview of the final revision predates this recheck.
+    await a.call('get_screenshot');
+    expect(
+      (await a.check({ action: 'recheck', round })).structuredContent,
+    ).toMatchObject({ phase: 'recheck', revision: round });
+    await a.call('inspect_layout', { review: true });
+    expect((await a.check({ ...repair, round })).isError).toBe(true);
+  }
+  const conclusion = '分页已经修复';
+  const result = await a.check({ ...finish, round: 3, conclusion });
+  expect(result.structuredContent).toMatchObject({
+    verifiedIds: [],
+    repairedIds: [],
+    unverified: expect.arrayContaining([
+      expect.objectContaining({
+        elementId: 'footer',
+        reason: expect.stringContaining('截图'),
+      }),
+    ]),
+  });
+  expect(JSON.stringify(result.structuredContent)).not.toContain(conclusion);
+  expect(a.report()).not.toContain(conclusion);
+});
+
 it('停止后丢弃已经排队的阶段切换，迟到批次不能发布', async () => {
   const started = deferred(),
     release = deferred();
@@ -277,6 +314,44 @@ it('只准改分页时，提及禁止修改的订单页不会授权整个父画�
   expect((await a.check(repair)).structuredContent).toMatchObject({
     approvedIds: ['footer'],
   });
+});
+
+it('依赖主智能体声明未核实对象的修复不能获得许可，独立问题仍可处理', async () => {
+  const a = await setup();
+  await a.check(start);
+  await a.proof();
+  const extra = { ...problem, elementId: 'extra', targets: ['extra'] };
+  const result = await a.check({
+    ...repair,
+    issues: [{ ...problem, relatedIds: ['page'] }, extra],
+    unverifiedIds: ['page'],
+  });
+  expect(result.structuredContent).toMatchObject({
+    approvedIds: ['extra'],
+    rejected: [{ elementId: 'footer' }],
+  });
+});
+
+it('只提交分页修复时，子项的位移不能让尚未调整的父框也被计为已修复', async () => {
+  const a = await setup();
+  await a.check(start);
+  await a.proof();
+  const extra = {
+    ...problem,
+    elementId: 'extra',
+    problem: '其他控件越界',
+    targets: ['page'],
+    reason: '增高画框以容纳其他控件',
+  };
+  expect(
+    (await a.check({ ...repair, issues: [problem, extra] })).structuredContent,
+  ).toMatchObject({ approvedIds: ['footer', 'page'] });
+  expect(await a.batch('up', [move(50)])).toMatchObject({ success: true });
+  await a.check({ action: 'recheck', round: 1 });
+  await a.proof();
+  expect(
+    (await a.check({ ...finish, round: 1 })).structuredContent,
+  ).toMatchObject({ repairedIds: ['footer'] });
 });
 
 it('复查资源失效时保留提交，但不能把修改计为已修复', async () => {

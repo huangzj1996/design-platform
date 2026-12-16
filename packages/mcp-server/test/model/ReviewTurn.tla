@@ -3,10 +3,13 @@ EXTENDS Naturals, FiniteSets, Sequences
 
 CONSTANT ConfirmBeforePublish
 VARIABLES owners, grant, mode, phase, round, evidence, attempts, permit,
-          request, commits, doc, releasedDoc, undo, redo, drawing
+          request, commits, doc, releasedDoc, undo, redo, drawing, repairs
 
 delegated == drawing # "none"
-review == <<phase, round, evidence, attempts, permit, drawing>>
+review == <<phase, round, evidence, attempts, permit, drawing, repairs>>
+jobs == IF phase = "repair" THEN repairs ELSE drawing
+EvidenceKinds == {"layout", "scene"}
+verified == evidence = EvidenceKinds
 history == <<releasedDoc, undo, redo>>
 vars == <<owners, grant, mode, review, request, commits, doc, history>>
 Idle == [op |-> "idle", expected |-> 0]
@@ -17,8 +20,8 @@ Init ==
   /\ owners = {"turn"} /\ grant = TRUE
   /\ mode \in {"only", "check", "repair"}
   /\ phase = "design" /\ round = 0 /\ permit = 0
-  /\ drawing = "none"
-  /\ evidence = FALSE /\ attempts = {}
+  /\ drawing = "none" /\ repairs = "none"
+  /\ evidence = {} /\ attempts = {}
   /\ request = Idle /\ commits = 0
   /\ doc = 0 /\ releasedDoc = 0 /\ undo = <<>> /\ redo = <<>>
 
@@ -27,60 +30,66 @@ Active == "turn" \in owners /\ grant
 \* TaskReview.serialize processes one request at a time. An approved batch
 \* awaits IPC delivery. A checkpoint awaits the result of task.read().
 \* "tracked" denotes one arbitrary batchId. All other IDs are fresh.
-Batches == {"tracked", "fresh", "mixed", "frame"}
-RoundActions == {"repair", "recheck", "finish"}
+Batches == {"tracked", "fresh", "mixed", "frame", "outsideAssignment"}
+RoundActions == {"repair", "recheck", "finish", "confirm"}
 Allowed(op) ==
   CASE op = "start" -> phase = "design" /\ drawing \in {"none", "completed"}
     [] op = "frame" -> mode # "only" /\ phase = "design" /\ ~delegated
     [] op = "repair" -> phase = "checking" /\ mode = "repair" /\ round < 3
-                          /\ evidence /\ doc \notin attempts
-    [] op = "recheck" -> phase = "repair"
+                          /\ verified /\ doc \notin attempts
+    [] op = "recheck" -> phase = "repair" /\ repairs = "completed"
+    [] op = "confirm" -> phase = "checking" /\ verified
     [] op = "finish" -> phase = "checking"
     [] OTHER -> /\ mode # "only"
-                /\ ((phase = "design" /\ drawing = "running") \/ (permit > 0 /\ op # "mixed"))
+                /\ jobs = "running" /\ op # "outsideAssignment"
+                /\ (phase = "design" \/ (phase = "repair" /\ permit = round /\ op # "mixed"))
                 /\ (op # "tracked" \/ commits = 0)
 
 Request ==
   /\ Active /\ pending = "idle"
   /\ \E op \in Batches \cup {"start"} \cup RoundActions :
        /\ Allowed(op)
-       /\ \E expected \in (IF op \in RoundActions THEN 0..3 ELSE {0}) :
-            /\ (op \in RoundActions => expected = round)
+       /\ \E expected \in 0..3 :
+            /\ expected = round
             /\ request' = [op |-> op, expected |-> expected]
   /\ UNCHANGED <<owners, grant, mode, review, commits, doc, history>>
+
+SetJobs(next) ==
+  /\ drawing' = IF phase = "design" THEN next ELSE drawing
+  /\ repairs' = IF phase = "repair" THEN next ELSE repairs
 
 \* First successful drawing delegation permanently closes the page-frame tool.
 Delegate ==
   /\ Active /\ pending = "idle" /\ mode # "only"
-  /\ phase = "design" /\ drawing \in {"none", "completed"} /\ drawing' = "running"
+  /\ phase \in {"design", "repair"} /\ jobs \in {"none", "completed"}
+  /\ SetJobs("running")
   /\ UNCHANGED <<owners, grant, mode, phase, round, evidence, attempts, permit,
                  request, commits, doc, history>>
 
-\* Aggregate outstanding drawing work. Waiting covers a queued, paused or
+\* Aggregate outstanding drawing or repair work. Waiting covers a queued, paused or
 \* retryable task even when all slots are free. Settling awaits an IPC reply.
 Progress ==
-  /\ Active /\ pending = "idle" /\ phase = "design"
-  /\ CASE drawing = "waiting" -> drawing' \in {"running", "failed"}
-       [] drawing \in {"running", "settling"} ->
-            drawing' \in {"running", "waiting", "completed", "failed"}
-       [] OTHER -> FALSE
+  /\ Active /\ pending = "idle" /\ phase \in {"design", "repair"}
+  /\ jobs \in {"running", "settling", "waiting"}
+  /\ \E next \in (IF jobs = "waiting" THEN {"running", "failed"}
+                   ELSE {"running", "waiting", "completed", "failed"}) : SetJobs(next)
   /\ UNCHANGED <<owners, grant, mode, phase, round, evidence, attempts, permit,
                  request, commits, doc, history>>
 
 GatherEvidence ==
-  /\ Active /\ phase = "checking" /\ ~evidence
-  /\ evidence' = TRUE
-  /\ UNCHANGED <<owners, grant, mode, phase, round, attempts, permit, drawing,
+  /\ Active /\ phase = "checking" /\ ~verified
+  /\ \E kind \in EvidenceKinds \ evidence : evidence' = evidence \cup {kind}
+  /\ UNCHANGED <<owners, grant, mode, phase, round, attempts, permit, drawing, repairs,
                  request, commits, doc, history>>
 
 Checkpoint ==
   /\ Active /\ pending \in ({"start"} \cup RoundActions)
-  /\ request' = Idle /\ evidence' = FALSE
+  /\ request' = Idle /\ evidence' = {} /\ repairs' = "none"
   /\ CASE pending = "repair" ->
             /\ phase' = "repair" /\ round' = round + 1
             /\ permit' = round' /\ attempts' = attempts \cup {doc}
        [] OTHER ->
-            /\ phase' = IF pending = "finish" THEN "done" ELSE "checking"
+            /\ phase' = IF pending \in {"finish", "confirm"} THEN "done" ELSE "checking"
             /\ permit' = 0 /\ UNCHANGED <<round, attempts>>
   /\ UNCHANGED <<owners, grant, mode, commits, doc, history, drawing>>
 
@@ -92,7 +101,7 @@ Publish ==
   /\ doc' = (doc + 1) % 4
   /\ commits' = IF pending = "tracked" THEN commits + 1 ELSE commits
   /\ request' = Idle
-  /\ drawing' = IF phase = "design" /\ pending # "frame" THEN "settling" ELSE drawing
+  /\ SetJobs(IF pending = "frame" THEN jobs ELSE "settling")
   /\ UNCHANGED <<owners, grant, mode, phase, round, evidence, attempts, permit, history>>
 
 DropLateReply ==
@@ -143,7 +152,8 @@ PhaseSafety ==
   /\ (mode # "repair" => round = 0)
   /\ (phase = "design" => round = 0)
   /\ (phase # "design" => drawing \in {"none", "completed"})
-  /\ (evidence => phase = "checking")
+  /\ (phase # "repair" => repairs = "none")
+  /\ (evidence # {} => phase = "checking")
 
 OneUndoGroup ==
   /\ ("turn" \in owners => undo = <<>> /\ redo = <<>>)
@@ -157,6 +167,8 @@ AuthorizedWrites ==
        /\ (phase = "design" \/ (phase = "repair" /\ pending # "mixed"))
        /\ (pending = "frame" => phase = "design" /\ ~delegated)
        /\ (phase = "design" /\ pending # "frame" => drawing = "running")
+       /\ pending # "outsideAssignment"
+       /\ (phase = "repair" => repairs = "running" /\ permit = request.expected)
      ]_vars
 
 PhaseChanges ==
@@ -166,8 +178,10 @@ PhaseChanges ==
       /\ (phase = "done" => phase' = "done")
       /\ (phase' # phase /\ pending \in RoundActions => request.expected = round)
       /\ (round # round' =>
-            phase = "checking" /\ evidence /\ phase' = "repair" /\ round' = round + 1)
-      /\ (phase = "repair" /\ phase' = "checking" => ~evidence')
+            phase = "checking" /\ verified /\ phase' = "repair" /\ round' = round + 1)
+      /\ (phase = "repair" /\ phase' = "checking" =>
+            repairs = "completed" /\ evidence' = {})
+      /\ (phase' = "done" /\ pending = "confirm" => verified)
     ]_vars
 
 SuccessorProtected == [][("successor" \in owners => UNCHANGED <<owners, doc>>)]_vars

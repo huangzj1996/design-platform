@@ -68,7 +68,7 @@ const request = (round: number, problem: ReturnType<typeof issue>) => ({
   round,
   issues: [problem],
 });
-const inspect = async (run: Round, n = 0) => {
+const inspect = async (run: Round, n = 0, expectedVersion?: string) => {
   const layout = (await run.read('inspect_layout', { review: true })) as {
     version: string;
     findings: LayoutFinding[];
@@ -76,6 +76,7 @@ const inspect = async (run: Round, n = 0) => {
   const image = await run.read('get_screenshot', {
     region: { ...region, x: n * 340 - 5 },
   });
+  if (expectedVersion) expect(layout.version).toBe(expectedVersion);
   expect(image).toMatchObject({ version: layout.version, incomplete: false });
   return layout.findings;
 };
@@ -294,7 +295,7 @@ test('指定按钮只读检查不受选区影响，保留整稿与重做历史�
 test('三轮多批修复均需复查，第四次申请和迟到批次被拒，整轮可撤销', async ({
   desktop: { page, projectDir },
   agent,
-}) => {
+}, info) => {
   await page.getByTestId('home-create').click();
   const run = await agent.start(page, '生成订单页并修复越界');
   const count = page.getByTestId('agent-running-count');
@@ -302,15 +303,21 @@ test('三轮多批修复均需复查，第四次申请和迟到批次被拒，�
     references: { button0: id, page0: root },
   } = await run.batch('seed', [pageFrame(0), button(0)]);
   await expect(count).toHaveText('1');
-  await run.read(checkpoint, start);
+  const initial = (await run.read(checkpoint, start)) as { version: string };
+  const rounds = [];
+  let findings = await inspect(run, 0, initial.version);
+  let version = initial.version;
   await expect(count).toHaveCount(0);
   for (let n = 1; n <= 3; n++) {
-    const ask = request(n - 1, issue(await inspect(run), id));
+    const ask = request(n - 1, issue(findings, id));
     expect(await run.read(checkpoint, ask)).toMatchObject({
       round: n,
       approvedIds: [id],
     });
     expect((await run.call(checkpoint, ask)).isError).toBe(true);
+    expect(
+      (await run.call(checkpoint, { action: 'recheck', round: n })).isError,
+    ).toBe(true);
     await expect(count).toHaveCount(0);
     const ops = [update(id, 153 - n * 4)];
     const batch = await run.batch('step' + n, ops);
@@ -331,12 +338,22 @@ test('三轮多批修复均需复查，第四次申请和迟到批次被拒，�
     expect(await run.read('batch_get', { elementIds: [id] })).toMatchObject({
       elements: [{ y: 153 - n * 4 }],
     });
-    await run.batch('adjust' + n, [update(id, 152 - n * 4)]);
+    const adjusted = await run.batch('adjust' + n, [update(id, 152 - n * 4)]);
     expect(await run.batch('step' + n, ops)).toEqual(batch);
     const previous = await run.settle();
-    expect(
-      await run.read(checkpoint, { action: 'recheck', round: n }),
-    ).toMatchObject({ phase: 'recheck', remaining: 3 - n });
+    const check = (await run.read(checkpoint, {
+      action: 'recheck',
+      round: n,
+    })) as { version: string };
+    expect(check).toMatchObject({
+      phase: 'recheck',
+      round: n,
+      remaining: 3 - n,
+      revision: adjusted.revision,
+      mayRepair: n < 3,
+    });
+    expect(check.version).not.toBe(version);
+    version = check.version;
     await expect(count).toHaveCount(0);
     if (n === 1) await evidence(page, '184-recheck');
     await expect(previous!.batch('step' + n, ops)).rejects.toMatchObject({
@@ -346,14 +363,40 @@ test('三轮多批修复均需复查，第四次申请和迟到批次被拒，�
       (await run.call('batch_design', { batchId: 'late' + n, operations: ops }))
         .isError,
     ).toBe(true);
+    expect((await run.call(checkpoint, { ...ask, round: n })).isError).toBe(
+      true,
+    );
+    findings = await inspect(run, 0, version);
+    rounds.push({ check, findings });
   }
-  const remaining = issue(await inspect(run), id);
-  expect((await run.call(checkpoint, request(3, remaining))).isError).toBe(
-    true,
+  const remaining = issue(findings, id);
+  const fourth = await run.call(checkpoint, request(3, remaining));
+  expect(fourth.isError).toBe(true);
+  const report = await run.read(checkpoint, {
+    ...closing,
+    round: 3,
+    issues: [remaining],
+  });
+  expect(report).toMatchObject({
+    repairedIds: [],
+    round: 3,
+    verifiedIds: [root, id],
+    unverified: [],
+    issues: [remaining],
+  });
+  await writeFile(
+    info.outputPath('189-rounds.json'),
+    JSON.stringify(
+      {
+        initial,
+        rounds,
+        fourth: fourth.content,
+        report,
+      },
+      null,
+      2,
+    ),
   );
-  expect(
-    await run.read(checkpoint, { ...closing, round: 3, issues: [remaining] }),
-  ).toMatchObject({ repairedIds: [], round: 3 });
   await end(page, run);
   await expect(note(page)).toContainText('修复 3 轮');
   await expect(note(page)).toContainText('底边位于 188');
@@ -465,6 +508,250 @@ test('三页一处资源缺失，独立修复两页，跳过第三页和依赖�
   expect(await save(page, projectDir)).toEqual(after);
 });
 
+async function ordersPage(run: Round) {
+  const { references: ids } = (await run.read('create_page_frame', {
+    batchId: 'plan',
+    page: {
+      ref: 'orders',
+      name: '订单',
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 180,
+      layout: 'vertical',
+    },
+    regions: [
+      { ref: 'list', name: '列表', width: 300, height: 136, padding: 16 },
+      {
+        ref: 'pager',
+        name: '分页',
+        width: 300,
+        height: 44,
+        padding: [12, 24],
+      },
+    ],
+  })) as { references: Record<string, string> };
+  return ids;
+}
+const draw = (id: string, color: string, content: string) => [
+  { type: 'update', id, properties: { fill: fill(color) } },
+  {
+    type: 'insert',
+    parentId: id,
+    element: {
+      type: 'text',
+      name: content,
+      fill: fill('#183531'),
+      textStyle: { content, fontSize: 15 },
+    },
+  },
+];
+
+test('一人绘制订单页后接手两项修复，主智能体复查列表和分页', async ({
+  desktop: { page, projectDir },
+  agent,
+}, info) => {
+  await page.getByTestId('home-create').click();
+  const limit = page.getByRole('combobox', { name: '协作者人数上限' });
+  const count = page.getByTestId('agent-running-count');
+  await limit.selectOption('1');
+  const run = await agent.start(page, '新增订单页，保留高度，修复分页裁剪');
+  const ids = await ordersPage(run);
+  const brief = '列表下方保留完整分页';
+  const context = '页面高度 180，保留原文';
+  const drawing = await run.delegate({
+    task: '绘制订单列表和分页',
+    brief,
+    context,
+    scope: { elementIds: Object.values(ids), frameIds: [ids.list, ids.pager] },
+  });
+  const resize = (id: string, height: number) => ({
+    type: 'update',
+    id,
+    properties: { height },
+  });
+  const items =
+    '订单编号                 状态\n\n供应链服务订单\nQH-109                 配送中';
+  const title = draw(ids.list, '#EBF3FA', items);
+  const created = await drawing.worker.batch('draw', [
+    { type: 'update', id: ids.orders, properties: { clip: true } },
+    title[0],
+    { ...title[1], ref: 'row' },
+    resize(ids.list, 156),
+    ...draw(ids.pager, '#BCE9DE', '上一页      1    2    3      下一页'),
+  ]);
+  await expect(count).toHaveText('1');
+  await limit.selectOption('5');
+  drawing.worker.finish('列表和分页已绘制');
+  const result = (subtaskId: string) =>
+    run.read('receive_results', { subtaskId });
+  expect(await result(drawing.subtaskId)).toMatchObject({
+    status: 'completed',
+  });
+  const check = await run.read(checkpoint, start);
+  await expect(count).toHaveCount(0);
+  const findings = await inspect(run);
+  const problem = {
+    ...issue(findings, ids.pager, '分页'),
+    targets: [ids.list, ids.pager],
+  };
+  expect(problem.evidence).toContain('超出画框 20');
+  await evidence(page, '189-clipped');
+  const withoutReason = await run.call(checkpoint, request(0, problem));
+  expect(withoutReason.isError).toBe(true);
+  const justified = {
+    ...problem,
+    reason: '上方列表将分页推到页外，分别压缩列表和分页留白',
+  };
+  const repair = await run.read(checkpoint, request(0, justified));
+  expect(repair).toMatchObject({
+    round: 1,
+    approvedIds: [ids.list, ids.pager],
+  });
+  const unrelated = await run.call('delegate_task', {
+    task: '修改订单名称',
+    brief,
+    context,
+    scope: { elementIds: [created.references.row] },
+  });
+  expect(unrelated.isError).toBe(true);
+  const list = await run.delegate({
+    task: '列表收窄至 140 高',
+    brief,
+    context,
+    scope: { elementIds: [ids.list], frameIds: [ids.list] },
+    continueFrom: drawing.subtaskId,
+  });
+  expect(list.workerId).toBe(drawing.workerId);
+  expect(list.assignmentId).not.toBe(drawing.assignmentId);
+  await expect.poll(drawing.worker.status).toBe(401);
+  const pagination = {
+    task: '分页收窄至 40 高',
+    brief,
+    context,
+    scope: { elementIds: [ids.pager] },
+  };
+  const queued = (await run.read('delegate_task', pagination)) as {
+    subtaskId: string;
+  };
+  expect(queued).toMatchObject({ status: 'queued' });
+  await expect(count).toHaveText('1');
+  await evidence(page, '189-repair');
+  const again = { action: 'recheck', round: 1 };
+  const tools = (await list.worker.client.listTools()).tools;
+  expect(
+    tools.find((tool) => tool.name === 'inspect_layout')?.inputSchema
+      .properties,
+  ).not.toHaveProperty('review');
+  await expect(list.worker.call(checkpoint, again)).rejects.toThrow(
+    /not found/,
+  );
+  const direct = await run.call('batch_design', {
+    batchId: 'coordinator',
+    operations: [resize(ids.pager, 40)],
+  });
+  expect(direct.isError).toBe(true);
+  const denied = [];
+  for (const operation of [
+    resize(ids.pager, 40),
+    {
+      type: 'update',
+      id: created.references.row,
+      properties: { name: '不应变化' },
+    },
+  ]) {
+    const batch = await list.worker.call('batch_design', {
+      batchId: 'mixed-' + operation.id,
+      operations: [resize(ids.list, 140), operation],
+    });
+    expect(batch.structuredContent).toMatchObject({
+      revision: created.revision,
+      success: false,
+      error: { code: 'OUT_OF_EDIT_SCOPE', operationIndex: 1 },
+    });
+    denied.push(batch.structuredContent);
+  }
+  expect(
+    await run.read('batch_get', { elementIds: [ids.list, ids.pager] }),
+  ).toMatchObject({
+    elements: [{ height: 156 }, { height: 44 }],
+  });
+  await list.worker.batch('height', [resize(ids.list, 146)]);
+  await list.worker.batch('fit', [resize(ids.list, 140)]);
+  expect((await run.call(checkpoint, again)).isError).toBe(true);
+  list.worker.finish('已调整列表留白');
+  expect(await result(list.subtaskId)).toMatchObject({ status: 'completed' });
+  const worker = await agent.take(pagination.task);
+  const active = await run.read('receive_results', {
+    subtaskId: queued.subtaskId,
+    waitMs: 0,
+  });
+  expect(active).toMatchObject({
+    status: 'running',
+    workerId: drawing.workerId,
+  });
+  await expect.poll(list.worker.status).toBe(401);
+  await expect(count).toHaveText('1');
+  const last = await worker.batch('height', [resize(ids.pager, 40)]);
+  expect((await run.call(checkpoint, again)).isError).toBe(true);
+  worker.finish('已调整分页留白');
+  expect(await result(queued.subtaskId)).toMatchObject({ status: 'completed' });
+  await expect.poll(worker.status).toBe(401);
+  const recheck = await run.read(checkpoint, again);
+  expect(recheck).toMatchObject({
+    revision: last.revision,
+    pendingIds: expect.arrayContaining([
+      ids.list,
+      ids.pager,
+      created.references.row,
+    ]),
+  });
+  await expect(count).toHaveCount(0);
+  expect((await run.call('delegate_task', pagination)).isError).toBe(true);
+  expect(await inspect(run)).toEqual([]);
+  const report = await run.read(checkpoint, {
+    ...closing,
+    round: 1,
+    conclusion: '列表和分页均在页内',
+  });
+  expect(report).toMatchObject({ repairedIds: [ids.pager], unverified: [] });
+  await end(page, run);
+  await expect(note(page)).toContainText('复查确认 1 项');
+  const after = await save(page, projectDir);
+  expect(after.children).toMatchObject([
+    {
+      height: 180,
+      children: [{ height: 140, children: [{ name: items }] }, { height: 40 }],
+    },
+  ]);
+  await evidence(page, '189-rechecked');
+  await page.keyboard.press('Control+z');
+  expect((await save(page, projectDir)).children).toEqual([]);
+  await evidence(page, '189-undo');
+  await page.keyboard.press('Control+Shift+z');
+  expect(await save(page, projectDir)).toEqual(after);
+  await writeFile(
+    info.outputPath('189-repair.json'),
+    JSON.stringify(
+      {
+        check,
+        findings,
+        repair,
+        unrelated: unrelated.content,
+        queued,
+        denied,
+        active,
+        last,
+        recheck,
+        report,
+        children: after.children,
+      },
+      null,
+      2,
+    ),
+  );
+});
+
 for (const clipped of [false, true]) {
   const label = clipped ? '最终仍裁剪' : '最终恢复';
   test(
@@ -472,28 +759,7 @@ for (const clipped of [false, true]) {
     async ({ desktop: { page, projectDir }, agent }, info) => {
       await page.getByTestId('home-create').click();
       const run = await agent.start(page, '新增订单页，保留页面高度，检查分页');
-      const { references: ids } = (await run.read('create_page_frame', {
-        batchId: 'plan',
-        page: {
-          ref: 'orders',
-          name: '订单',
-          x: 0,
-          y: 0,
-          width: 300,
-          height: 180,
-          layout: 'vertical',
-        },
-        regions: [
-          { ref: 'list', name: '列表', width: 300, height: 136, padding: 16 },
-          {
-            ref: 'pager',
-            name: '分页',
-            width: 300,
-            height: 44,
-            padding: [12, 24],
-          },
-        ],
-      })) as { references: Record<string, string> };
+      const ids = await ordersPage(run);
       await run.batch('style', [
         {
           type: 'update',
@@ -510,19 +776,6 @@ for (const clipped of [false, true]) {
       });
       const list = await run.delegate(assignment(ids.list, '绘制列表'));
       const pager = await run.delegate(assignment(ids.pager, '绘制分页'));
-      const draw = (id: string, color: string, content: string) => [
-        { type: 'update', id, properties: { fill: fill(color) } },
-        {
-          type: 'insert',
-          parentId: id,
-          element: {
-            type: 'text',
-            name: content,
-            fill: fill('#183531'),
-            textStyle: { content, fontSize: 15 },
-          },
-        },
-      ];
       await pager.worker.batch(
         'pager',
         draw(ids.pager, '#BCE9DE', '上一页       1    2    3       下一页'),

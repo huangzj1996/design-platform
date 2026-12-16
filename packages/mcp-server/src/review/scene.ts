@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  isPlainObject,
   resolveVariableValue,
   type DesignDocument,
 } from '@design-ai/design-schema';
@@ -32,17 +33,30 @@ export function reviewScene(
   const resources = new Set<string>();
   const neighbors = new Map<string, Set<string>>();
   const children = new Map<string, string[]>();
+  const previousSibling = new Map<string, string>();
   const signals = new Map<string, unknown[]>();
   for (const { id, parentId, element, bounds } of elements) {
     const path = parentId ? [parentId, ...(ancestors.get(parentId) ?? [])] : [];
     ancestors.set(id, path);
-    if (parentId) children.get(parentId)!.push(id);
+    if (parentId) {
+      const siblings = children.get(parentId)!;
+      const previous = siblings.at(-1);
+      if (previous) previousSibling.set(id, previous);
+      siblings.push(id);
+    }
     children.set(id, []);
     neighbors.set(id, new Set());
     signals.set(id, []);
     const own = JSON.stringify(
       { ...element, children: undefined },
       (_, v: unknown) => {
+        // Validation can reorder keys on the first commit of an imported file.
+        if (isPlainObject(v))
+          return Object.fromEntries(
+            Object.keys(v)
+              .sort()
+              .map((key) => [key, v[key]]),
+          );
         if (typeof v !== 'string') return v;
         return resolveVariableValue(v, document.variables);
       },
@@ -55,6 +69,24 @@ export function reviewScene(
   for (const finding of findings) {
     const { elementId, relatedIds, type } = finding;
     signals.get(elementId)?.push(finding);
+    // New pages have no pre-turn positions. A preceding sibling directly
+    // displaces the overflowing item along the container's layout axis.
+    if (
+      type === 'overflow' &&
+      nodes.get(elementId)?.parentId === finding.containerId
+    ) {
+      const parent = nodes.get(finding.containerId)?.element;
+      const previous = previousSibling.get(elementId);
+      if (
+        previous &&
+        parent?.type === 'frame' &&
+        parent.layout !== 'none' &&
+        (parent.layout === 'vertical'
+          ? finding.overflow.bottom
+          : finding.overflow.right) > 0
+      )
+        neighbors.get(elementId)?.add(previous);
+    }
     for (const id of relatedIds) {
       neighbors.get(elementId)?.add(id);
       neighbors.get(id)?.add(elementId);

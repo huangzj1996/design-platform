@@ -318,6 +318,11 @@ export function prepareBatch(
       return { parentId, siblings: remaining, index };
     }
 
+    // A repair grants existing identities only. Creating content under an
+    // approved frame would otherwise reopen ordinary drawing.
+    if (approved && (operation.type === 'insert' || operation.type === 'copy'))
+      return fail('OUT_OF_EDIT_SCOPE', 'parentId', '修复不能新增未获准的元素');
+
     let source: ElementInput;
     if (operation.type === 'insert') {
       source = operation.element;
@@ -389,7 +394,7 @@ export function prepareBatch(
         if (
           operation.element.type === 'frame' &&
           operation.element.children?.length &&
-          !assigned(element.id, true)
+          (approved || !assigned(element.id, true))
         )
           return fail(
             'OUT_OF_EDIT_SCOPE',

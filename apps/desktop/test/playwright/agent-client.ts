@@ -94,7 +94,15 @@ function coordinator(
     return { ...ticket, worker: await take(ticket.assignmentId) };
   }
   // Existing sequential scenarios use one actual worker per drawing or repair phase.
+  let approvedIds: string[] | undefined;
   async function drawing() {
+    if (approvedIds)
+      return delegate({
+        task: '按获准对象执行修复',
+        brief: '保留手动编辑，沿用本稿风格',
+        context: '读取最新稿件，只修改批准的对象',
+        scope: { elementIds: approvedIds },
+      });
     const { topLevelElements } = (await parent.read()) as {
       topLevelElements: { id: string; type: string }[];
     };
@@ -137,7 +145,10 @@ function coordinator(
     },
     async read(name?: string, args = {}) {
       if (name === 'review_checkpoint') await settle();
-      return parent.read(name, args);
+      const response = await parent.read(name, args);
+      if (name === 'review_checkpoint')
+        approvedIds = (response as { approvedIds?: string[] }).approvedIds;
+      return response;
     },
     async finish(reply: string) {
       await settle();
