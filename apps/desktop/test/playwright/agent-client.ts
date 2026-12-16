@@ -78,6 +78,7 @@ export type Round = Awaited<ReturnType<typeof connect>>;
 export const test = base.extend<{
   agent: {
     bin: string;
+    readonly launches: number;
     start(page: Page, prompt: string, viaKeyboard?: boolean): Promise<Round>;
   };
 }>({
@@ -87,7 +88,9 @@ export const test = base.extend<{
     const server = createServer();
     const sockets = new Set<Socket>();
     const rounds: Round[] = [];
+    let launches = 0;
     server.on('connection', (socket) => {
+      launches++;
       sockets.add(socket);
       socket.on('error', () => socket.destroy());
       socket.on('close', () => sockets.delete(socket));
@@ -115,6 +118,9 @@ export const test = base.extend<{
         );
       await use({
         bin,
+        get launches() {
+          return launches;
+        },
         async start(page, prompt, viaKeyboard) {
           const incoming = once(server, 'connection');
           if (viaKeyboard) {

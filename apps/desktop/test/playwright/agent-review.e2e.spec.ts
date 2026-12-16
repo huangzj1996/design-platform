@@ -1,10 +1,11 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { LayoutFinding } from '@design-ai/editor-core';
 import { type Page } from '@playwright/test';
 import { test, type Round } from './agent-client';
 import { expect } from './desktop';
 import { evidence, stop } from './agent-ui';
+import { connectReader } from './mcp-client';
 
 const checkpoint = 'review_checkpoint';
 const fill = (color: string) => [{ type: 'color', color }];
@@ -92,6 +93,118 @@ async function save(page: Page, dir: string) {
 }
 const note = (page: Page) =>
   page.getByTestId('agent-turn').last().getByRole('note', { name: '视觉检查' });
+
+test('主智能体只检查订单页，切换对话和稿件不改变绑定，停止后拒绝旧凭据', async ({
+  desktop: { page, projectDir },
+  agent,
+}, info) => {
+  const reader = await connectReader(page);
+  try {
+    const external = (name: string) => reader.callTool({ name, arguments: {} });
+    expect((await external('list_directories')).isError).toBeFalsy();
+    await page.getByTestId('home-create').click();
+    const seed = await agent.start(page, '创建订单页');
+    const { references: ids } = await seed.batch('seed', [
+      pageFrame(0),
+      button(0),
+    ]);
+    await end(page, seed);
+    const original = await save(page, projectDir);
+    const before = agent.launches;
+    const query = await agent.start(page, '只检查订单页');
+    expect(query.prompt).toContain('主智能体');
+    expect(query.prompt).not.toContain('batch_design');
+    const tools = (await query.client.listTools()).tools.map(
+      (tool) => tool.name,
+    );
+    expect(tools).not.toContain('batch_design');
+    for (const name of ['create_page_frame', 'delegate_task']) {
+      expect(tools).not.toContain(name);
+      await expect(query.call(name)).rejects.toThrow(/not found/);
+      await expect(external(name)).rejects.toThrow(/not found/);
+    }
+    await expect(external(checkpoint)).rejects.toThrow(/not found/);
+    await page.getByRole('button', { name: '新建对话' }).click();
+    await expect(page.getByTestId('agent-title')).toHaveText('新对话');
+    await page.getByTestId('tab-create').click();
+    const tabs = page.getByTestId('tab-bar').getByRole('tab');
+    await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
+    const { documents } = (await external('search_documents'))
+      .structuredContent as {
+      documents: { documentId: string; name: string }[];
+    };
+    expect(documents).toHaveLength(2);
+    for (const { documentId } of documents) {
+      expect(
+        (await query.call('get_editor_state', { documentId })).isError,
+      ).toBe(true);
+    }
+    expect(await query.read()).toMatchObject({
+      isActive: false,
+      permission: 'read',
+      topLevelElements: [{ id: ids.page0 }],
+    });
+    expect(await query.read('get_variables')).toMatchObject({ variables: {} });
+    expect(
+      await query.read('batch_get', { elementIds: [ids.button0] }),
+    ).toMatchObject({
+      elements: [{ id: ids.button0, y: 152 }],
+    });
+    const check = await query.read(checkpoint, {
+      action: 'start',
+      mode: 'check',
+      scope: 'elements',
+      elementIds: [ids.page0],
+    });
+    expect(check).toMatchObject({
+      pendingIds: [ids.page0, ids.button0],
+      mayRepair: false,
+    });
+    const problem = issue(await inspect(query), ids.button0);
+    const report = await query.read(checkpoint, {
+      ...closing,
+      issues: [problem],
+    });
+    expect(report).toMatchObject({
+      verifiedIds: [ids.page0, ids.button0],
+      repairedIds: [],
+    });
+    await writeFile(
+      info.outputPath('176-review.json'),
+      JSON.stringify({ tools, check, report }, null, 2),
+    );
+    query.finish('购买按钮底部超出画框 20 像素。');
+    await expect.poll(query.status).toBe(401);
+    expect(agent.launches).toBe(before + 1);
+    await expect(page.getByTestId('agent-turn')).toHaveCount(0);
+    await tabs.nth(1).click();
+    await expect(page.getByTestId('agent-title')).toHaveText('新对话');
+    await expect(page.getByTestId('agent-turn')).toHaveCount(0);
+    await page.getByTestId('agent-title').click();
+    await page.getByRole('button', { name: '创建订单页', exact: true }).click();
+    await expect(note(page)).toContainText('超出画框 20');
+    await expect(page.getByTestId('agent-turn').last()).toContainText(
+      '设计稿无变化',
+    );
+    await evidence(page, '176-review');
+    const retry = await agent.start(page, '只检查当前对话生成的内容');
+    expect(
+      await retry.read(checkpoint, { ...start, mode: 'check' }),
+    ).toMatchObject({
+      pendingIds: [ids.button0],
+      reusedIds: [ids.page0],
+    });
+    await stop(page).click();
+    await expect.poll(retry.status).toBe(401);
+    await expect(retry.call(checkpoint, closing)).rejects.toThrow();
+    expect(await save(page, projectDir)).toEqual(original);
+    await evidence(page, '176-stopped');
+    await page.keyboard.press('Control+z');
+    expect((await save(page, projectDir)).children).toEqual([]);
+  } finally {
+    await reader.close();
+  }
+});
 
 test('指定按钮只读检查不受选区影响，保留整稿与重做历史，歧义或证据不足不会改稿', async ({
   desktop: { page, projectDir },

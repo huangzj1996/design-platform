@@ -41,7 +41,7 @@ export function agentQuery(agent: AgentGrant) {
         document: { ...document, filePath },
         documentId: undefined,
         name: path.parse(filePath).name,
-        permission: 'read-write',
+        permission: agent.role === 'coordinator' ? 'read' : 'read-write',
         isOpen: true,
         assertReadable,
       };

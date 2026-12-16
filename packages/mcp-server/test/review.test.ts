@@ -225,6 +225,34 @@ it('停止后丢弃已经排队的阶段切换，迟到批次不能发布', asyn
   expect(a.editor.canWrite()).toBe(true);
 });
 
+it('只检查订单页时，主智能体仅获得本稿的读取和检查工具', async () => {
+  const a = await setup({ prompt: '只检查订单页' });
+  const { tools } = await a.client.listTools();
+  expect(tools.map(({ name }) => name).sort()).toEqual([
+    'batch_get',
+    'get_editor_state',
+    'get_schema',
+    'get_screenshot',
+    'get_variables',
+    'inspect_layout',
+    'review_checkpoint',
+    'search_elements',
+    'snapshot_layout',
+  ]);
+  expect(
+    tools.find(({ name }) => name === 'review_checkpoint')?.inputSchema,
+  ).toMatchObject({ properties: { action: { enum: ['start', 'finish'] } } });
+  expect((await a.call('get_editor_state')).structuredContent).toMatchObject({
+    permission: 'read',
+    task: { status: 'running' },
+  });
+  expect(await a.batch('unauthorized', [move(10)])).toMatchObject({
+    success: false,
+    error: { code: 'OUT_OF_EDIT_SCOPE' },
+  });
+  expect(a.editor.getSnapshot().revision).toBe(0);
+});
+
 it('只检查时不能以普通编辑、声明修复或重放阶段的方式写入', async () => {
   const a = await setup({ prompt: '只检查整个设计稿' });
   expect(await a.batch('first', [move(45)])).toMatchObject({ success: false });

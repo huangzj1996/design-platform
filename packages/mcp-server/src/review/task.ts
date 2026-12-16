@@ -109,6 +109,10 @@ export class TaskReview {
     return this.phase.kind === 'checking' ? this.phase.evidence : undefined;
   }
 
+  get readOnly() {
+    return this.intent.readOnly;
+  }
+
   pendingIds() {
     if (this.phase.kind !== 'checking') throw new Error('请先开始检查或复查');
     return [...this.phase.pending];

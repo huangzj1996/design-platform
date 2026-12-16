@@ -28,6 +28,7 @@ function setup() {
       grants.set(token, { task, revoked: () => revoked });
       return {
         token,
+        role: 'designer' as const,
         report: () => undefined,
         rememberUnfinished: () => {},
         revoke: () => {

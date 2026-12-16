@@ -44,14 +44,24 @@ const schema = z.strictObject({
 export type Checkpoint = z.infer<typeof schema>;
 export type ReviewIssue = z.infer<typeof issue>;
 
+const checkSchema = schema.extend({
+  action: z.enum(['start', 'finish']),
+  mode: schema.shape.mode.describe(
+    '本轮只检查。即使指定 repair 也不会授权修复',
+  ),
+  round: z.literal(0).optional(),
+});
+
 export function registerReviewTool(server: McpServer, agent: AgentGrant) {
+  const readOnly = agent.review.readOnly;
   server.registerTool(
     'review_checkpoint',
     {
-      description:
-        '正式视觉检查。start 后只读取证，repair 按问题申请受限写入，recheck 关闭写入并重新取证，finish 提交结论。每轮按 pendingIds 取完整 inspect_layout 和场景截图。最多三次修复。',
-      inputSchema: schema,
+      description: readOnly
+        ? '只读视觉检查。start 后按 pendingIds 取完整 inspect_layout 和场景截图，finish 提交结论与未核实项。'
+        : '正式视觉检查。start 后只读取证，repair 按问题申请受限写入，recheck 关闭写入并重新取证，finish 提交结论。每轮按 pendingIds 取完整 inspect_layout 和场景截图。最多三次修复。',
+      inputSchema: readOnly ? checkSchema : schema,
     },
-    async (input) => result(await agent.review.checkpoint(input)),
+    async (input: Checkpoint) => result(await agent.review.checkpoint(input)),
   );
 }
