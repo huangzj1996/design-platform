@@ -40,3 +40,9 @@ java -Xmx512m -XX:+UseParallelGC -cp $env:TLA2TOOLS tlc2.TLC -workers 1 -fp 0 -s
 - `Permit` 表示异步许可，`Publish` 同步确认分派仍有效并提交。把临时配置的 `ConfirmAssignment` 改成 FALSE 应违反 Authorized。渲染进程测试 `agent.test.tsx` 另查旧许可失效后，同一轮仍能继续提交。
 - `live` 中的每项授权代表一个独立区域。一个分派结束只移除自己的授权。两个分派可同时存活，`Prepare` 从仍有授权的分派中选择一项，队首始终只有一个批次。停止清空所有授权，按两项成果一起记录一次撤销。
 - 每次分派只跟踪一个产生净变化的批次，重发取缓存视为停顿，停止后直接切到手动编辑。净变化抵消及检查轮次由 ReviewTurn 覆盖。此模型不模拟区域树、进程清理、排队策略或文件别名。实际分派冲突与并发顺序见 `agent-parallel.e2e.spec.ts` 和 `assignment.property.test.ts`。
+
+## 轮次人数上限和排队
+
+在本目录运行 `java -Xmx512m -XX:+UseParallelGC -cp $env:TLA2TOOLS tlc2.TLC -workers 1 -fp 0 -seed 1 -config WorkerQueue.cfg WorkerQueue`。模型从三项工作已排队开始，第二项依赖第一项的公开回复，第三项可独立执行。发送时的上限为一人或两人，运行中可以反复切换下一轮设置。将临时副本的 `Dispatch` 名额范围从 `1..limit` 改为 `1..setting` 应违反 `FrozenLimit`。
+
+`Dispatch` 对应 [Collaborators](../../../../apps/desktop/src/electron-main/mcp/collaborators.ts) 在允许的空位启动工作。`Complete` 合并撤权和等待提交结果确定，任务允许长期不结束。`Refill` 在持续可执行的调度最终会运行的假设下，检查可用工作不会与空位无限期并存。停止清空授权和队列。此模型只取成功且范围有效的工作，实际范围失效、重复 ID、临时冲突及多稿隔离另见 `agent-queue.e2e.spec.ts`。
