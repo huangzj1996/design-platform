@@ -18,7 +18,7 @@ pending == request.op
 \* One active conversation turn. The successor may be another task or a user.
 Init ==
   /\ owners = {"turn"} /\ grant = TRUE
-  /\ mode \in {"only", "check", "repair"}
+  /\ mode \in {"only", "check", "repair", "repairOnly"}
   /\ phase = "design" /\ round = 0 /\ permit = 0
   /\ drawing = "none" /\ repairs = "none"
   /\ evidence = {} /\ attempts = {}
@@ -34,14 +34,14 @@ Batches == {"tracked", "fresh", "mixed", "frame", "outsideAssignment"}
 RoundActions == {"repair", "recheck", "finish", "confirm"}
 Allowed(op) ==
   CASE op = "start" -> phase = "design" /\ drawing \in {"none", "completed"}
-    [] op = "frame" -> mode # "only" /\ phase = "design" /\ ~delegated
-    [] op = "repair" -> phase = "checking" /\ mode = "repair" /\ round < 3
+    [] op = "frame" -> mode \in {"check", "repair"} /\ phase = "design" /\ ~delegated
+    [] op = "repair" -> phase = "checking" /\ mode \in {"repair", "repairOnly"} /\ round < 3
                           /\ verified /\ doc \notin attempts
     [] op = "recheck" -> phase = "repair" /\ repairs = "completed"
     [] op = "confirm" -> phase = "checking" /\ verified
     [] op = "finish" -> phase = "checking"
     [] OTHER -> /\ mode # "only"
-                /\ jobs = "running" /\ op # "outsideAssignment"
+                /\ jobs \in {"running", "rejected"} /\ op # "outsideAssignment"
                 /\ (phase = "design" \/ (phase = "repair" /\ permit = round /\ op # "mixed"))
                 /\ (op # "tracked" \/ commits = 0)
 
@@ -61,6 +61,7 @@ SetJobs(next) ==
 \* First successful drawing delegation permanently closes the page-frame tool.
 Delegate ==
   /\ Active /\ pending = "idle" /\ mode # "only"
+  /\ mode = "repairOnly" => phase = "repair"
   /\ phase \in {"design", "repair"} /\ jobs \in {"none", "completed"}
   /\ SetJobs("running")
   /\ UNCHANGED <<owners, grant, mode, phase, round, evidence, attempts, permit,
@@ -70,9 +71,10 @@ Delegate ==
 \* retryable task even when all slots are free. Settling awaits an IPC reply.
 Progress ==
   /\ Active /\ pending = "idle" /\ phase \in {"design", "repair"}
-  /\ jobs \in {"running", "settling", "waiting"}
-  /\ \E next \in (IF jobs = "waiting" THEN {"running", "failed"}
-                   ELSE {"running", "waiting", "completed", "failed"}) : SetJobs(next)
+  /\ jobs \in {"running", "settling", "waiting", "rejected"}
+  /\ \E next \in (CASE jobs = "waiting" -> {"running", "failed"}
+                    [] jobs = "rejected" -> {"waiting", "failed"}
+                    [] OTHER -> {"running", "waiting", "completed", "failed"}) : SetJobs(next)
   /\ UNCHANGED <<owners, grant, mode, phase, round, evidence, attempts, permit,
                  request, commits, doc, history>>
 
@@ -103,6 +105,14 @@ Publish ==
   /\ request' = Idle
   /\ SetJobs(IF pending = "frame" THEN jobs ELSE "settling")
   /\ UNCHANGED <<owners, grant, mode, phase, round, evidence, attempts, permit, history>>
+
+\* Without a corrected submission, a rejected batch cannot be converted into
+\* success by process exit. A retry or handoff starts a fresh assignment.
+Reject ==
+  /\ Active /\ pending \in (Batches \ {"frame"})
+  /\ request' = Idle /\ SetJobs("rejected")
+  /\ UNCHANGED <<owners, grant, mode, phase, round, evidence, attempts, permit,
+                 commits, doc, history>>
 
 DropLateReply ==
   /\ ~Active /\ pending # "idle"
@@ -138,7 +148,7 @@ Redo ==
 
 Next ==
   \/ Request \/ Delegate \/ Progress \/ GatherEvidence \/ Checkpoint \/ Publish \/ DropLateReply
-  \/ Revoke \/ Release \/ TakeOver \/ Undo \/ Redo
+  \/ Reject \/ Revoke \/ Release \/ TakeOver \/ Undo \/ Redo
   \/ ("successor" \in owners /\ pending = "idle" /\ UNCHANGED vars)
 
 Cleanup == ~grant /\ Release
@@ -149,7 +159,8 @@ OneCommitPerId == commits <= 1
 PhaseSafety ==
   /\ round = Cardinality(attempts) /\ round <= 3
   /\ IF phase = "repair" THEN permit = round /\ round > 0 ELSE permit = 0
-  /\ (mode # "repair" => round = 0)
+  /\ (mode \notin {"repair", "repairOnly"} => round = 0)
+  /\ (mode = "repairOnly" => drawing = "none")
   /\ (phase = "design" => round = 0)
   /\ (phase # "design" => drawing \in {"none", "completed"})
   /\ (phase # "repair" => repairs = "none")
@@ -166,9 +177,10 @@ AuthorizedWrites ==
        /\ grant /\ mode # "only" /\ pending \in Batches
        /\ (phase = "design" \/ (phase = "repair" /\ pending # "mixed"))
        /\ (pending = "frame" => phase = "design" /\ ~delegated)
-       /\ (phase = "design" /\ pending # "frame" => drawing = "running")
+       /\ (mode = "repairOnly" => phase = "repair")
+       /\ (phase = "design" /\ pending # "frame" => drawing \in {"running", "rejected"})
        /\ pending # "outsideAssignment"
-       /\ (phase = "repair" => repairs = "running" /\ permit = request.expected)
+       /\ (phase = "repair" => repairs \in {"running", "rejected"} /\ permit = request.expected)
      ]_vars
 
 PhaseChanges ==
@@ -176,6 +188,7 @@ PhaseChanges ==
       /\ (delegated => delegated')
       /\ (phase # "design" => phase' # "design")
       /\ (phase = "done" => phase' = "done")
+      /\ (jobs = "rejected" => jobs' # "completed")
       /\ (phase' # phase /\ pending \in RoundActions => request.expected = round)
       /\ (round # round' =>
             phase = "checking" /\ verified /\ phase' = "repair" /\ round' = round + 1)

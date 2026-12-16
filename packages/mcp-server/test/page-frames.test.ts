@@ -134,6 +134,66 @@ async function coordinator(options?: Parameters<typeof agentTask>[1]) {
   return { client, editor, call, frame, activity };
 }
 
+it.each([
+  ['请检查并修复现有订单列表里的表头裁剪，只允许修改表头。', false],
+  ['检查并修复列表的遮挡问题', false],
+  ['只修复订单列表的表头', false],
+  ['绘制订单列表并检查和修复遮挡', true],
+  ['请设计客户管理页，然后检查并修复遮挡', true],
+  ['请检查并修复现有设计稿的表头遮挡', false],
+  ['Check and fix the existing design.', false],
+  ['只允许修改表头，改成蓝色', true],
+] as const)('按需求决定检查前能否分派普通绘制 %s', async (prompt, design) => {
+  const initial = {
+    ...createBlankDocument(),
+    children: [
+      {
+        id: 'list',
+        type: 'frame' as const,
+        name: '订单列表',
+        width: 400,
+        height: 100,
+        children: [
+          {
+            id: 'header',
+            type: 'frame' as const,
+            name: '表头',
+            width: 300,
+            height: 20,
+          },
+        ],
+      },
+    ],
+  };
+  const { call, client, editor } = await coordinator({
+    editor: createEditorSession(initial),
+    review: {
+      initial,
+      prompt,
+      identity: (id) => id,
+      origins: () => [],
+      cache: new Map(),
+    },
+  });
+  const tools = (await client.listTools()).tools.map((t) => t.name);
+  const result = await call('delegate_task', {
+    task: '调整列表',
+    brief: '简约',
+    context: '订单',
+    scope: { elementIds: ['list'] },
+  });
+  expect(!!result.isError).toBe(!design);
+  expect(tools.includes('create_page_frame')).toBe(design);
+  expect(editor.getSnapshot().document).toEqual(initial);
+  expect(
+    (await call('review_checkpoint', { action: 'start', mode: 'repair' }))
+      .structuredContent,
+  ).toMatchObject({
+    phase: 'check',
+    mayRepair: true,
+  });
+});
+
 it('拒绝夹带内容、越权定位和重复引用，失败后没有部分框架', async () => {
   const { editor, frame } = await coordinator();
   const bad = [

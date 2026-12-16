@@ -1,8 +1,6 @@
-import { readFile, writeFile } from 'node:fs/promises';
-import path from 'node:path';
-import type { DesignDocument } from '@design-ai/design-schema';
+import { writeFile } from 'node:fs/promises';
 import { test, type Round } from './agent-client';
-import { evidence, stop } from './agent-ui';
+import { evidence, saveDesign, stop } from './agent-ui';
 import { expect } from './desktop';
 
 const frame = 'create_page_frame';
@@ -85,11 +83,7 @@ test('空白稿建框后手改客户标题，再建订单页并先填分页，�
   const layers = page.getByTestId('sidebar-tab-layers');
   const layer = (id: string) => page.locator('[data-layer-id="' + id + '"]');
   async function save(step: string) {
-    await page.keyboard.press('Control+s');
-    await expect(page.getByTestId('tab-unsaved')).toHaveCount(0);
-    const document: DesignDocument = JSON.parse(
-      await readFile(path.join(projectDir, '未命名.json'), 'utf8'),
-    );
+    const document = await saveDesign(page, projectDir);
     delete document.filePath;
     await writeFile(
       info.outputPath('179-' + step + '.json'),

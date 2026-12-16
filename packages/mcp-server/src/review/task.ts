@@ -1,6 +1,7 @@
 import type { DesignDocument } from '@design-ai/design-schema';
 import {
   designOperationFailure,
+  retainedRanks,
   type AssignmentScope,
   type RepairScope,
 } from '@design-ai/design-tools';
@@ -33,6 +34,7 @@ type Phase =
       kind: 'repair';
       permission: RepairScope;
       problems: ReviewIssue[];
+      moved: Set<string>;
       delegated: boolean;
     } & Inspection)
   | { kind: 'done'; report: string };
@@ -150,7 +152,12 @@ export class TaskReview {
   }
 
   get canFrame() {
-    return this.phase.kind === 'design' && !this.readOnly && !this.delegated;
+    return (
+      this.phase.kind === 'design' &&
+      !this.readOnly &&
+      !this.intent.repairOnly &&
+      !this.delegated
+    );
   }
 
   createPageFrame(plan: PageFrame) {
@@ -233,6 +240,8 @@ export class TaskReview {
   ) {
     if (this.readOnly || !['design', 'repair'].includes(this.phase.kind))
       throw new Error('当前阶段不能分派');
+    if (this.phase.kind === 'design' && this.intent.repairOnly)
+      throw new Error('请先检查现有内容，取得修复许可后再分派');
     if (this.phase.kind === 'repair') {
       const approved = new Set(this.phase.permission.elementIds);
       const targets = assignmentTargets(scope);
@@ -331,17 +340,26 @@ export class TaskReview {
         });
       }
       const permission = state.kind === 'repair' ? state.permission : undefined;
-      const { addedRoots, ...result } = await this.task.session.submit(
-        operations,
-        permission,
-        worker?.scope,
-      );
+      if (worker?.handoff) {
+        const { revision } = await this.task.read();
+        if (!worker.isActive()) throw new Error('TASK_INACTIVE');
+        if (worker.handoff.check() !== revision)
+          return designOperationFailure(revision, {
+            code: 'STALE_REVISION',
+            message: '稿件已更新，请重新读取最新范围后再提交',
+          });
+      }
+      const { addedRoots, movedIds, ...result } =
+        await this.task.session.submit(operations, permission, worker?.scope);
       if (result.success) {
+        if (worker) worker.handoff = undefined;
         if (worker && addedRoots) {
           const ids = this.claims.get(worker.scope.assignmentId);
           for (const id of addedRoots) ids?.add(id);
         }
         if (permission) permission.revision = result.revision;
+        if (state.kind === 'repair' && movedIds)
+          for (const id of movedIds) state.moved.add(id);
         if (affectsLayout(operations)) this.needsCheck = true;
       }
       return result;
@@ -517,6 +535,7 @@ export class TaskReview {
       ...state,
       kind: 'repair',
       delegated: false,
+      moved: new Set(),
       round: state.round + 1,
       permission,
       problems,
@@ -546,11 +565,15 @@ export class TaskReview {
     for (const id of state.pending) if (scene.nodes.has(id)) pending.add(id);
     for (const id of state.permission.elementIds)
       if (scene.nodes.has(id)) pending.add(id);
+    const before = retainedRanks(state.scene.nodes, scene.nodes);
+    const after = retainedRanks(scene.nodes, state.scene.nodes);
     for (const issue of state.problems) {
       // A changed neighbor invalidates cached evidence, but it does not
       // prove the approved target itself was edited.
       const changed = issue.targets!.some(
-        (id) => state.scene.direct.get(id) !== scene.direct.get(id),
+        (id) =>
+          state.scene.direct.get(id) !== scene.direct.get(id) ||
+          (state.moved.has(id) && before.get(id) !== after.get(id)),
       );
       if (changed) {
         const dependencies =

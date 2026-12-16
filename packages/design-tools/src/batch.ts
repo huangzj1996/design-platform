@@ -95,14 +95,15 @@ function indexTree(roots: DesignElement[]) {
 
 // Compare order only among siblings that kept their parent. Inserts, removals
 // and arrivals from another parent can all shift the absolute index.
-function retainedRanks(
-  tree: ReturnType<typeof indexTree>,
-  other: ReturnType<typeof indexTree>,
+export function retainedRanks(
+  tree: ReadonlyMap<string, { parentId?: string | null }>,
+  other: ReadonlyMap<string, { parentId?: string | null }>,
 ) {
   const ranks = new Map<string, number>();
   const counts = new Map<string | null, number>();
-  for (const [id, { parentId }] of tree) {
-    if (other.get(id)?.parentId !== parentId) continue;
+  for (const [id, { parentId = null }] of tree) {
+    if (!other.has(id) || (other.get(id)?.parentId ?? null) !== parentId)
+      continue;
     const index = counts.get(parentId) ?? 0;
     ranks.set(id, index);
     counts.set(parentId, index + 1);
@@ -112,6 +113,7 @@ function retainedRanks(
 
 interface Candidate {
   sources: BatchSources;
+  moved: Set<string>;
   fresh: Set<string>;
   document: DesignDocument;
   revision: number;
@@ -547,6 +549,7 @@ export function prepareBatch(
     references: ids,
     summary,
     sources,
+    moved,
     fresh,
   };
 }

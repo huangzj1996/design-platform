@@ -7,6 +7,7 @@ import type { McpDocuments } from '../documents';
 export function externalQuery(documents: McpDocuments, identity: McpIdentity) {
   return {
     fields: { documentId: z.string().min(1) },
+    handoff: undefined,
     async read(input: object) {
       if (!('documentId' in input) || typeof input.documentId !== 'string')
         throw new Error('设计稿不存在或无权读取');
@@ -29,6 +30,7 @@ export function agentQuery(agent: AgentGrant) {
   }
   return {
     fields: {},
+    handoff: agent.role === 'worker' ? agent.handoff : undefined,
     async read() {
       const { document, revision, isActive, task, filePath } =
         await agent.task.read();

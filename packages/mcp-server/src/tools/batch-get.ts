@@ -98,7 +98,7 @@ export function registerBatchGet(server: McpServer, source: DocumentQuery) {
           }),
         );
       });
-      return paginate(nodes, { limit: 500, cursor }, (page) => ({
+      const response = paginate(nodes, { limit: 500, cursor }, (page) => ({
         revision,
         elements: buildTree(
           page,
@@ -106,6 +106,20 @@ export function registerBatchGet(server: McpServer, source: DocumentQuery) {
           resolveVariables ? document.variables : undefined,
         ),
       }));
+      source.handoff?.record(
+        revision,
+        JSON.stringify([
+          elementIds,
+          depth,
+          includeHidden,
+          fields,
+          resolveVariables,
+        ]),
+        cursor,
+        response.structuredContent.nextCursor,
+        nodes,
+      );
+      return response;
     },
   );
 }

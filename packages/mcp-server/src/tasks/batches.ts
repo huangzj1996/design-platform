@@ -25,12 +25,16 @@ async function execute(
   operations: unknown[],
   bytes: number,
   previous?: ReturnType<TaskSession['submit']>,
+  readRevision?: () => Promise<number>,
 ) {
   const oversized = bytes > 512 * 1024;
   if (oversized || operations.length > 100) {
     // The editor serializes submissions. A local rejection needs the preceding
     // result, even when that submission is still in flight.
-    const revision = (await previous)?.revision ?? session.revision;
+    const last = await previous;
+    const revision = readRevision
+      ? await readRevision()
+      : (last?.revision ?? session.revision);
     return designOperationFailure(revision, {
       code: 'BATCH_LIMIT_EXCEEDED',
       message: oversized
@@ -43,6 +47,22 @@ async function execute(
 
 export class TaskBatches {
   private latest?: ReturnType<typeof execute>;
+  private rejected = false;
+
+  reject() {
+    this.rejected = true;
+  }
+
+  // Replays retain the original result without replacing the last new batch.
+  async successful() {
+    if (this.rejected) return false;
+    if (!this.latest) return true;
+    return this.latest.then(
+      (result) => result.success,
+      () => false,
+    );
+  }
+
   private readonly records = new Map<
     string,
     { digest: string; result: ReturnType<typeof execute> }
@@ -51,6 +71,7 @@ export class TaskBatches {
   async submit(
     session: TaskSession,
     batch: Pick<Batch, 'batchId' | 'operations'>,
+    readRevision?: () => Promise<number>,
   ) {
     const { batchId, operations } = batch;
     const json = JSON.stringify(batch, orderedKeys);
@@ -58,8 +79,10 @@ export class TaskBatches {
     const previous = this.records.get(batchId);
     if (previous) {
       if (previous.digest === digest) return previous.result;
+      this.reject();
       return {
         success: false,
+        ...(readRevision && { revision: await readRevision() }),
         error: {
           code: 'BATCH_ID_CONFLICT',
           message: '此 batchId 已用于不同操作，请使用新的 batchId',
@@ -71,8 +94,10 @@ export class TaskBatches {
       operations,
       Buffer.byteLength(json),
       this.latest,
+      readRevision,
     );
     this.latest = result;
+    this.rejected = false;
     this.records.set(batchId, { digest, result });
     return result;
   }

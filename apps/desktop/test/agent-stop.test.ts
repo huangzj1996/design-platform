@@ -49,6 +49,64 @@ const card = {
   ],
 };
 
+it.each(['已被拒绝', '尚未发布'])(
+  '末批%s时协作者正常退出，失败可重试且不能检查',
+  async (state) => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const { delegate, receive, call, request, processes, snapshot } =
+      await startAgentClock(undefined, 1, () => {
+        entered.resolve();
+        return release.promise;
+      });
+    const subtaskId = await delegate('列表');
+    if (state === '尚未发布') {
+      const pending = request(1, 'batch_design', card);
+      await entered.promise;
+      processes[1].done.resolve('已完成');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await receive(subtaskId)).toMatchObject({ status: 'running' });
+      release.resolve();
+      expect(await (await pending).json()).toMatchObject({
+        result: { structuredContent: { error: { code: 'TASK_INACTIVE' } } },
+      });
+    } else {
+      const rejected = await request(1, 'batch_design', {
+        batchId: 'bad',
+        operations: [{ type: 'delete', id: 'missing' }],
+      });
+      expect(await rejected.json()).toMatchObject({
+        result: { isError: true },
+      });
+      processes[1].done.resolve('修改被拒绝，未完成任务');
+      release.resolve();
+    }
+    const failed = await receive(subtaskId);
+    expect(failed).toMatchObject({ status: 'failed', retriesRemaining: 2 });
+    expect(snapshot()).toMatchObject({
+      revision: 0,
+      document: { children: [] },
+    });
+    expect(
+      await (await request(0, 'review_checkpoint', { action: 'start' })).json(),
+    ).toMatchObject({ result: { isError: true } });
+    await call(0, 'retry_task', {
+      subtaskId,
+      assignmentId: failed.assignmentId,
+      mode: 'same',
+    });
+    await call(2, 'get_editor_state');
+    expect(await call(2, 'batch_design', card)).toMatchObject({
+      success: true,
+    });
+    processes[2].done.resolve('已创建列表');
+    expect(await receive(subtaskId)).toMatchObject({ status: 'completed' });
+    expect(
+      await call(0, 'review_checkpoint', { action: 'start' }),
+    ).toMatchObject({ phase: 'check', revision: 1 });
+  },
+);
+
 it('设计者主动停止，未发布的请求撤权，迟到的许可不能再改稿', async () => {
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();

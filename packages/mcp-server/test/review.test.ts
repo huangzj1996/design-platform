@@ -354,6 +354,47 @@ it('只提交分页修复时，子项的位移不能让尚未调整的父框也�
   ).toMatchObject({ repairedIds: ['footer'] });
 });
 
+it('同父层级置顶算作直接修复，被动移位的相邻元素不算', async () => {
+  const a = await setup({}, undefined, {
+    ...initial,
+    children: [
+      {
+        ...page,
+        children: [
+          { ...footer, y: 0 },
+          { ...footer, id: 'extra', name: '遮挡', y: 0 },
+        ],
+      },
+    ],
+  });
+  await a.check(start);
+  await a.proof();
+  const reorder = {
+    ...problem,
+    problem: '分页被遮挡',
+    suggestion: '在原画框内置顶分页',
+    reason: '调整原画框内的顺序',
+    targets: ['footer', 'page'],
+    relatedIds: ['extra'],
+  };
+  const extra = { ...problem, elementId: 'extra', targets: ['extra'] };
+  expect(
+    (await a.check({ ...repair, issues: [reorder, extra] })).structuredContent,
+  ).toMatchObject({ approvedIds: ['footer', 'page', 'extra'] });
+  expect(
+    await a.batch('front', [{ type: 'move', id: 'footer', parentId: 'page' }]),
+  ).toMatchObject({ success: true, summary: { updated: 1 } });
+  expect(a.editor.getSnapshot().document.children[0]).toMatchObject({
+    children: [{ id: 'extra' }, { id: 'footer' }],
+  });
+  await a.check({ action: 'recheck', round: 1 });
+  await a.proof();
+  expect(
+    (await a.check({ ...finish, round: 1 })).structuredContent,
+  ).toMatchObject({ repairedIds: ['footer'] });
+  expect(a.report()).toContain('尚未确认修复：遮挡');
+});
+
 it('复查资源失效时保留提交，但不能把修改计为已修复', async () => {
   const a = await setup();
   await a.check(start);

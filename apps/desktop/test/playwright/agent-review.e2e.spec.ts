@@ -411,6 +411,19 @@ test('三轮多批修复均需复查，第四次申请和迟到批次被拒，�
   await page.keyboard.press('Control+Shift+z');
   expect(await save(page, projectDir)).toEqual(final);
   const abort = await agent.start(page, '修复当前对话的购买按钮越界');
+  const launches = agent.launches;
+  expect(
+    (
+      await abort.call('delegate_task', {
+        task: '上移购买按钮',
+        brief: '保留页面布局',
+        context: '当前对话',
+        scope: { elementIds: [id] },
+      })
+    ).isError,
+  ).toBe(true);
+  expect(agent.launches).toBe(launches);
+  expect(await save(page, projectDir)).toEqual(final);
   await abort.read(checkpoint, start);
   const unresolved = issue(await inspect(abort), id);
   await abort.read(checkpoint, request(0, unresolved));

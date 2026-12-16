@@ -434,9 +434,13 @@ export class Collaborators implements Collaboration {
     run.revoked = true;
     run.idle.cancel();
     const settled = run.credential.revoke();
-    const release = () => {
+    const release = (submitted = true) => {
       if (this.running.get(run.assignment.workerId) !== run) return;
       Object.assign(run.assignment, outcome);
+      if (outcome.status === 'completed' && !submitted) {
+        run.assignment.status = 'failed';
+        run.assignment.error = '末批操作未成功提交，请核对已提交内容并重试';
+      }
       this.running.delete(run.assignment.workerId);
       if (!this.running.size) this.host.setWaiting(false);
       this.record(run);

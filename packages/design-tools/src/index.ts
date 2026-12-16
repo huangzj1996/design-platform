@@ -2,6 +2,7 @@ export type { ElementInput } from '@design-ai/design-schema';
 export type { ElementProperties } from './element';
 export {
   applyDesignOperationBatch,
+  retainedRanks,
   type RepairScope,
   type AssignmentScope,
 } from './batch';

@@ -1,4 +1,5 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
+import type { DesignDocument } from '@design-ai/design-schema';
 import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 
@@ -8,6 +9,17 @@ export const stop = (page: Page) =>
   page.getByRole('button', { name: '停止', exact: true });
 export const send = (page: Page) =>
   page.getByRole('button', { name: '发送提示词' });
+
+export async function saveDesign(
+  page: Page,
+  projectDir: string,
+): Promise<DesignDocument> {
+  await page.keyboard.press('Control+s');
+  await expect(page.getByTestId('tab-unsaved')).toHaveCount(0);
+  return JSON.parse(
+    await readFile(path.join(projectDir, '未命名.json'), 'utf8'),
+  );
+}
 
 export async function expandSubtasks(turn: Locator) {
   await turn.getByTestId('agent-subtasks').click();

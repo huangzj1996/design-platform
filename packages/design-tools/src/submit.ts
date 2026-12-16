@@ -170,6 +170,8 @@ export function createDesignBatchSubmitter(
             }
           }
           onCommit?.(session.getSnapshot());
+          if (repair && batch.moved.size)
+            return { ...response, movedIds: [...batch.moved] };
           if (previousRoots) {
             const addedRoots = batch.document.children
               .map(({ id }) => id)

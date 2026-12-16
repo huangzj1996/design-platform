@@ -7,6 +7,7 @@ import { TaskBatches } from '../tasks/batches';
 import { TaskReview } from '../review/task';
 import type { ReviewContext } from '../review/scene';
 import { TurnMessages } from './messages';
+import { Handoff } from './handoff';
 
 export type AgentToolCall = {
   id: string;
@@ -28,7 +29,7 @@ export type IssueWorker = (
   scope: AssignmentScope,
   hooks: Pick<AgentTask, 'isActive' | 'onActivity' | 'onTool'>,
   requireRead?: boolean,
-) => { token: string; revoke(): Promise<void> };
+) => { token: string; revoke(): Promise<boolean> };
 
 /** Validate and grant in the same serialized step as a fresh delegation. */
 export type Revalidate = (start: (issue: IssueWorker) => void) => Promise<void>;
@@ -74,7 +75,7 @@ export type AgentGrant = {
       role: 'worker';
       batches: TaskBatches;
       scope: AssignmentScope;
-      beforeBatch(): void;
+      handoff?: Handoff;
       messages: ReturnType<TurnMessages['open']>;
     }
 );
@@ -105,28 +106,22 @@ export class AgentAccess {
       review.reserve(scope);
       const active = () =>
         this.grants.has(key) && isActive() && hooks.isActive();
-      const handoff = requireRead && new Handoff(scope);
+      const batches = new TaskBatches();
       this.grants.set(key, {
         task: {
           ...task,
           collaboration: undefined,
           ...hooks,
           isActive: active,
-          onTool(call) {
-            if (handoff) handoff.observe(call);
-            hooks.onTool?.(call);
-          },
         },
         role: 'worker',
-        beforeBatch() {
-          if (handoff) handoff.check();
-        },
+        handoff: requireRead ? new Handoff(scope) : undefined,
         messages: messages.open(scope.assignmentId, active, (text) =>
           collaboration.sanitizeText(text, key),
         ),
         scope,
         review,
-        batches: new TaskBatches(),
+        batches,
         isActive: active,
       });
       children.add(key);
@@ -138,7 +133,7 @@ export class AgentAccess {
           children.delete(key);
           review.release(scope.assignmentId);
           // A batch may already be published but still awaiting its IPC response.
-          return review.settled();
+          return review.settled().then(() => batches.successful());
         },
       };
     };
@@ -186,37 +181,5 @@ export class AgentAccess {
     const owners = [...this.grants.values()].filter((g) => g.role !== 'worker');
     this.grants.clear();
     for (const { task } of owners) task.onServerClose?.();
-  }
-}
-
-/** A new grant cannot rely on the previous attempt's stale view of its region. */
-class Handoff {
-  private unread: Set<string>;
-  private needsRoot: boolean;
-
-  constructor(scope: AssignmentScope) {
-    this.unread = new Set([
-      ...(scope.elementIds ?? []),
-      ...(scope.frameIds ?? []),
-    ]);
-    this.needsRoot = !!scope.insertAtRoot;
-  }
-
-  observe(call: AgentToolCall) {
-    if (call.status !== 'completed') return;
-    if (call.name === 'get_editor_state') this.needsRoot = false;
-    if (call.name !== 'batch_get') return;
-    const { elementIds, depth } = call.args as {
-      elementIds: string[];
-      depth?: number;
-    };
-    if (depth !== 0) for (const id of elementIds) this.unread.delete(id);
-  }
-
-  check() {
-    if (this.needsRoot)
-      throw new Error('接手前请先用 get_editor_state 查看最新已提交的顶层内容');
-    if (this.unread.size)
-      throw new Error('接手前请先用 batch_get 读取编辑范围内的元素和子树');
   }
 }

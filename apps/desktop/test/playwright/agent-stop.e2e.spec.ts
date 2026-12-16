@@ -1,13 +1,8 @@
-import { readFile, writeFile } from 'node:fs/promises';
-import path from 'node:path';
+import { writeFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
-import {
-  TASK_CAN_PUBLISH,
-  TASK_RESPONSE,
-  type TaskResponse,
-} from '../../src/electron-preload/tasks';
+import { TASK_RESPONSE } from '../../src/electron-preload/tasks';
 import { test } from './agent-client';
-import { evidence, record, stop } from './agent-ui';
+import { evidence, record, saveDesign, stop } from './agent-ui';
 import { expect } from './desktop';
 
 const job = (task: string) => ({
@@ -38,15 +33,11 @@ const card = (name: string, x = 0) => ({
     ],
   },
 });
-const save = async (page: Page, dir: string) => {
-  await page.keyboard.press('Control+s');
-  await expect(page.getByTestId('tab-unsaved')).toHaveCount(0);
-  return JSON.parse(await readFile(path.join(dir, '未命名.json'), 'utf8'))
-    .children;
-};
+const save = async (page: Page, dir: string) =>
+  (await saveDesign(page, dir)).children;
 
-test('停止排队、暂停、待重试与执行中的工作，立即接手，旧许可到达时不影响新轮次', async ({
-  desktop: { page, app, projectDir },
+test('停止排队、暂停、待重试与执行中的工作，立即接手，旧请求不影响新轮次', async ({
+  desktop: { page, projectDir },
   agent,
 }, info) => {
   await page.getByTestId('home-create').click();
@@ -101,34 +92,6 @@ test('停止排队、暂停、待重试与执行中的工作，立即接手，�
   await expect(count).toHaveText('1');
   await evidence(page, '187-jobs');
   const launches = agent.launches;
-  // Deliver a stale asynchronous permission only after the next turn has started.
-  const win = await app.browserWindow(page);
-  const gate = await win.evaluateHandle(
-    ({ webContents: { ipc } }, channels) => {
-      const entered = Promise.withResolvers<void>();
-      const release = Promise.withResolvers<boolean>();
-      const receipt = Promise.withResolvers<unknown>();
-      ipc.once(channels.response, (_: unknown, result: TaskResponse) =>
-        receipt.resolve('error' in result ? result.error : result.batch),
-      );
-      ipc.removeHandler(channels.permission);
-      ipc.handle(channels.permission, () => {
-        entered.resolve();
-        return release.promise;
-      });
-      return {
-        entered: entered.promise,
-        release: release.resolve,
-        result: receipt.promise,
-      };
-    },
-    { permission: TASK_CAN_PUBLISH, response: TASK_RESPONSE },
-  );
-  const pending = active.worker.call('batch_design', {
-    batchId: 'late',
-    operations: [width(99)],
-  });
-  await gate.evaluate((g) => g.entered);
   await stop(page).click();
   await expect(count).toHaveCount(0);
   await expect(jobs.filter({ hasText: '已停止' })).toHaveCount(4);
@@ -154,17 +117,17 @@ test('停止排队、暂停、待重试与执行中的工作，立即接手，�
   await expect(input).toHaveValue('280');
   await evidence(page, '187-manual');
   const next = await agent.start(page, '读取接手后的宽度');
-  await gate.evaluate((g) => g.release(true));
-  const stale = await gate.evaluate((g) => g.result);
-  expect(stale).toMatchObject({
-    success: false,
-    error: { code: 'TASK_INACTIVE' },
-  });
-  const late = (await pending).structuredContent;
-  expect(late).toMatchObject({
-    success: false,
-    error: { code: 'TASK_INACTIVE' },
-  });
+  // The stale in-flight permission and HTTP receipt are tested separately
+  // in agent.test.tsx and agent-stop.test.ts. Here use the old client as is.
+  const late = await active.worker
+    .call('batch_design', {
+      batchId: 'late',
+      operations: [width(99)],
+    })
+    .catch((error: { data?: { status?: number } }) => ({
+      status: error.data?.status,
+    }));
+  expect(late).toEqual({ status: 401 });
   for (const old of [run, list.worker, failed.worker, active.worker])
     expect(await old.status()).toBe(401);
   await expect(
@@ -195,7 +158,6 @@ test('停止排队、暂停、待重试与执行中的工作，立即接手，�
         queued,
         nav,
         stopped,
-        stale,
         late,
         latest,
       },
@@ -205,7 +167,7 @@ test('停止排队、暂停、待重试与执行中的工作，立即接手，�
   );
 });
 
-test('末批已提交但回执丢失，主智能体先退出仍提示核对，保存重开不重放', async ({
+test('回执时序故障注入：末批已提交但回执丢失，主智能体先退出仍提示核对，保存重开不重放', async ({
   desktop: { page, app, projectDir },
   agent,
 }, info) => {

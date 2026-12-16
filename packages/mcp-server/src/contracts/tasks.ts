@@ -19,7 +19,9 @@ export interface TaskSession {
     operations: unknown[],
     repair?: RepairScope,
     assignment?: AssignmentScope,
-  ): Promise<DesignOperationResponse & { addedRoots?: string[] }>;
+  ): Promise<
+    DesignOperationResponse & { addedRoots?: string[]; movedIds?: string[] }
+  >;
   end(): Promise<void>;
 }
 

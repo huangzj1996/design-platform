@@ -1,8 +1,7 @@
-import { readFile, writeFile } from 'node:fs/promises';
-import path from 'node:path';
+import { writeFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { test, type Round } from './agent-client';
-import { evidence, stop } from './agent-ui';
+import { evidence, saveDesign, stop } from './agent-ui';
 import { expect } from './desktop';
 
 const brief = '浅蓝色背景，深蓝色文字，保留客户列表';
@@ -73,13 +72,7 @@ test('上限一人时暂停列表并交接移动，保留表头，重新授权�
 }, info) => {
   await page.getByTestId('home-create').click();
   const ids = await prepare(page, await agent.start(page, '准备客户页'));
-  const save = async () => {
-    await page.keyboard.press('Control+s');
-    await expect(page.getByTestId('tab-unsaved')).toHaveCount(0);
-    return JSON.parse(
-      await readFile(path.join(projectDir, '未命名.json'), 'utf8'),
-    ).children;
-  };
+  const save = async () => (await saveDesign(page, projectDir)).children;
   const before = await save();
   await page
     .getByRole('combobox', { name: '协作者人数上限' })

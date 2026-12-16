@@ -58,7 +58,14 @@ export function registerAgentBatch(server: McpServer, agent: AgentGrant) {
     'batch_design',
     { description, inputSchema: batchInput },
     (batch) => {
-      if (agent.role === 'worker') agent.beforeBatch();
+      if (agent.role === 'worker') {
+        try {
+          agent.handoff?.check();
+        } catch (error) {
+          agent.batches.reject();
+          throw error;
+        }
+      }
       return batchResponse(() =>
         agent.batches.submit(
           {
@@ -70,6 +77,9 @@ export function registerAgentBatch(server: McpServer, agent: AgentGrant) {
               ),
           },
           batch,
+          // Page frames and sibling assignments share this revision, not the
+          // assignment's batch cache. Read it only for a new local rejection.
+          async () => (await agent.task.read()).revision,
         ),
       );
     },

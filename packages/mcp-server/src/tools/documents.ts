@@ -56,7 +56,7 @@ export function registerDocumentTools(server: McpServer, query: DocumentQuery) {
         selection && selection.length > topLevelElements.length
           ? selection
           : topLevelElements;
-      return paginate<unknown, Record<string, unknown>>(
+      const response = paginate<unknown, Record<string, unknown>>(
         rows,
         { limit: rows.length, cursor },
         (page, start) => ({
@@ -73,6 +73,13 @@ export function registerDocumentTools(server: McpServer, query: DocumentQuery) {
           topLevelElements: topLevelElements.slice(start, start + page.length),
         }),
       );
+      query.handoff?.record(
+        revision,
+        'root',
+        cursor,
+        response.structuredContent.nextCursor,
+      );
+      return response;
     },
   );
 }

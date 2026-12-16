@@ -478,52 +478,60 @@ it('批次被拒绝、重复设置或启动失败时给出各自结论，仍可�
   expect(app.width()).toBe(150);
 });
 
-it('停止时撤销未发布的批次并立即重发，旧进度、清理和答复不干扰新轮', async () => {
-  const app = await launch();
-  const blocked = Promise.withResolvers<boolean>();
-  const started = Promise.withResolvers<void>();
-  const cleanup = Promise.withResolvers<void>();
-  app.stop.mockReturnValueOnce(cleanup.promise);
-  const first = app.send('旧任务');
-  await act(async () => {
-    expect(await first.submit(resize(160))).toMatchObject({ success: true });
-  });
-  app.canPublish.mockImplementationOnce(() => {
-    started.resolve();
-    return blocked.promise;
-  });
-  const pending = first.submit(resize(200));
-  await started.promise;
-  const queued = first.submit(resize(205));
-  fireEvent.click(button('停止'));
-  expect(app.stop).toHaveBeenCalledExactlyOnceWith(first.input.binding);
-  expect(record()).toHaveTextContent('已保留本轮已提交的修改');
-  expect(app.width()).toBe(160);
-  const next = app.send('新任务');
-  first.progress('message', '过期的答复');
-  await first.complete('过期的结果');
-  await act(async () => {
-    cleanup.resolve();
-    blocked.resolve(true);
-    expect(await pending).toMatchObject({
-      success: false,
-      error: { code: 'TASK_INACTIVE' },
+it.each([undefined, 'old'])(
+  '停止时撤销未发布的批次并立即重发，旧进度、清理和答复不干扰新轮（分派 %s）',
+  async (assignmentId) => {
+    const app = await launch();
+    const blocked = Promise.withResolvers<boolean>();
+    const started = Promise.withResolvers<void>();
+    const cleanup = Promise.withResolvers<void>();
+    app.stop.mockReturnValueOnce(cleanup.promise);
+    const first = app.send('旧任务');
+    await act(async () => {
+      expect(await first.submit(resize(160))).toMatchObject({ success: true });
     });
-    expect(await queued).toMatchObject({
-      success: false,
-      error: { code: 'TASK_INACTIVE' },
+    app.canPublish.mockImplementationOnce(() => {
+      started.resolve();
+      return blocked.promise;
     });
-  });
-  expect(record()).not.toHaveTextContent('过期');
-  expect(button('停止')).toBeEnabled();
-  expect(app.width()).toBe(160);
-  await act(async () => {
-    expect(await next.submit(resize(240))).toMatchObject({ success: true });
-  });
-  await next.complete('新宽度为 240');
-  expect(app.width()).toBe(240);
-  expect(record()).toHaveTextContent('新宽度为 240');
-});
+    const pending = first.submit(resize(assignmentId ? 99 : 200), assignmentId);
+    await started.promise;
+    const queued = first.submit(resize(205), assignmentId);
+    if (assignmentId)
+      expect(app.canPublish).toHaveBeenLastCalledWith({
+        ...first.input.binding,
+        assignmentId,
+      });
+    fireEvent.click(button('停止'));
+    expect(app.stop).toHaveBeenCalledExactlyOnceWith(first.input.binding);
+    expect(record()).toHaveTextContent('已保留本轮已提交的修改');
+    expect(app.width()).toBe(160);
+    const next = app.send('新任务');
+    first.progress('message', '过期的答复');
+    await first.complete('过期的结果');
+    await act(async () => {
+      cleanup.resolve();
+      blocked.resolve(true);
+      expect(await pending).toMatchObject({
+        success: false,
+        error: { code: 'TASK_INACTIVE' },
+      });
+      expect(await queued).toMatchObject({
+        success: false,
+        error: { code: 'TASK_INACTIVE' },
+      });
+    });
+    expect(record()).not.toHaveTextContent('过期');
+    expect(button('停止')).toBeEnabled();
+    expect(app.width()).toBe(160);
+    await act(async () => {
+      expect(await next.submit(resize(240))).toMatchObject({ success: true });
+    });
+    await next.complete('新宽度为 240');
+    expect(app.width()).toBe(240);
+    expect(record()).toHaveTextContent('新宽度为 240');
+  },
+);
 
 function attempt(subtaskId: string, workerId: string): AttemptEvent {
   return {

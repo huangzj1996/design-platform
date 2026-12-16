@@ -105,7 +105,8 @@ test('两人处理八页，第二人仍在执行时第一人依次接手第三�
     };
   }
   expect(attempts.size).toBe(8);
-  // Hold the actual editor response after publish, even as Codex exits.
+  // IPC timing fault injection only. Delay the actual response without
+  // replacing the permission check or modifying the result.
   const win = await app.browserWindow(page);
   const gate = await win.evaluateHandle(({ webContents }, channel) => {
     const { ipc } = webContents;
