@@ -38,6 +38,7 @@ export interface AgentInput {
   revision: number;
   prompt: string;
   conversationId: string;
+  collaboratorLimit: number;
   document: DesignDocument;
 }
 

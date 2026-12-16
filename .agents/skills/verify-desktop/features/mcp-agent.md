@@ -67,3 +67,9 @@ Preconditions:
 - 不把默认端口当成本次实例。使用[客户端辅助函数](../../../../apps/desktop/test/playwright/mcp-client.ts)在测试进程内传递凭据，新建客户端前后都不要抓取含令牌的快照、截图或追踪。
 - 外部客户端的目录权限与内置 Agent 的单轮权限分开验证。模型进程替身只能证明集成路径。`run.mjs` 不运行 `*-live.e2e.spec.ts`。需要真实模型时，按[桌面测试指南](../../../../docs/desktop-testing.md)确认已登录和外发范围，该流程会发送临时设计稿相关内容并消耗额度。
 - 新写的客户端流程在 `finally` 中关闭自己的连接。不要用实际项目目录作为授权或删除测试数据。
+
+### `agent-collaborator-limit` 按对话设置协作者人数上限
+
+- 在 Agent 或图层面板的提示词底部点「最多 5 人」，可选 1～5 人，主智能体不占名额。运行中的对话显示「下轮」，此时的调整在下一次成功发送后生效。
+- 执行 `node .agents/skills/verify-desktop/scripts/run.mjs agent-conversations.e2e.spec.ts agent-reading.e2e.spec.ts -g '协作者人数上限|图层输入中文'`。在 Agent 为客户页选 2 人，从图层核对。新建订单页对话默认 5 人，在图层选 3 人。切换并重启后分别恢复 2 和 3。对照 `177-layers.png`、`177-reopened.png` 和两份 JSON，设计稿字节相同、显示已保存且无法撤销。
+- 从 Agent 发送后将上限从 5 改为 2，等首轮结束再从图层发送。对照 `177-running.png` 和 `177-limits.json`，可控 Codex 两轮各收到一个设置，依次为 5、2。核对 `148-refused.png` 中属性无效时保留草稿和 4 人设置，修正后才开始一轮。实际并发人数由调度用例核对。

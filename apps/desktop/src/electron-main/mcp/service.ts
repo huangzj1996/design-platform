@@ -94,6 +94,8 @@ export function bindMcpEditor(
       store.elementsChanged(write.sessionId, write.changes);
     else if (write.type === 'draft')
       store.draft(write.sessionId, write.id, write.text);
+    else if (write.type === 'collaboratorLimit')
+      store.setCollaboratorLimit(write.sessionId, write.id, write.limit);
     else if (write.type === 'release') {
       sessions.delete(write.sessionId);
       agents.release(write.sessionId, 'stopped');

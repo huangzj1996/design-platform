@@ -439,6 +439,7 @@ it('alternates saves and keeps histories through the desktop and MCP rename path
     id: other,
     title: '新对话',
     draft: '另一份草稿',
+    collaboratorLimit: 5,
   });
   expect(store.recent('new-b', original)).toEqual([]);
   expect(() =>
@@ -558,6 +559,26 @@ it('deletes only after a successful trash operation and rejects old callbacks af
   );
 });
 
+it('只设过协作者人数的对话不会被新建复用，旧对话默认五人且设置只属于原稿', () => {
+  const first = open().current.id;
+  store.draft('a', first, '原对话的草稿');
+  restart();
+  expect(open().current).toMatchObject({ id: first, collaboratorLimit: 5 });
+  const configured = store.history({ type: 'new', sessionId: 'a' }).current;
+  store.setCollaboratorLimit('a', configured.id, 2);
+  const fresh = store.history({ type: 'new', sessionId: 'a' }).current;
+  expect(fresh.id).not.toBe(configured.id);
+  expect(fresh.collaboratorLimit).toBe(5);
+  open('b', second);
+  store.setCollaboratorLimit('b', configured.id, 3);
+  restart();
+  expect(open().conversations).toContainEqual({
+    ...configured,
+    collaboratorLimit: 2,
+  });
+  expect(store.recent('a', configured.id)).toEqual([]);
+});
+
 it('restores recent activity, draft, UTF-8 titles and paged turns independently of model history', () => {
   const first = open().current.id;
   expect(store.history({ type: 'new', sessionId: 'a' }).current.id).toBe(first);
@@ -571,6 +592,7 @@ it('restores recent activity, draft, UTF-8 titles and paged turns independently 
     id,
     title: '设计一个登录界面，使用蓝色背景。😊设计一',
     draft: '',
+    collaboratorLimit: 5,
   });
   store.draft('a', id, '下一条');
   store.finish(
@@ -611,8 +633,18 @@ it('restores recent activity, draft, UTF-8 titles and paged turns independently 
   store.history({ type: 'select', sessionId: 'a', id: first });
   restart();
   const { current, conversations } = open('c');
-  expect(current).toEqual({ id: first, title: '新对话', draft: '我的草稿' });
-  expect(conversations[1]).toEqual({ id, title: '注册流程', draft: '下一条' });
+  expect(current).toEqual({
+    id: first,
+    title: '新对话',
+    draft: '我的草稿',
+    collaboratorLimit: 5,
+  });
+  expect(conversations[1]).toEqual({
+    id,
+    title: '注册流程',
+    draft: '下一条',
+    collaboratorLimit: 5,
+  });
   store.history({ type: 'delete', sessionId: 'c', id: first });
   store.draft('c', first, '迟到');
   expect(read('c').current.id).toBe(id);

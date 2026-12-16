@@ -8,6 +8,7 @@ import {
 import type { TaskBinding } from '../../electron-preload/tasks';
 import { CodexProviderError, runDesignCodex } from '../codex-provider';
 import type { ConversationStore, ReleaseStatus } from '../conversation-store';
+import { collaboratorLimits } from '../../electron-preload/conversations';
 import type {
   HistoryWrite,
   ToolDetail,
@@ -47,10 +48,16 @@ const designInstructions = [
   '只能向协作者分派获准的修复对象，修复完成后亲自复查。',
 ];
 
-function instruction(prompt: string, history: string, readOnly: boolean) {
+function instruction(
+  prompt: string,
+  history: string,
+  readOnly: boolean,
+  collaboratorLimit: number,
+) {
   return [
     '调用工具前，先用一句简短的中文说明你将怎样处理这次需求，不要声称已经完成。',
     ...(readOnly ? checkInstructions : designInstructions),
+    `本轮协作设置 ${JSON.stringify({ collaboratorLimit })}。collaboratorLimit 是同时执行任务的协作者人数上限，主智能体不占名额。`,
     '用中文简短回答实际完成的内容，未完成时说明原因。',
     ...(history
       ? [
@@ -124,13 +131,14 @@ export class AgentRuns {
       typeof input.prompt !== 'string' ||
       !input.prompt.trim() ||
       !Number.isSafeInteger(input.revision) ||
+      !collaboratorLimits.includes(input.collaboratorLimit) ||
       typeof input.conversationId !== 'string' ||
       !Array.isArray(input.document?.children)
     )
       return { status: 'failed', error: '请检查需求和设计稿会话' };
     const { binding, revision } = input;
     const { taskId, sessionId } = binding;
-    const { conversationId, document, prompt } = input;
+    const { conversationId, collaboratorLimit, document, prompt } = input;
     const store = conversationId ? this.store : undefined;
     const result = Promise.withResolvers<AgentResult>();
     const controller = new AbortController();
@@ -273,7 +281,12 @@ export class AgentRuns {
           onActivity,
         });
         const reply = await this.execute({
-          prompt: instruction(prompt, history, credential.readOnly),
+          prompt: instruction(
+            prompt,
+            history,
+            credential.readOnly,
+            collaboratorLimit,
+          ),
           token: credential.token,
           address: server.address,
           signal: controller.signal,

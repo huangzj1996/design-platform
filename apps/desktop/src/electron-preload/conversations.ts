@@ -19,6 +19,7 @@ export function publicPrompt(prompt: string) {
 
 export type HistoryWrite =
   | { type: 'draft'; sessionId: string; id: string; text: string }
+  | { type: 'collaboratorLimit'; sessionId: string; id: string; limit: number }
   | { type: 'elements'; sessionId: string; changes: ElementChanges }
   | { type: 'release'; sessionId: string }
   | {
@@ -58,7 +59,14 @@ export type Turn = {
   prompt: string;
   events: TurnEvent[];
 } & ({ status: 'running'; phase?: string } | TurnOutcome);
-export type Conversation = { id: string; title: string; draft: string };
+export const collaboratorLimits: readonly number[] = [1, 2, 3, 4, 5];
+export const defaultCollaboratorLimit = 5;
+export type Conversation = {
+  id: string;
+  title: string;
+  draft: string;
+  collaboratorLimit: number;
+};
 export type HistoryPage = {
   current: Conversation;
   conversations: Conversation[];

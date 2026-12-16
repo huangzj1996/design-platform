@@ -1,6 +1,12 @@
-import { ArrowUp, ChevronDown, MessageSquare, Square, Zap } from 'lucide-react';
+import {
+  ArrowUp,
+  ChevronDown,
+  MessageSquare,
+  Square,
+  Users,
+} from 'lucide-react';
 import { useRef, useState } from 'react';
-import type { AgentControls } from './use-agent';
+import { defaultCollaboratorLimit, type AgentControls } from './use-agent';
 
 export function PromptDock({
   agent,
@@ -69,15 +75,36 @@ export function PromptDock({
         className="field-sizing-content max-h-[8lh] min-h-10 w-full resize-none overflow-y-auto overscroll-contain rounded-sm bg-transparent text-sm leading-5 text-[#1A1A1A] placeholder:text-[#6C6C72]"
       />
       <div className="mt-2 flex h-6 shrink-0 items-center justify-between">
-        <button
-          type="button"
-          disabled
-          aria-label="加速 6 倍"
-          className="inline-flex items-center gap-1 text-sm font-medium text-[#FF8B1F]"
+        <label
+          className="relative inline-flex items-center text-xs text-[#5E5F67]"
+          title="协作者人数上限，主智能体不占名额。运行中调整从下一轮生效。"
         >
-          <Zap size={14} strokeWidth={1.5} aria-hidden="true" />
-          6x
-        </button>
+          <Users
+            size={14}
+            className="pointer-events-none absolute left-1"
+            aria-hidden
+          />
+          <select
+            aria-label="协作者人数上限"
+            className="flex h-6 cursor-pointer appearance-none items-center rounded-md pr-5 pl-6 hover:bg-muted disabled:cursor-default"
+            value={current?.collaboratorLimit ?? defaultCollaboratorLimit}
+            disabled={!current?.id}
+            onChange={(event) =>
+              agent?.setCollaboratorLimit(Number(event.target.value))
+            }
+          >
+            {[1, 2, 3, 4, 5].map((limit) => (
+              <option key={limit} value={limit}>
+                {stop ? '下轮' : '最多'} {limit} 人
+              </option>
+            ))}
+          </select>
+          <ChevronDown
+            size={14}
+            className="pointer-events-none absolute right-1"
+            aria-hidden
+          />
+        </label>
         <div className="flex items-center gap-2">
           <button
             type="button"

@@ -110,6 +110,12 @@ async function launch(
     writeHistory(command) {
       if (command.type === 'draft')
         store?.draft(command.sessionId, command.id, command.text);
+      if (command.type === 'collaboratorLimit')
+        store?.setCollaboratorLimit(
+          command.sessionId,
+          command.id,
+          command.limit,
+        );
       if (command.type === 'elements')
         store?.elementsChanged(command.sessionId, command.changes);
       if (command.type === 'finish' && store) {
@@ -256,6 +262,7 @@ it('空白稿直接发送，公开回复和工具名称可见，设计稿变化�
     revision: expect.any(Number),
     prompt: '  有哪些顶层元素？  ',
     conversationId: expect.any(String),
+    collaboratorLimit: 5,
     document: expect.objectContaining({ children: [] }),
   });
   expect(record()).toHaveTextContent('有哪些顶层元素？');
@@ -575,12 +582,22 @@ it('中文组词、换行与重复按键不会误发，停止前写好的下一�
   const user = userEvent.setup();
   const app = await launch();
   const field = screen.getByLabelText('设计提示词');
-  expect(button('加速 6 倍')).toBeDisabled();
+  expect(screen.queryByRole('button', { name: '加速 6 倍' })).toBeNull();
+  const limit = screen.getByRole('combobox', { name: '协作者人数上限' });
+  expect(limit).toHaveValue('5');
+  expect(
+    within(limit)
+      .getAllByRole('option')
+      .map((item) => item.getAttribute('value')),
+  ).toEqual(['1', '2', '3', '4', '5']);
+  await user.selectOptions(limit, '1');
+  expect(limit).toHaveValue('1');
   expect(button('使用本地 Codex 配置')).toBeDisabled();
   await user.type(field, '  {Enter}');
   await user.click(button('发送提示词'));
   expect(app.runs).toHaveLength(0);
   expect(field).toHaveValue('  ');
+  expect(limit).toHaveValue('1');
   expect(screen.getByRole('alert')).toHaveTextContent('请输入设计需求');
   await user.clear(field);
   fireEvent.compositionStart(field);
@@ -598,6 +615,7 @@ it('中文组词、换行与重复按键不会误发，停止前写好的下一�
   await user.keyboard('{Enter}');
   expect(app.runs).toHaveLength(1);
   expect(app.runs[0].input.prompt).toBe('登录按钮\n改为蓝色');
+  expect(app.runs[0].input.collaboratorLimit).toBe(1);
   expect(field).toHaveValue('');
   await user.type(field, '再大一点{Enter}');
   expect(app.stop).not.toHaveBeenCalled();
@@ -720,11 +738,17 @@ it('首条进度到达前从标签栏停止，当前对话和新对话均可再�
   const app = await launchWithHistory();
   vi.spyOn(window.designAi!, 'onAgentProgress').mockReturnValueOnce(() => {});
   const first = app.send('提前停止');
+  const limit = screen.getByRole('combobox', { name: '协作者人数上限' });
+  await userEvent.setup().selectOptions(limit, '2');
+  expect(first.input.collaboratorLimit).toBe(5);
   fireEvent.click(button('停止 内置 Agent 对 A.json 的写入'));
   expect(record()).toHaveTextContent('已停止');
   expect(button('发送提示词')).toBeEnabled();
   expect(screen.getByLabelText('设计提示词')).toHaveValue('');
-  await app.send('当前对话重发').complete('收到');
+  expect(limit).toHaveValue('2');
+  const retry = app.send('当前对话重发');
+  expect(retry.input.collaboratorLimit).toBe(2);
+  await retry.complete('收到');
   await act(async () => button('新建对话').click());
   const next = app.send('换个话题');
   await first.complete('迟到的结果');

@@ -10,8 +10,14 @@ import type {
 import type { useMcpTasks } from './mcp/useMcpTasks';
 import { activeProjectOf, type WorkspaceState } from './workspace';
 
+export const defaultCollaboratorLimit = 5;
 const empty: HistoryPage = {
-  current: { id: '', title: '新对话', draft: '' },
+  current: {
+    id: '',
+    title: '新对话',
+    draft: '',
+    collaboratorLimit: defaultCollaboratorLimit,
+  },
   conversations: [],
   moreConversations: false,
   turns: [],
@@ -114,7 +120,11 @@ export function useAgent(
                 : next.turns;
             const current =
               attaching || next.current.id === prev.page.current.id
-                ? { ...next.current, draft: prev.page.current.draft }
+                ? {
+                    ...next.current,
+                    draft: prev.page.current.draft,
+                    collaboratorLimit: prev.page.current.collaboratorLimit,
+                  }
                 : next.current;
             const imported = attaching
               ? { id: current.id, turns: prev.page.turns }
@@ -178,8 +188,19 @@ export function useAgent(
   useLayoutEffect(() => {
     for (const [sessionId, { page }] of sessions) {
       const before = previousSessions.current.get(sessionId)?.page.current;
-      const { id, draft } = page.current;
+      const { id, draft, collaboratorLimit } = page.current;
       if (!before || !id || id === sessionId) continue;
+      if (
+        (before.id === sessionId &&
+          collaboratorLimit !== defaultCollaboratorLimit) ||
+        (before.id === id && before.collaboratorLimit !== collaboratorLimit)
+      )
+        window.designAi?.writeHistory?.({
+          type: 'collaboratorLimit',
+          sessionId,
+          id,
+          limit: collaboratorLimit,
+        });
       if (
         (before.id === sessionId && draft) ||
         (before.id === id && before.draft !== draft)
@@ -200,6 +221,17 @@ export function useAgent(
       ...prev,
       error: undefined,
       page: withActivity(prev.page, { ...prev.page.current, draft: text }),
+    }));
+  }
+
+  function setCollaboratorLimit(collaboratorLimit: number) {
+    if (!current.id) return;
+    update(sessionId, (prev) => ({
+      ...prev,
+      page: withActivity(prev.page, {
+        ...prev.page.current,
+        collaboratorLimit,
+      }),
     }));
   }
 
@@ -230,7 +262,14 @@ export function useAgent(
           active.id === target.id && active.draft !== prompt
             ? active.draft
             : '';
-        const sent = { ...target, draft };
+        const sent = {
+          ...target,
+          draft,
+          collaboratorLimit:
+            active.id === target.id
+              ? active.collaboratorLimit
+              : target.collaboratorLimit,
+        };
         return {
           ...prev,
           sending: undefined,
@@ -325,6 +364,7 @@ export function useAgent(
           binding,
           prompt,
           conversationId: id === sessionId ? '' : id,
+          collaboratorLimit: current.collaboratorLimit,
           document: session.getSnapshot().document,
           revision: task.startRevision,
         });
@@ -354,6 +394,7 @@ export function useAgent(
     error: state?.error,
     send,
     setDraft,
+    setCollaboratorLimit,
     create: () =>
       request({
         type: 'new',

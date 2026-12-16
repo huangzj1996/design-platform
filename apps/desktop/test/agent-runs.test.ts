@@ -72,6 +72,7 @@ function setup() {
       revision: 2,
       prompt: '查看颜色',
       conversationId: 'one',
+      collaboratorLimit: 5,
       document: { version: 2, variables: {}, children: [] },
     });
     await vi.advanceTimersByTimeAsync(0);
@@ -169,6 +170,7 @@ it('拒绝未绑定、后台和被占用的任务，窗口失效立即撤权', a
       binding,
       revision: 2,
       conversationId: 'one',
+      collaboratorLimit: 5,
       document: { version: 2, variables: {}, children: [] },
       prompt: '查阅',
     });
