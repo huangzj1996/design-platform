@@ -3,6 +3,7 @@ import type {
   Collaboration,
   Delegation,
   IssueWorker,
+  ResumeTask,
   Revalidate,
 } from '@design-ai/mcp-server';
 import type {
@@ -27,12 +28,13 @@ interface Assignment {
   subtaskId: string;
   assignmentId: string;
   workerId: string;
-  status: 'running' | 'completed' | 'failed' | 'stopped';
+  status: 'running' | 'completed' | 'failed' | 'paused' | 'stopped';
   reply?: string;
   error?: string;
 }
 
 interface Job {
+  resumed?: boolean;
   retries: number;
   input: Delegation;
   source?: Job;
@@ -76,7 +78,7 @@ interface Run {
 
 function instruction(
   prompt: string,
-  { input, source, retries }: Job,
+  { input, source, retries, resumed }: Job,
   assignment: Assignment,
 ) {
   return [
@@ -84,6 +86,7 @@ function instruction(
     '用 get_editor_state 和 batch_get 核实最新稿，按需查 get_schema。保留其他内容。仅用 batch_design 写入，逐批等待结果，每批一个新 batchId，原样重试才可沿用。不要重复已完成的操作。提交结果未知时停止。',
     '不能分派工作、开始正式检查、申请修复或扩大范围。完成后只向主智能体公开汇报成果、真实元素 ID、未完成事项和原因。不要披露凭据或内部推理。',
     '用 report_progress 只向主智能体提交进度、结果、说明或协调请求。公共内容提交后及时说明画框 ID、位置和复用方式。需要协调时、复用前及分批绘制间用 receive_messages 读取主智能体发来的说明，核对最新稿。消息不改变编辑范围。',
+    '明确需求需要跨区但权限不足时，用 report_progress 的 request 说明原因及相关 ID，等待主智能体协调。若指定 moveId，只可用 move 将该元素从 frameIds 的第一个画框移到第二个画框。',
     '原始需求：' + prompt,
     '统一设计要求：' + input.brief,
     '子任务：' + input.task,
@@ -98,9 +101,10 @@ function instruction(
         ]
       : []),
     '编辑范围：' + JSON.stringify(input.scope),
-    ...(retries
+    ...(retries || resumed
       ? [
-          '上一次执行失败。先用 get_editor_state 和 batch_get（depth 为 -1）读取范围内所有目标及其子树，核对已提交成果，只补缺失内容。',
+          (resumed ? '正在恢复暂停的任务。' : '上一次执行失败。') +
+            '先用 get_editor_state 和 batch_get（depth 为 -1）读取范围内所有目标及其子树，核对已提交成果，只补缺失内容。',
         ]
       : []),
     '本次分派：' + assignment.assignmentId,
@@ -138,7 +142,12 @@ export class Collaborators implements Collaboration {
   }
 
   busy() {
-    return this.running.size > 0 || [...this.jobs.values()].some(pending);
+    return (
+      this.running.size > 0 ||
+      [...this.jobs.values()].some(
+        (job) => pending(job) || job.result.status === 'paused',
+      )
+    );
   }
 
   allCompleted() {
@@ -179,7 +188,35 @@ export class Collaborators implements Collaboration {
     );
   }
 
-  delegate(input: Delegation, issue: IssueWorker, revalidate: Revalidate) {
+  pause(assignmentId: string) {
+    const run = [...this.running.values()].find(
+      (run) => run.assignment.assignmentId === assignmentId,
+    );
+    if (!run || !this.active(assignmentId)) throw new Error('分派已失效');
+    this.complete(run, { status: 'paused' });
+    return { ...run.assignment };
+  }
+
+  delegate(
+    input: Delegation | ResumeTask,
+    issue: IssueWorker,
+    revalidate: Revalidate,
+  ) {
+    if ('assignmentId' in input) {
+      const { subtaskId, assignmentId, context, scope } = input;
+      const job = this.jobs.get(subtaskId);
+      if (
+        job?.result.status !== 'paused' ||
+        job.result.assignmentId !== assignmentId
+      )
+        throw new Error('请指定该子任务最近暂停的分派');
+      job.input = { ...job.input, context, scope };
+      job.resumed = true;
+      job.revalidate = revalidate;
+      job.result = { subtaskId, status: 'queued' };
+      job.settled = Promise.withResolvers<void>();
+      return this.schedule(job, issue);
+    }
     const source = input.continueFrom
       ? this.jobs.get(input.continueFrom)
       : undefined;
@@ -194,6 +231,14 @@ export class Collaborators implements Collaboration {
       result: { subtaskId, status: 'queued' },
       settled: Promise.withResolvers<void>(),
     };
+    return this.schedule(job, issue);
+  }
+
+  private schedule(job: Job, issue: IssueWorker) {
+    const {
+      input,
+      result: { subtaskId },
+    } = job;
     const workerId = this.freeWorker(job);
     if (workerId) this.start(job, workerId, issue);
     else
@@ -223,6 +268,7 @@ export class Collaborators implements Collaboration {
     if (!remaining(job)) throw new Error('已用完两次重试机会');
     if (mode === 'reassign' && this.workerIds.length === 1)
       throw new Error('本轮仅一名协作者，请用 same 重试');
+    job.resumed = false;
     job.result = {
       subtaskId,
       status: 'retrying',
@@ -298,7 +344,7 @@ export class Collaborators implements Collaboration {
           () => credential.token,
         ),
       },
-      job.result.status === 'retrying',
+      job.result.status === 'retrying' || job.resumed,
     );
     const run: Run = {
       job,
@@ -387,7 +433,8 @@ export class Collaborators implements Collaboration {
     if (run.revoked) return;
     run.revoked = true;
     run.idle.cancel();
-    void run.credential.revoke().then(() => {
+    const settled = run.credential.revoke();
+    const release = () => {
       if (this.running.get(run.assignment.workerId) !== run) return;
       Object.assign(run.assignment, outcome);
       this.running.delete(run.assignment.workerId);
@@ -395,8 +442,12 @@ export class Collaborators implements Collaboration {
       this.record(run);
       run.job.settled.resolve();
       this.host.track(this.refill());
-    });
-    if (outcome.status === 'failed') run.controller.abort();
+    };
+    // A pause must release the slot even while a batch is in flight.
+    // Later grants still serialize behind that batch in TaskReview.
+    if (outcome.status === 'paused') release();
+    else void settled.then(release);
+    if (outcome.status !== 'completed') run.controller.abort();
   }
 
   async receive(subtaskId: string, waitMs = 10000) {
@@ -418,7 +469,7 @@ export class Collaborators implements Collaboration {
 
   stop() {
     for (const job of this.jobs.values()) {
-      if (!pending(job)) continue;
+      if (!pending(job) && job.result.status !== 'paused') continue;
       job.result.status = 'stopped';
       job.settled.resolve();
     }

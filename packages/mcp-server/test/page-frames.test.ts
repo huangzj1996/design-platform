@@ -106,6 +106,7 @@ async function coordinator(options?: Parameters<typeof agentTask>[1]) {
   const access = server.issueAgent({
     ...task,
     collaboration: {
+      pause: () => ({}),
       sanitizeText: (text) => text,
       delegate: () => ({ subtaskId: 'one' }),
       receive: async () => ({ status: 'completed' }),

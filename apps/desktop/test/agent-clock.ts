@@ -1,3 +1,6 @@
+import { createEditorSession } from '@design-ai/editor-core';
+import { createDesignBatchSubmitter } from '@design-ai/design-tools';
+import type { DesignDocument } from '@design-ai/design-schema';
 import { startMcpServer } from '@design-ai/mcp-server';
 import { expect, onTestFinished, vi } from 'vitest';
 import type { DesignCodexRequest } from '../src/electron-main/codex-provider';
@@ -8,11 +11,12 @@ import {
   type EditorRequest,
 } from '../src/electron-preload/editor';
 
-import type { DesignDocument } from '@design-ai/design-schema';
+import { TASK_REQUEST, type TaskRequest } from '../src/electron-preload/tasks';
 
 export async function startAgentClock(
   document: DesignDocument = { version: 2, variables: {}, children: [] },
   collaboratorLimit = 2,
+  beforePublish?: () => Promise<void>,
 ) {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   const server = await startMcpServer({ preferredPort: 0 });
@@ -24,19 +28,51 @@ export async function startAgentClock(
     taskId: 'turn',
   };
 
+  const session = createEditorSession(document);
+  const lock = session.beginWriteTask()!;
+  const writer = { ...binding, session, scope: 'document' as const };
+  const submit = createDesignBatchSubmitter(
+    writer,
+    () => (session.canWrite(lock.writer) ? writer : undefined),
+    undefined,
+    {
+      writer: lock.writer,
+      async beforePublish(assignmentId) {
+        const target = { ...binding, assignmentId };
+        if (!editor.tasks.canPublish(sender, target)) return false;
+        await beforePublish?.();
+        return editor.tasks.canPublish(sender, target);
+      },
+    },
+  );
   const sender = {
-    send(channel: string, request: EditorRequest) {
-      if (channel === EDITOR_REQUEST)
+    send(channel: string, request: EditorRequest | TaskRequest) {
+      if (channel === TASK_REQUEST && request.command === 'batch-design') {
+        const { operations, repair, assignment } = request.payload;
+        void submit({ operations }, repair, assignment).then((batch) =>
+          editor.tasks.receive(sender, {
+            command: request.command,
+            requestId: request.requestId,
+            ...binding,
+            binding,
+            revision: batch.revision,
+            batch,
+          }),
+        );
+      }
+      if (channel === EDITOR_REQUEST && request.command === 'read-session') {
+        const { document, revision } = session.getSnapshot();
         editor.receive(sender, {
           ...request,
           result: {
             document,
-            revision: 1,
+            revision,
             selection: [],
             isActive: true,
             task: { status: 'running' },
           },
         });
+      }
     },
   };
   editor.attach(sender);
@@ -63,13 +99,14 @@ export async function startAgentClock(
     document,
     collaboratorLimit,
     conversationId: 'one',
-    revision: 1,
+    revision: lock.startRevision,
     prompt: '绘制订单列表和筛选区',
   });
   onTestFinished(async () => {
     runs.stop(binding);
     for (const process of processes) process.done.resolve('结束');
     await runs.close();
+    lock.finish();
     vi.useRealTimers();
     await server.close();
   });

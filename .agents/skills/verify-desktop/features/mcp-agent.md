@@ -18,6 +18,7 @@
 - `agent-tools` 查看调用参数和结果、放大截图、关稿释放图片。
 - `agent-subtasks` 按子任务查看进度，展开核对各次执行、失败原因和脱敏记录。
 - `agent-retry` 协作者独立超时，按同一子任务重试或改派，保留已提交成果。
+- `agent-pause` 暂停冲突分派，释放名额，单独移动元素后按最新稿恢复原子任务。
 - `agent-design` 空白稿生成可编辑页面，检查指南加载、内容和排版。
 - `agent-pages` 同稿新增页面，沿用参考页或指定新尺寸和风格。
 - `agent-page-frame` 主智能体创建页面和有序区域，按真实 ID 分派绘制并整轮撤销。
@@ -61,6 +62,7 @@ Preconditions:
 - **属性前值。** 在另一对话中分批删除并重建相同 ID 的矩形，再回原对话追问。检查发给模型的上下文中已去掉旧矩形的宽度变化，同时保留未删除按钮的宽度变化。补测整轮撤销与重做，运行 `pnpm exec vitest run apps/desktop/test/agent.test.tsx apps/desktop/test/conversation-store.test.ts packages/editor-core/test/editor-session.test.ts`。
 - **长对话。** 连发超过 20 轮，回到第一轮，再新建对话并切回。第一轮仍在视口中。用 `design token: brand.primary，标题不变` 作为草稿，重启后核对原文。
 - **委派改色。** 运行 `node .agents/skills/verify-desktop/scripts/run.mjs agent.e2e.spec.ts -g '主智能体委派'`。创建登录卡片后发送「把登录按钮改成蓝色」。核对两个独立进程、主智能体不能直接改稿、协作者无法启动检查或扩大权限。对照 `178-delegation.json`、`178-blue.png` 与 `178-undo.png`，确认夹带标题被整批拒绝、仅按钮改色、一次撤销恢复原色。下一轮改宽度后停止，手动改为 245，核对旧凭据返回 401 及 `178-manual.png`。
+- **跨区移动。** 运行 `node .agents/skills/verify-desktop/scripts/run.mjs agent-pause.e2e.spec.ts`。上限 1 人时把列表内的筛选按钮移入工具栏。对照 `186-paused.png`、`186-moved.png`、`186-resumed.png` 和 `186-handoff.json`，暂停时人数隐藏，画框工具仍禁用，正式检查被拒。同一人取得三次不同授权，临时授权仅能移动按钮，恢复前须读回已提交的表头。核对进度 2/2、修复剩余 3 轮和整轮撤销后的 `186-undo.png`。多人时对照 `186-only-conflicts.png`、`186-stop.json`，列表与工具栏暂停，导航仍可提交，整轮停止后不能恢复。另运行 `pnpm exec vitest run apps/desktop/test/agent-pause.test.ts`，验证暂停六分钟、名额补位、剩余重试次数与提交前撤权。
 - **内置编辑。** `node .agents/skills/verify-desktop/scripts/run.mjs agent.e2e.spec.ts agent-save.e2e.spec.ts`。用 `page.getByRole('textbox', { name: '设计提示词' })` 和「发送提示词」发起一轮。在「Codex 运行记录」对照失败批次与修正操作。停止并重发后旧凭据返回 401，已提交的卡片保留，失败后再编辑可保存新标题。对照 `screenshots/130-rejected.png`、`130-fixed.png`、`133-failed.png` 和 `133-retry.png`。
 - **分区并行。** 运行 `node .agents/skills/verify-desktop/scripts/run.mjs agent-parallel.e2e.spec.ts`。打开已有客户页，分别委派导航、筛选区和列表。检查三人同时运行、跨区域读取、同名批次各自生效，重发只生效一次。对照 `180-nav-list.png` 和 `180-results.json`，筛选区混入移动导航文字时整批拒绝。导航完成后仍可保存，停止整轮后旧凭据均返回 401。用 Ctrl+Z、Ctrl+Shift+Z 核对 `180-saved.png`、`180-undo.png` 与 `180-redo.png`。另查重叠分派被拒，双稿各五人时外部客户端不能抢锁，停止一稿不影响另一稿。
 - **对话与任务。** `node .agents/skills/verify-desktop/scripts/run.mjs agent-conversations.e2e.spec.ts mcp-tasks.e2e.spec.ts`。多选子元素，对照内部和外部实时读稿、撤销与恢复颜色。由图层发送，切换对话与稿件，核对登录稿绘制时显示 1，另稿独立检查和登录稿停止后隐藏数字。检查目录联接、硬链接和撤权。异常退出重开后只保留确认保存的批次，原轮显示「已中断」，新一轮使用手动修改后的稿件。查看 `138-selection.png`、`146-interrupted.png`、`147-history.png`、`148-draft.png`、`149-parallel.png`。

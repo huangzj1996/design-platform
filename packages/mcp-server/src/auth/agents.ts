@@ -1,6 +1,6 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { AssignmentScope } from '@design-ai/design-tools';
-import type { Delegation } from '../tools/collaboration';
+import type { Delegation, ResumeTask } from '../tools/collaboration';
 import type { CommittedSnapshot } from '../contracts/editor';
 import type { TaskSession } from '../contracts/tasks';
 import { TaskBatches } from '../tasks/batches';
@@ -34,9 +34,10 @@ export type IssueWorker = (
 export type Revalidate = (start: (issue: IssueWorker) => void) => Promise<void>;
 
 export interface Collaboration {
+  pause(assignmentId: string): Record<string, unknown>;
   sanitizeText(text: string, token: string): string;
   delegate(
-    input: Delegation,
+    input: Delegation | ResumeTask,
     issue: IssueWorker,
     revalidate: Revalidate,
   ): Record<string, unknown>;

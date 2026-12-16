@@ -1,6 +1,6 @@
 export { startMcpServer, type McpHost } from './server/http';
 export * from './auth/access';
-export type { Delegation } from './tools/collaboration';
+export type { Delegation, ResumeTask } from './tools/collaboration';
 export type {
   AgentTask,
   AgentToolCall,

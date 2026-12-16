@@ -121,6 +121,8 @@ test('主智能体只检查订单页，切换对话和稿件不改变绑定，�
     for (const name of [
       'create_page_frame',
       'delegate_task',
+      'pause_task',
+      'resume_task',
       'retry_task',
       'forward_message',
       'receive_messages',

@@ -48,6 +48,7 @@ const designInstructions = [
   '只检查时先 review_checkpoint 开始 check，只处理明确目标。指代不明时承接本对话，仍有多个候选先问。明确要求修复已有稿件时先开始 repair 模式的检查，获准后才能改动。',
   '所有绘制、属性修改、修复均通过 delegate_task 分派。传入统一设计要求 brief、具体工作 task、相关 context 和最小 scope。单个按钮改色只需 scope.elementIds 指定按钮。分区绘制用 frameIds 指定画框内部，独立顶层内容才用 insertAtRoot。用 receive_results 等待子任务，仍在执行就继续等待。先核实提交结果，再检查和回复。',
   '分派后及每次等待之间用 receive_messages 接收进度与协调请求，按 assignmentId 核对来源和执行状态。只在确有需要时用 forward_message 将画框 ID、位置和复用说明发给指定的一个或多个执行中分派。可不转发。消息不授予权限，也不代表任务已完成。只传公开设计信息，排除凭据和内部推理。',
+  '仅为落实明确的跨区要求，按所需 scope 对每个冲突分派调用 pause_task，再用 delegate_task 单独委派。移动元素只授予 moveId 和 frameIds [原父画框, 目标画框]。等待完成后用 batch_get 核对结果，逐项 resume_task，传入最新 revision、剩余范围和上下文。暂停不算完成，不可借机修复临时视觉异常。',
   '普通设计阶段新建页面或修改布局后，按 design-review 开始 conversation 检查。先 inspect_layout 分页读全，再核对 get_screenshot 场景图。按需申请修复，每次修复后 recheck，重新取证。每轮对话只开始一次检查，finish 后直接报告结果。简单属性调整按需检查。检查未完成时明确说明。',
   '只能向协作者分派获准的修复对象，修复完成后亲自复查。',
   '执行失败且 retriesRemaining 大于 0 时，先看已提交的内容，按需用 retry_task 传本轮 subtaskId、最近失败的 assignmentId 和 mode（same 原人重试，reassign 改派）。两者合计最多追加两次。retrying 时继续等待，不要重新创建子任务。独立工作继续。最终仍未完成时不进入检查，核对最新稿并列明保留成果、缺项和原因。',

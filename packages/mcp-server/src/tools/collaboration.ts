@@ -23,10 +23,26 @@ const delegation = z.strictObject({
     frameIds: ids
       .optional()
       .describe('可以在内部绘制的区域画框，不含画框自身属性'),
+    moveId: elementIdSchema
+      .optional()
+      .describe(
+        '跨区移动时只填要移动的元素 ID 与 frameIds [原父画框, 目标画框]，只能提交该 move 操作',
+      ),
     insertAtRoot: z.boolean().optional().describe('允许向顶层增加独立内容'),
   }),
 });
 export type Delegation = z.infer<typeof delegation>;
+const resume = z.strictObject({
+  subtaskId: z.uuid(),
+  assignmentId: z.uuid().describe('最近暂停的分派 ID'),
+  revision: z
+    .int()
+    .nonnegative()
+    .describe('重新读取已提交设计稿时返回的 revision'),
+  context: text.describe('已完成的内容、剩余工作和参考对象'),
+  scope: delegation.shape.scope,
+});
+export type ResumeTask = z.infer<typeof resume>;
 
 function registerMessages(server: McpServer, agent: AgentGrant) {
   if (agent.role === 'designer' || !agent.messages) return;
@@ -87,6 +103,34 @@ export function registerCollaboration(server: McpServer, agent: AgentGrant) {
   if (agent.role !== 'coordinator' || !agent.messages || !collaboration) return;
   const { publicText } = agent.messages;
   if (agent.review.canFrame) registerPageFrame(server, agent);
+  server.registerTool(
+    'pause_task',
+    {
+      description:
+        '仅暂停与设计者明确要求的跨区操作冲突的绘制分派。scope 为跨区操作所需的范围。撤权并释放名额，不启动检查。',
+      inputSchema: z.strictObject({
+        assignmentId: z.uuid(),
+        scope: delegation.shape.scope,
+      }),
+    },
+    async ({ assignmentId, scope }) =>
+      result(await agent.review.pause(assignmentId, scope)),
+  );
+  server.registerTool(
+    'resume_task',
+    {
+      description:
+        '跨区操作完成后，按最新稿重新指定范围，恢复已暂停的子任务并签发新授权。不消耗重试次数。',
+      inputSchema: resume,
+    },
+    async (input) =>
+      result(
+        await agent.review.delegate(
+          { ...input, context: publicText(input.context) },
+          agent.issueWorker,
+        ),
+      ),
+  );
   server.registerTool(
     'delegate_task',
     {
