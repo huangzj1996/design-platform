@@ -15,7 +15,7 @@ import {
 type Sender = Pick<Electron.WebContents, 'send'>;
 type Pending = {
   request: TaskRequest;
-  finish(response?: TaskResponse): void;
+  finish(response?: TaskResponse, error?: Error): void;
 };
 
 export class TaskBridge {
@@ -162,6 +162,27 @@ export class TaskBridge {
     return this.bind('agent', sender, binding, revision, onFinish, canPublish);
   }
 
+  /** A coordinator can exit while a worker's commit receipt is in flight. */
+  revokeAgent(binding: TaskBinding, stopped: boolean) {
+    const task = this.active.get(binding.taskId);
+    if (task?.owner !== 'agent' || task.binding !== binding) return false;
+    this.active.delete(binding.taskId);
+    let unconfirmed = false;
+    for (const { request, finish } of this.pending.values()) {
+      if (
+        request.command === 'batch-design' &&
+        request.payload.taskId === binding.taskId
+      ) {
+        if (stopped) finish();
+        else {
+          unconfirmed = true;
+          finish(undefined, new WriteResultUnknown('BATCH_RESULT_UNKNOWN'));
+        }
+      }
+    }
+    return unconfirmed;
+  }
+
   private bind(
     owner: 'agent' | 'external',
     sender: Sender,
@@ -206,11 +227,11 @@ export class TaskBridge {
   private send(sender: Sender, request: TaskRequest) {
     return new Promise<Extract<TaskResponse, { binding: TaskBinding }>>(
       (resolve, reject) => {
-        const finish = (response?: TaskResponse) => {
+        const finish = (response?: TaskResponse, error?: Error) => {
           clearTimeout(timer);
           this.pending.delete(request.requestId);
           if (response && 'binding' in response) resolve(response);
-          else reject(new Error(response?.error ?? 'TASK_INACTIVE'));
+          else reject(error ?? new Error(response?.error ?? 'TASK_INACTIVE'));
         };
         const timer = setTimeout(() => {
           this.pending.delete(request.requestId);

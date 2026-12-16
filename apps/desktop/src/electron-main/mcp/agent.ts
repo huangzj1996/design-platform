@@ -78,6 +78,11 @@ function instruction(
 
 type TurnEnd = Extract<HistoryWrite, { type: 'finish' }>;
 
+const unconfirmedBatch: AgentResult = {
+  status: 'failed',
+  error: '批次提交结果未知，请先核对设计稿，勿重复提交',
+};
+
 export class AgentRuns {
   private checks = new Map<string, Map<string, ReviewContext['cache']>>();
   private pending = new Map<
@@ -104,6 +109,8 @@ export class AgentRuns {
   }
 
   release(sessionId: string, status: ReleaseStatus) {
+    for (const run of this.runs.values())
+      if (run.binding.sessionId === sessionId) run.stop();
     this.checks.delete(sessionId);
     for (const [taskId, task] of this.pending)
       if (task.sessionId === sessionId) this.pending.delete(taskId);
@@ -151,20 +158,27 @@ export class AgentRuns {
     let credential: ReturnType<Server['issueAgent']> | undefined;
     let collaborators: Collaborators | undefined;
     let waiting = false;
+    let finished = false;
     const finish = (outcome: AgentResult) => {
-      if (controller.signal.aborted) return;
+      if (finished) return;
+      // Cleanup can synchronously trigger process callbacks and IPC checks.
+      finished = true;
       idle.cancel();
       credential?.revoke();
+      const unconfirmed = this.editor.tasks.revokeAgent(
+        binding,
+        outcome.status === 'stopped',
+      );
       collaborators?.stop();
       this.runs.delete(taskId);
-      result.resolve(outcome);
+      result.resolve(unconfirmed ? unconfirmedBatch : outcome);
       controller.abort();
     };
     const stop = () => finish({ status: 'stopped' });
     const idle = new IdleDeadline(() =>
       finish({ status: 'timeout', error: '连续 5 分钟无活动，已停止本轮任务' }),
     );
-    const isActive = () => !controller.signal.aborted && idle.active();
+    const isActive = () => !finished && idle.active();
     const onActivity = () => {
       if (!waiting && isActive()) idle.reset();
     };
@@ -176,13 +190,7 @@ export class AgentRuns {
         binding,
         revision,
         (reason) =>
-          reason === 'BATCH_RESULT_UNKNOWN'
-            ? finish({
-                status: 'failed',
-                error:
-                  '编辑器请求超时，提交结果未知，请先核对设计稿，勿重复提交',
-              })
-            : stop(),
+          reason === 'BATCH_RESULT_UNKNOWN' ? finish(unconfirmedBatch) : stop(),
         (assignmentId) =>
           isActive() &&
           (!assignmentId || !!collaborators?.active(assignmentId)),
@@ -281,6 +289,7 @@ export class AgentRuns {
           taskId,
           session,
           read: () => this.editor.readAgent(binding),
+          onServerClose: stop,
           onTool: observeTools(publish, () => credential?.token),
           isActive,
           onActivity,

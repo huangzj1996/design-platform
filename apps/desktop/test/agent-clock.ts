@@ -17,9 +17,12 @@ export async function startAgentClock(
   document: DesignDocument = { version: 2, variables: {}, children: [] },
   collaboratorLimit = 2,
   beforePublish?: () => Promise<void>,
+  afterCommit?: () => Promise<void>,
 ) {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   const server = await startMcpServer({ preferredPort: 0 });
+  let closing: Promise<void> | undefined;
+  const closeServer = () => (closing ??= server.close());
   const editor = new McpEditor();
   const binding = {
     documentId: 'order',
@@ -49,7 +52,8 @@ export async function startAgentClock(
     send(channel: string, request: EditorRequest | TaskRequest) {
       if (channel === TASK_REQUEST && request.command === 'batch-design') {
         const { operations, repair, assignment } = request.payload;
-        void submit({ operations }, repair, assignment).then((batch) =>
+        void submit({ operations }, repair, assignment).then(async (batch) => {
+          if (batch.success) await afterCommit?.();
           editor.tasks.receive(sender, {
             command: request.command,
             requestId: request.requestId,
@@ -57,8 +61,8 @@ export async function startAgentClock(
             binding,
             revision: batch.revision,
             batch,
-          }),
-        );
+          });
+        });
       }
       if (channel === EDITOR_REQUEST && request.command === 'read-session') {
         const { document, revision } = session.getSnapshot();
@@ -108,7 +112,7 @@ export async function startAgentClock(
     await runs.close();
     lock.finish();
     vi.useRealTimers();
-    await server.close();
+    await closeServer();
   });
   await vi.advanceTimersByTimeAsync(0);
   async function request(index: number, name: string, args = {}) {
@@ -154,6 +158,11 @@ export async function startAgentClock(
     receive,
     processes,
     result,
+    snapshot: () => session.getSnapshot(),
+    closeServer,
+    release: () => runs.release(binding.sessionId, 'stopped'),
+    canPublish: (assignmentId?: string) =>
+      editor.tasks.canPublish(sender, { ...binding, assignmentId }),
     stop: () => runs.stop(binding),
   };
 }

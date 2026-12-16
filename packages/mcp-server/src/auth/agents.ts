@@ -58,6 +58,7 @@ export interface AgentTask {
   read(): Promise<Omit<CommittedSnapshot, 'selection'> & { filePath: string }>;
   isActive(): boolean;
   onActivity(): void;
+  onServerClose?(): void;
   onTool?(call: AgentToolCall): void;
   review?: ReviewContext;
 }
@@ -80,8 +81,10 @@ export type AgentGrant = {
 
 export class AgentAccess {
   private readonly grants = new Map<string, AgentGrant>();
+  private closed = false;
 
   issue(task: AgentTask) {
+    if (this.closed) throw new Error('TASK_INACTIVE');
     for (const grant of this.grants.values()) {
       if (grant.task.taskId === task.taskId) throw new Error('DOCUMENT_BUSY');
     }
@@ -179,7 +182,10 @@ export class AgentAccess {
   }
 
   close() {
+    this.closed = true;
+    const owners = [...this.grants.values()].filter((g) => g.role !== 'worker');
     this.grants.clear();
+    for (const { task } of owners) task.onServerClose?.();
   }
 }
 

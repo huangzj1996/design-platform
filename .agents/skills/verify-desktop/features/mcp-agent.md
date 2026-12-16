@@ -18,6 +18,7 @@
 - `agent-tools` 查看调用参数和结果、放大截图、关稿释放图片。
 - `agent-subtasks` 按子任务查看进度，展开核对各次执行、失败原因和脱敏记录。
 - `agent-retry` 协作者独立超时，按同一子任务重试或改派，保留已提交成果。
+- `agent-stop` 一键停止整轮、手动接手与关稿重开，提交结果未知时提示核对并禁止重放。
 - `agent-pause` 暂停冲突分派，释放名额，单独移动元素后按最新稿恢复原子任务。
 - `agent-design` 空白稿生成可编辑页面，检查指南加载、内容和排版。
 - `agent-pages` 同稿新增页面，沿用参考页或指定新尺寸和风格。
@@ -45,6 +46,8 @@
 ## Driving it with Playwright
 
 Preconditions:
+
+- **停止与中断。** 运行 `node .agents/skills/verify-desktop/scripts/run.mjs agent-stop.e2e.spec.ts agent-conversations.e2e.spec.ts -g '停止排队|回执丢失|异常退出后保留'`。对照 `187-jobs.png` 和 `187-stopped.png`，排队、暂停、待重试和执行中的四项一起停止，撤销和重做覆盖整轮。手改宽度至 280，下一轮再放行旧的 99 像素请求，核对 `187-manual.png` 和 `187-stop.json` 中的拒绝结果和读回值。对照 `187-unknown.png`、`187-reopened.png` 和 `187-unknown.json`，末批提交后扣住回执，让主智能体退出，核对提示、版本 2、两张卡片与关闭重开后的结果。另查 `146-interrupted.png` 和 `pnpm exec vitest run apps/desktop/test/agent-stop.test.ts`，核对异常退出不重放、15 秒回执超时、实例清理前撤权。
 
 - 使用隔离项目、动态端口和仅本轮有效的测试凭据。常规回归用[可控 Codex 进程](../../../../apps/desktop/test/playwright/agent-client.ts)替代模型，保留真实窗口、写入任务与本机 MCP。真实模型与回环端点的命令见 [M5 桌面测试指南](../../../../docs/desktop-testing.md#m5-页面生成与续改)。
 
