@@ -43,7 +43,11 @@ export type TaskRequest = {
 
 export type TaskResult =
   | { error: string }
-  | { binding: TaskBinding; revision: number; batch?: DesignOperationResponse };
+  | {
+      binding: TaskBinding;
+      revision: number;
+      batch?: DesignOperationResponse & { addedRoots?: string[] };
+    };
 export type TaskResponse = Pick<TaskRequest, 'requestId' | 'command'> &
   Pick<TaskBinding, 'windowId' | 'taskId'> &
   TaskResult;

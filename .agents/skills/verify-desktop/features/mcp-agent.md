@@ -8,6 +8,7 @@
 - `mcp-batch` 外部客户端分批创建、失败回滚、重试和桌面接手。
 - `mcp-lock` 同稿互斥、不同路径和不同稿件、停止与旧任务迟到。
 - `agent-delegate` 主智能体分派按钮改色，协作者按范围整批提交，撤权后手动接管。
+- `agent-parallel` 已有页面的多个区域并行绘制，逐批保存并整轮停止、撤销与重做。
 - `agent-edit` 发送提示词、查看运行记录、停止、失败后重发。
 - `agent-conversation` 输入与复制、切换和管理对话、独立草稿、跨稿运行与阅读位置。
 - `agent-history` 分页与重启恢复、异常中断、实际属性前值与连续追问。
@@ -51,6 +52,7 @@ Preconditions:
 - **长对话。** 连发超过 20 轮，回到第一轮，再新建对话并切回。第一轮仍在视口中。用 `design token: brand.primary，标题不变` 作为草稿，重启后核对原文。
 - **委派改色。** 运行 `node .agents/skills/verify-desktop/scripts/run.mjs agent.e2e.spec.ts -g '主智能体委派'`。创建登录卡片后发送「把登录按钮改成蓝色」。核对两个独立进程、主智能体不能直接改稿、协作者无法启动检查或扩大权限。对照 `178-delegation.json`、`178-blue.png` 与 `178-undo.png`，确认夹带标题被整批拒绝、仅按钮改色、一次撤销恢复原色。下一轮改宽度后停止，手动改为 245，核对旧凭据返回 401 及 `178-manual.png`。
 - **内置编辑。** `node .agents/skills/verify-desktop/scripts/run.mjs agent.e2e.spec.ts agent-save.e2e.spec.ts`。用 `page.getByRole('textbox', { name: '设计提示词' })` 和「发送提示词」发起一轮。在「Codex 运行记录」对照失败批次与修正操作。停止并重发后旧凭据返回 401，已提交的卡片保留，失败后再编辑可保存新标题。对照 `screenshots/130-rejected.png`、`130-fixed.png`、`133-failed.png` 和 `133-retry.png`。
+- **分区并行。** 运行 `node .agents/skills/verify-desktop/scripts/run.mjs agent-parallel.e2e.spec.ts`。打开已有客户页，分别委派导航、筛选区和列表。检查三人同时运行、跨区域读取、同名批次各自生效，重发只生效一次。对照 `180-nav-list.png` 和 `180-results.json`，筛选区混入移动导航文字时整批拒绝。导航完成后仍可保存，停止整轮后旧凭据均返回 401。用 Ctrl+Z、Ctrl+Shift+Z 核对 `180-saved.png`、`180-undo.png` 与 `180-redo.png`。另查重叠分派被拒，双稿各五人时外部客户端不能抢锁，停止一稿不影响另一稿。
 - **对话与任务。** `node .agents/skills/verify-desktop/scripts/run.mjs agent-conversations.e2e.spec.ts mcp-tasks.e2e.spec.ts`。多选子元素，对照内部和外部实时读稿、撤销与恢复颜色。由图层发送，切换对话与稿件，核对计数从 2 到 1 再隐藏。检查目录联接、硬链接和撤权。异常退出重开后只保留确认保存的批次，原轮显示「已中断」，新一轮使用手动修改后的稿件。查看 `138-selection.png`、`146-interrupted.png`、`147-history.png`、`148-draft.png`、`149-parallel.png`。
 - **输入与阅读。** `node .agents/skills/verify-desktop/scripts/run.mjs agent-reading.e2e.spec.ts`。输入中文、换行、预写下轮需求。将不透明度填成 130 后发送应留在图层面板，改成 80 再发送。核对八行高度、复制原文、外部图片请求、回到最新、重开后分页及上下文边界。查看 `139-reading.png`、`140-input.png`、`148-refused.png`、`141-markdown.png`、`143-history.png`。
 - **工具记录与截图。** `node .agents/skills/verify-desktop/scripts/run.mjs agent-tools.e2e.spec.ts mcp-screenshot.visual.spec.ts`。对照拒绝、修正和重试时各自的参数与结果。切稿后检查截图归属，重开后只留尺寸、警告和「截图未保留」。检查迟到结果、数据库与设置页。查看 `150-rejected.png`、`151-preview.png`、`151-reopened.png`。

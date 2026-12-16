@@ -1,6 +1,7 @@
 import type { DesignDocument } from '@design-ai/design-schema';
 import {
   designOperationFailure,
+  type AssignmentScope,
   type RepairScope,
 } from '@design-ai/design-tools';
 import { findElementLocation } from '@design-ai/editor-core';
@@ -79,6 +80,7 @@ function affectsLayout(operations: unknown[]) {
 }
 
 export class TaskReview {
+  private readonly claims = new Map<string, Set<string>>();
   private phase: Phase = { kind: 'design' };
   private queue = Promise.resolve();
   private readonly intent: ReturnType<typeof reviewIntent>;
@@ -124,6 +126,43 @@ export class TaskReview {
     return this.queue;
   }
 
+  reserve(scope: AssignmentScope) {
+    this.claims.set(
+      scope.assignmentId,
+      new Set([...(scope.elementIds ?? []), ...(scope.frameIds ?? [])]),
+    );
+  }
+
+  release(assignmentId: string) {
+    this.claims.delete(assignmentId);
+  }
+
+  private assertDisjoint(document: DesignDocument, scope: Delegation['scope']) {
+    if (!this.claims.size) return;
+    // Ancestors also conflict: an explicit frame edit may change the layout
+    // of another worker's region, even when it cannot edit that region.
+    const occupied = new Set<string>();
+    for (const ids of this.claims.values())
+      for (const id of ids) occupied.add(id);
+    const targets = new Set([
+      ...(scope.elementIds ?? []),
+      ...(scope.frameIds ?? []),
+    ]);
+    const pending = [
+      { children: document.children, claimed: false, requested: false },
+    ];
+    for (let group = pending.pop(); group; group = pending.pop()) {
+      for (const element of group.children) {
+        const claimed = group.claimed || occupied.has(element.id);
+        const requested = group.requested || targets.has(element.id);
+        if (claimed && requested)
+          throw new Error('子任务编辑范围冲突，请等待相关协作者完成');
+        if (element.type === 'frame' && element.children)
+          pending.push({ children: element.children, claimed, requested });
+      }
+    }
+  }
+
   delegate(input: Delegation, issue: IssueWorker) {
     return this.serialize(async () => {
       const { scope } = input;
@@ -150,6 +189,7 @@ export class TaskReview {
         if (findElementLocation(document, id)?.element.type !== 'frame')
           throw new Error('请指定有效的区域画框');
       }
+      this.assertDisjoint(document, scope);
       return collaboration.delegate(input, issue);
     });
   }
@@ -172,12 +212,16 @@ export class TaskReview {
         });
       }
       const permission = state.kind === 'repair' ? state.permission : undefined;
-      const result = await this.task.session.submit(
+      const { addedRoots, ...result } = await this.task.session.submit(
         operations,
         permission,
         worker?.scope,
       );
       if (result.success) {
+        if (worker && addedRoots) {
+          const ids = this.claims.get(worker.scope.assignmentId);
+          for (const id of addedRoots) ids?.add(id);
+        }
         if (permission) permission.revision = result.revision;
         if (affectsLayout(operations)) this.needsCheck = true;
       }
