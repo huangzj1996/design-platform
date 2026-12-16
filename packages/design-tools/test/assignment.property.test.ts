@@ -227,3 +227,84 @@ it('单独调整画框自身不能通过替换向未获准的内部添加内容'
   });
   expect(session.getSnapshot()).toEqual(before);
 });
+
+it('跨区移动许可只用于指定子元素和目标画框，混入其他操作不改变任一区域', async () => {
+  await fc.assert(
+    fc.asyncProperty(
+      fc.boolean(),
+      fc.boolean(),
+      fc.constantFrom(
+        'sibling',
+        'reverse',
+        'update',
+        'descendant',
+        'copy',
+        'repeat',
+      ),
+      async (escaped, first, mutation) => {
+        const button = escaped ? '@filter' : 'filter';
+        const target = escaped ? '@bar' : 'bar';
+        const session = createEditorSession({
+          ...createBlankDocument(),
+          children: [
+            {
+              ...frame,
+              id: 'list',
+              children: [
+                { ...frame, id: button, children: [{ ...frame, id: 'icon' }] },
+                { ...frame, id: 'header' },
+              ],
+            },
+            { ...frame, id: target, children: [{ ...frame, id: 'title' }] },
+          ],
+        });
+        const binding = {
+          session,
+          windowId: 'w',
+          sessionId: 's',
+          taskId: 'turn',
+          scope: 'document' as const,
+        };
+        const submit = createDesignBatchSubmitter(binding, () => binding);
+        const assignment = {
+          assignmentId: 'move',
+          frameIds: ['list', target],
+          moveId: button,
+        };
+        const id = escaped ? '@@filter' : button;
+        const parentId = escaped ? '@@bar' : target;
+        const move = { type: 'move', id, parentId };
+        const invalid = {
+          sibling: { ...move, id: 'header' },
+          reverse: { ...move, id: 'title', parentId: 'list' },
+          update: update(id, 16),
+          descendant: { ...move, id: 'icon' },
+          copy: { type: 'copy', id, parentId },
+          repeat: move,
+        }[mutation];
+        const operations = first ? [invalid, move] : [move, invalid];
+        const before = session.getSnapshot();
+        expect(
+          await submit({ operations }, undefined, assignment),
+        ).toMatchObject({
+          success: false,
+          error: { code: 'OUT_OF_EDIT_SCOPE' },
+        });
+        expect(session.getSnapshot()).toEqual(before);
+        expect(
+          await submit({ operations: [move] }, undefined, assignment),
+        ).toMatchObject({ success: true, revision: 1 });
+        expect(session.getSnapshot().document.children).toMatchObject([
+          { id: 'list', children: [{ id: 'header' }] },
+          {
+            id: target,
+            children: [
+              { id: 'title' },
+              { id: button, children: [{ id: 'icon' }] },
+            ],
+          },
+        ]);
+      },
+    ),
+  );
+});

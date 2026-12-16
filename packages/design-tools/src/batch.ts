@@ -124,6 +124,8 @@ export interface AssignmentScope {
   assignmentId: string;
   elementIds?: string[];
   frameIds?: string[];
+  /** Restrict a cross-region grant to moving this child from frameIds[0] to frameIds[1]. */
+  moveId?: string;
   insertAtRoot?: boolean;
 }
 
@@ -323,6 +325,8 @@ export function prepareBatch(
     if (approved && (operation.type === 'insert' || operation.type === 'copy'))
       return fail('OUT_OF_EDIT_SCOPE', 'parentId', '修复不能新增未获准的元素');
 
+    if (assignment?.moveId && operation.type !== 'move')
+      return fail('OUT_OF_EDIT_SCOPE', 'type', '本次仅允许移动获准元素');
     let source: ElementInput;
     if (operation.type === 'insert') {
       source = operation.element;
@@ -378,6 +382,21 @@ export function prepareBatch(
           element,
         );
         if (target.failure) return target.failure;
+        if (assignment?.moveId) {
+          const [from, to] = assignment.frameIds ?? [];
+          if (
+            !from ||
+            !to ||
+            element.id !== assignment.moveId ||
+            target.parentId !== to ||
+            findElementParent(candidate, element.id)?.id !== from
+          )
+            return fail(
+              'OUT_OF_EDIT_SCOPE',
+              'id',
+              '本次仅允许在指定区域间移动获准元素',
+            );
+        }
         const next = placeElement(candidate, element.id, {
           parentId: target.parentId,
           beforeId: target.siblings[target.index]?.id,

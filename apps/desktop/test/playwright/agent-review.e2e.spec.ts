@@ -122,6 +122,9 @@ test('主智能体只检查订单页，切换对话和稿件不改变绑定，�
     for (const name of [
       'create_page_frame',
       'delegate_task',
+      'pause_task',
+      'resume_task',
+      'retry_task',
       'forward_message',
       'receive_messages',
       'report_progress',
@@ -615,6 +618,13 @@ test('一人绘制订单页后接手两项修复，主智能体复查列表和�
     scope: { elementIds: [created.references.row] },
   });
   expect(unrelated.isError).toBe(true);
+  const move = await run.call('delegate_task', {
+    task: '将订单名称移到分页',
+    brief,
+    context,
+    scope: { frameIds: [ids.list, ids.pager], moveId: created.references.row },
+  });
+  expect(move.isError).toBe(true);
   const list = await run.delegate({
     task: '列表收窄至 140 高',
     brief,
@@ -682,23 +692,48 @@ test('一人绘制订单页后接手两项修复，主智能体复查列表和�
   list.worker.finish('已调整列表留白');
   expect(await result(list.subtaskId)).toMatchObject({ status: 'completed' });
   const worker = await agent.take(pagination.task);
-  const active = await run.read('receive_results', {
+  const active = (await run.read('receive_results', {
     subtaskId: queued.subtaskId,
     waitMs: 0,
-  });
+  })) as { assignmentId: string };
   expect(active).toMatchObject({
     status: 'running',
     workerId: drawing.workerId,
   });
   await expect.poll(list.worker.status).toBe(401);
   await expect(count).toHaveText('1');
-  const last = await worker.batch('height', [resize(ids.pager, 40)]);
-  expect((await run.call(checkpoint, again)).isError).toBe(true);
-  worker.finish('已调整分页留白');
-  expect(await result(queued.subtaskId)).toMatchObject({ status: 'completed' });
+  const first = await worker.batch('height', [resize(ids.pager, 42)]);
+  worker.fail();
+  const failed = await result(queued.subtaskId);
+  expect(failed).toMatchObject({ status: 'failed', retriesRemaining: 2 });
   await expect.poll(worker.status).toBe(401);
+  expect((await run.call(checkpoint, again)).isError).toBe(true);
+  const retry = (await run.read('retry_task', {
+    subtaskId: queued.subtaskId,
+    assignmentId: active.assignmentId,
+    mode: 'same',
+  })) as { assignmentId: string };
+  expect(retry).toMatchObject({
+    status: 'running',
+    workerId: drawing.workerId,
+  });
+  expect(retry.assignmentId).not.toBe(active.assignmentId);
+  const replacement = await agent.take(retry.assignmentId);
+  expect(
+    await replacement.read('batch_get', { elementIds: [ids.pager], depth: -1 }),
+  ).toMatchObject({
+    revision: first.revision,
+    elements: [{ id: ids.pager, height: 42 }],
+  });
+  const last = await replacement.batch('height', [resize(ids.pager, 40)]);
+  expect((await run.call(checkpoint, again)).isError).toBe(true);
+  replacement.finish('已调整分页留白');
+  expect(await result(queued.subtaskId)).toMatchObject({ status: 'completed' });
+  await expect.poll(replacement.status).toBe(401);
   const recheck = await run.read(checkpoint, again);
   expect(recheck).toMatchObject({
+    round: 1,
+    remaining: 2,
     revision: last.revision,
     pendingIds: expect.arrayContaining([
       ids.list,
@@ -738,9 +773,12 @@ test('一人绘制订单页后接手两项修复，主智能体复查列表和�
         findings,
         repair,
         unrelated: unrelated.content,
+        move: move.content,
         queued,
         denied,
         active,
+        failed,
+        retry,
         last,
         recheck,
         report,

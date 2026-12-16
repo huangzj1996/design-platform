@@ -57,8 +57,9 @@ export function registerAgentBatch(server: McpServer, agent: AgentGrant) {
   server.registerTool(
     'batch_design',
     { description, inputSchema: batchInput },
-    (batch) =>
-      batchResponse(() =>
+    (batch) => {
+      if (agent.role === 'worker') agent.beforeBatch();
+      return batchResponse(() =>
         agent.batches.submit(
           {
             ...agent.task.session,
@@ -70,7 +71,8 @@ export function registerAgentBatch(server: McpServer, agent: AgentGrant) {
           },
           batch,
         ),
-      ),
+      );
+    },
   );
 }
 

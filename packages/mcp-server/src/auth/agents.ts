@@ -1,6 +1,6 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { AssignmentScope } from '@design-ai/design-tools';
-import type { Delegation } from '../tools/collaboration';
+import type { Delegation, ResumeTask } from '../tools/collaboration';
 import type { CommittedSnapshot } from '../contracts/editor';
 import type { TaskSession } from '../contracts/tasks';
 import { TaskBatches } from '../tasks/batches';
@@ -27,19 +27,26 @@ export type AgentToolCall = {
 export type IssueWorker = (
   scope: AssignmentScope,
   hooks: Pick<AgentTask, 'isActive' | 'onActivity' | 'onTool'>,
+  requireRead?: boolean,
 ) => { token: string; revoke(): Promise<void> };
 
 /** Validate and grant in the same serialized step as a fresh delegation. */
 export type Revalidate = (start: (issue: IssueWorker) => void) => Promise<void>;
 
 export interface Collaboration {
+  pause(assignmentId: string): Record<string, unknown>;
   sanitizeText(text: string, token: string): string;
   delegate(
-    input: Delegation,
+    input: Delegation | ResumeTask,
     issue: IssueWorker,
     revalidate: Revalidate,
   ): Record<string, unknown>;
   receive(subtaskId: string, waitMs?: number): Promise<Record<string, unknown>>;
+  retry(
+    subtaskId: string,
+    assignmentId: string,
+    mode: 'same' | 'reassign',
+  ): Promise<Record<string, unknown>>;
   busy(): boolean;
   allCompleted(): boolean;
 }
@@ -66,6 +73,7 @@ export type AgentGrant = {
       role: 'worker';
       batches: TaskBatches;
       scope: AssignmentScope;
+      beforeBatch(): void;
       messages: ReturnType<TurnMessages['open']>;
     }
 );
@@ -87,16 +95,29 @@ export class AgentAccess {
       collaboration && !review.readOnly
         ? new TurnMessages((text) => collaboration.sanitizeText(text, token))
         : undefined;
-    const issueWorker: IssueWorker = (scope, hooks) => {
+    const issueWorker: IssueWorker = (scope, hooks, requireRead) => {
       if (!isActive() || !collaboration || !messages)
         throw new Error('TASK_INACTIVE');
       const key = randomBytes(32).toString('base64url');
       review.reserve(scope);
       const active = () =>
         this.grants.has(key) && isActive() && hooks.isActive();
+      const handoff = requireRead && new Handoff(scope);
       this.grants.set(key, {
-        task: { ...task, collaboration: undefined, ...hooks, isActive: active },
+        task: {
+          ...task,
+          collaboration: undefined,
+          ...hooks,
+          isActive: active,
+          onTool(call) {
+            if (handoff) handoff.observe(call);
+            hooks.onTool?.(call);
+          },
+        },
         role: 'worker',
+        beforeBatch() {
+          if (handoff) handoff.check();
+        },
         messages: messages.open(scope.assignmentId, active, (text) =>
           collaboration.sanitizeText(text, key),
         ),
@@ -131,6 +152,9 @@ export class AgentAccess {
       token,
       role: grant.role,
       readOnly: review.readOnly,
+      get repairing() {
+        return review.repairing;
+      },
       report: () => review.report(),
       rememberUnfinished: review.rememberUnfinished.bind(review),
       revoke: () => {
@@ -156,5 +180,37 @@ export class AgentAccess {
 
   close() {
     this.grants.clear();
+  }
+}
+
+/** A new grant cannot rely on the previous attempt's stale view of its region. */
+class Handoff {
+  private unread: Set<string>;
+  private needsRoot: boolean;
+
+  constructor(scope: AssignmentScope) {
+    this.unread = new Set([
+      ...(scope.elementIds ?? []),
+      ...(scope.frameIds ?? []),
+    ]);
+    this.needsRoot = !!scope.insertAtRoot;
+  }
+
+  observe(call: AgentToolCall) {
+    if (call.status !== 'completed') return;
+    if (call.name === 'get_editor_state') this.needsRoot = false;
+    if (call.name !== 'batch_get') return;
+    const { elementIds, depth } = call.args as {
+      elementIds: string[];
+      depth?: number;
+    };
+    if (depth !== 0) for (const id of elementIds) this.unread.delete(id);
+  }
+
+  check() {
+    if (this.needsRoot)
+      throw new Error('接手前请先用 get_editor_state 查看最新已提交的顶层内容');
+    if (this.unread.size)
+      throw new Error('接手前请先用 batch_get 读取编辑范围内的元素和子树');
   }
 }

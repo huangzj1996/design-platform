@@ -50,3 +50,11 @@ java -Xmx512m -XX:+UseParallelGC -cp $env:TLA2TOOLS tlc2.TLC -workers 1 -fp 0 -s
 在本目录运行 `java -Xmx512m -XX:+UseParallelGC -cp $env:TLA2TOOLS tlc2.TLC -workers 1 -fp 0 -seed 1 -config WorkerQueue.cfg WorkerQueue`。模型从三项工作已排队开始，第二项依赖第一项的公开回复，第三项可独立执行。发送时的上限为一人或两人，运行中可以反复切换下一轮设置。将临时副本的 `Dispatch` 名额范围从 `1..limit` 改为 `1..setting` 应违反 `FrozenLimit`。
 
 `Dispatch` 对应 [Collaborators](../../../../apps/desktop/src/electron-main/mcp/collaborators.ts) 在允许的空位启动工作。`Complete` 合并撤权和等待提交结果确定，任务允许长期不结束。`Refill` 在持续可执行的调度最终会运行的假设下，检查可用工作不会与空位无限期并存。停止清空授权和队列。此模型只取成功且范围有效的工作，实际范围失效、重复 ID、临时冲突及多稿隔离另见 `agent-queue.e2e.spec.ts`。
+
+## 跨区域操作期间暂停与恢复
+
+在本目录运行 `java -Xmx512m -XX:+UseParallelGC -cp $env:TLA2TOOLS tlc2.TLC -workers 1 -fp 0 -seed 1 -config PauseTurn.cfg PauseTurn`。 [PauseTurn.tla](./PauseTurn.tla) 从列表执行中开始，上限为 1 或 2，第二名协作者负责独立的导航。仅在临时副本把 `RevokeOnPause` 改为 FALSE，应违反 `Released`。
+
+- `Pause` 对应 [Collaborators](../../../../apps/desktop/src/electron-main/mcp/collaborators.ts) 立即撤权和释放名额。整轮仍持锁，已提交的批次和导航授权保持不变。即使已经取得异步许可，提交时也必须复核当前授权。
+- `Dispatch` 对应 [TaskReview](../../src/review/task.ts) 串行派发移动和恢复分派。模型检查两次交接都可以使用释放的名额，恢复后不再持有暂停前或移动时的授权。只在全部绘制完成后进入检查，停止后不能恢复。
+- 模型假设主智能体按上述顺序发起一次移动。它将提交与响应合为一步，每次分派只追踪一个批次，暂停期间的等待视作停顿。实际范围、稿件版本、长暂停、重试计数及在途撤权由 `agent-pause.e2e.spec.ts`、`agent-pause.test.ts`、`assignment.property.test.ts` 检查。

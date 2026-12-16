@@ -4,8 +4,8 @@ import {
   type AssignmentScope,
   type RepairScope,
 } from '@design-ai/design-tools';
-import { findElementLocation } from '@design-ai/editor-core';
-import type { Delegation } from '../tools/collaboration';
+import { findElementLocation, findElementParent } from '@design-ai/editor-core';
+import type { Delegation, ResumeTask } from '../tools/collaboration';
 import { checkPageSpace, pageBatch, type PageFrame } from '../tools/page-frame';
 import { TaskBatches } from '../tasks/batches';
 import type { AgentTask, AgentGrant, IssueWorker } from '../auth/agents';
@@ -39,6 +39,14 @@ type Phase =
 
 function label(scene: Scene, id: string) {
   return scene.nodes.get(id)?.element.name || id;
+}
+
+function assignmentTargets({
+  elementIds = [],
+  frameIds = [],
+  moveId,
+}: Delegation['scope']) {
+  return [...elementIds, ...frameIds, ...(moveId ? [moveId] : [])];
 }
 
 function missing(state: Inspection, id: string) {
@@ -128,6 +136,10 @@ export class TaskReview {
     return this.intent.readOnly;
   }
 
+  get repairing() {
+    return this.phase.kind === 'repair';
+  }
+
   pendingIds() {
     if (this.phase.kind !== 'checking') throw new Error('请先开始检查或复查');
     return [...this.phase.pending];
@@ -183,13 +195,19 @@ export class TaskReview {
     this.claims.delete(assignmentId);
   }
 
-  private disjoint(document: DesignDocument, scope: Delegation['scope']) {
+  private disjoint(
+    document: DesignDocument,
+    scope: Delegation['scope'],
+    assignmentId?: string,
+  ) {
     if (!this.claims.size) return true;
     // Ancestors also conflict: an explicit frame edit may change the layout
     // of another worker's region, even when it cannot edit that region.
     const occupied = new Set<string>();
-    for (const ids of this.claims.values())
+    for (const [key, ids] of this.claims) {
+      if (assignmentId && key !== assignmentId) continue;
       for (const id of ids) occupied.add(id);
+    }
     const targets = new Set([
       ...(scope.elementIds ?? []),
       ...(scope.frameIds ?? []),
@@ -209,12 +227,15 @@ export class TaskReview {
     return true;
   }
 
-  private async scopeAvailable(scope: Delegation['scope']) {
+  private async scopeAvailable(
+    scope: Delegation['scope'],
+    against?: { assignmentId?: string; revision?: number },
+  ) {
     if (this.readOnly || !['design', 'repair'].includes(this.phase.kind))
       throw new Error('当前阶段不能分派');
     if (this.phase.kind === 'repair') {
       const approved = new Set(this.phase.permission.elementIds);
-      const targets = [...(scope.elementIds ?? []), ...(scope.frameIds ?? [])];
+      const targets = assignmentTargets(scope);
       if (!targets.length || targets.some((id) => !approved.has(id)))
         throw new Error('本轮只能分派 approvedIds 中的修复对象');
     }
@@ -224,8 +245,10 @@ export class TaskReview {
       !scope.insertAtRoot
     )
       throw new Error('请指定子任务编辑范围');
-    const { document } = await this.task.read();
+    const { document, revision } = await this.task.read();
     if (!this.active()) throw new Error('TASK_INACTIVE');
+    if (against?.revision !== undefined && revision !== against.revision)
+      throw new Error('稿件已更新，请重新读取并确认剩余工作的范围');
     for (const id of scope.elementIds ?? []) {
       if (!findElementLocation(document, id)) throw new Error('目标元素不存在');
     }
@@ -233,21 +256,43 @@ export class TaskReview {
       if (findElementLocation(document, id)?.element.type !== 'frame')
         throw new Error('请指定有效的区域画框');
     }
-    return this.disjoint(document, scope);
+    if (scope.moveId) {
+      const { frameIds, elementIds, insertAtRoot, moveId } = scope;
+      if (
+        frameIds?.length !== 2 ||
+        frameIds[0] === frameIds[1] ||
+        elementIds?.length ||
+        insertAtRoot ||
+        findElementParent(document, moveId)?.id !== frameIds[0]
+      )
+        throw new Error('请指定移动对象及其当前父画框、目标画框');
+    }
+    return this.disjoint(document, scope, against?.assignmentId);
   }
 
-  delegate(input: Delegation, issue: IssueWorker) {
+  async pause(assignmentId: string, scope: Delegation['scope']) {
+    // Do not queue revocation behind a batch awaiting publication.
+    const { collaboration } = this.task;
+    if (!collaboration || this.phase.kind !== 'design' || !this.active())
+      throw new Error('只能在绘制时协调跨区操作');
+    if (await this.scopeAvailable(scope, { assignmentId }))
+      throw new Error('本次分派与跨区操作没有范围冲突');
+    return collaboration.pause(assignmentId);
+  }
+
+  delegate(input: Delegation | ResumeTask, issue: IssueWorker) {
     const phase = this.phase;
     return this.serialize(async () => {
       const { collaboration } = this.task;
       if (!collaboration || this.phase !== phase)
         throw new Error('当前阶段不能分派');
       const { scope } = input;
-      if (!(await this.scopeAvailable(scope)))
+      const revision = 'revision' in input ? input.revision : undefined;
+      if (!(await this.scopeAvailable(scope, { revision })))
         throw new Error('子任务编辑范围冲突，请等待相关协作者完成');
       // A deleted element's ID can be allocated again while the job waits.
       const identity = this.task.review?.identity;
-      const targets = [...(scope.elementIds ?? []), ...(scope.frameIds ?? [])];
+      const targets = assignmentTargets(scope);
       const expected = targets.map((id) => identity?.(id));
       const ticket = collaboration.delegate(input, issue, (start) =>
         this.serialize(async () => {
