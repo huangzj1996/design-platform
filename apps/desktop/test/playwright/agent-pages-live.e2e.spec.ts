@@ -1,10 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import {
-  layoutDesignDocument,
-  type DesignDocument,
-  type LayoutNode,
-} from '@design-ai/design-schema';
+import { addedPage, checkStyle } from './customer-page-checks';
 import { save as saveDesign } from './agent-design-ui';
 import { ask, stop } from './agent-ui';
 import { customers } from './customer-page';
@@ -15,64 +11,6 @@ test.skip(
   '需要本机 Codex 和已登录的模型服务',
 );
 test.setTimeout(40 * 60_000);
-
-function addedPage(before: DesignDocument, after: DesignDocument) {
-  const ids = new Set(before.children.map((element) => element.id));
-  const existing = after.children.filter((element) => ids.has(element.id));
-  expect({ ...after, children: existing }).toEqual(before);
-  expect(after.children).toHaveLength(before.children.length + 1);
-  const { roots } = layoutDesignDocument(after);
-  const added = roots.find((node) => !ids.has(node.element.id))!;
-  expect(added?.element.type).toBe('frame');
-  const page = added.box;
-  for (const { element, box } of roots) {
-    if (!ids.has(element.id)) continue;
-    expect(
-      page.x >= box.x + box.width ||
-        page.y >= box.y + box.height ||
-        box.x >= page.x + page.width ||
-        box.y >= page.y + page.height,
-      '新增页覆盖了' + element.name,
-    ).toBe(true);
-  }
-  return added;
-}
-
-function visible(node: LayoutNode): LayoutNode[] {
-  return [node, ...node.children.flatMap(visible)];
-}
-
-function checkStyle(orders: LayoutNode) {
-  const nodes = visible(orders);
-  const navigation = nodes.find(
-    ({ box, element }) =>
-      element.type === 'frame' &&
-      box.height === 72 &&
-      element.gap === 28 &&
-      element.fill?.some((f) => f.type === 'color' && f.color === '$brand'),
-  );
-  expect(navigation, '沿用公共导航的高度、间距和品牌色绑定').toBeDefined();
-  const labels = visible(navigation!).flatMap(({ element }) =>
-    element.type === 'text' ? [element.textStyle] : [],
-  );
-  expect(labels).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({ content: '青禾商贸', fontSize: 22 }),
-      expect.objectContaining({ content: '客户管理', fontSize: 16 }),
-      expect.objectContaining({ content: '订单管理', fontSize: 16 }),
-    ]),
-  );
-  expect(nodes.some(({ element }) => element.cornerRadius === '$radius')).toBe(
-    true,
-  );
-  expect(
-    nodes.some(
-      ({ element }) =>
-        element.type === 'text' &&
-        /订单号|订单编号|金额|实付|发货|收款/.test(element.textStyle.content),
-    ),
-  ).toBe(true);
-}
 
 test('M5 同稿新增订单页、继承最新样式、指定不同版本并澄清参考页', async ({
   desktop: { app, page, projectDir },

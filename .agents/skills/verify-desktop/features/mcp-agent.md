@@ -21,6 +21,7 @@
 - `agent-stop` 一键停止整轮、手动接手与关稿重开，提交结果未知时提示核对并禁止重放。
 - `agent-pause` 暂停冲突分派，释放名额，单独移动元素后按最新稿恢复原子任务。
 - `agent-design` 空白稿生成可编辑页面，检查指南加载、内容和排版。
+- `agent-collaboration-live` 用真实本机 Codex 分区新增订单页，核对同一轮的协作者人数、绘制、检查、保存与重开。
 - `agent-pages` 同稿新增页面，沿用参考页或指定新尺寸和风格。
 - `agent-page-frame` 主智能体创建页面和有序区域，按真实 ID 分派绘制并整轮撤销。
 - `agent-handoff` 手改标题后加列、局部追问、停止接手、整轮撤销与重开。
@@ -54,6 +55,7 @@ Preconditions:
 - **原生指南。** 用 `agent-skill.e2e.spec.ts` 在开发构建、无指南对照和 Forge 成品分别发送创建、查询、局部修改和委派汇报。查看脱敏请求，区分目录、显式引用和独立正文，核对两份指南全文、主智能体和协作者各自的设计工具清单、其他服务零请求，并确认模型请求中的实际图片和工具预览逐字节相同。
 - **定向转发。** 运行 `node .agents/skills/verify-desktop/scripts/run.mjs agent-messages.e2e.spec.ts`。在已有公共导航旁绘制客户、订单和登录页。核对 `182-delivery.json` 与 `182-reused.png`，只有客户和订单页收到说明，越界修改原导航整批拒绝。手动移动客户页副本，核对 `182-edited.png` 和落盘位置。对照 `182-private.json` 的单独回复、未转发消息和互发拒绝，检查对话库脱敏。对照 `182-isolation.json` 核对换岗、跨稿或下一轮夹带无效收件人时整次拒绝，旧分派无法再汇报。
 - **空白稿生成。** 用 `agent-design-live.e2e.spec.ts` 对照三类需求。检查每组 `.request.json`、截图、原生稿和重开稿。用 `agent-handoff-live.e2e.spec.ts` 实改客户记录、按钮和间距，拉长手机规格检查换行与购买操作下移，分别修改官网标题和主操作。加列前后在首条记录输入长客户名，检查列对齐、下一行顺延、分页文字仍在页面内。放大 CRM 顶栏，检查帮助图标的圆弧在图标内。
+- **线上协作。** 依照 [M7 桌面测试指南](../../../../docs/desktop-testing.md#m7-协作绘制与统一检查) 单独运行真实模型。用 `agent-collaboration-live.e2e.spec.ts` 手改客户标题后新增订单页。对照 `orders-manual`、`orders-running-2.png`、`orders.timeline.json` 和 `orders.tools.json`，核对多人重叠、主智能体先建框、协作者分区绘制、主智能体在完成后取同一新版本布局与截图。核对 `orders-after`、`orders-undo`、`orders-redo`、`orders-reopen`、`orders-edited` 的图层顺序、分页、导航变量、标题和隐藏元素。另查 `home-*` 从空稿生成后整轮撤销重做，`color-*` 仅一人修改按钮底色。用 `agent-review-live.e2e.spec.ts` 另验分页越界、获准修复及有意叠放。
 - **同稿新增。** 用 `agent-pages-live.e2e.spec.ts` 手改客户页宽度后新增订单页。检查 `156-01` 至 `156-08` 的坐标、变量绑定、撤销重做和重开。指定深色平板版只改变新页。沿用未指明的版本时核对澄清问题和整稿不变。
 - **建框和分区绘制。** 运行 `node .agents/skills/verify-desktop/scripts/run.mjs agent-page-frame.e2e.spec.ts`。空白稿建客户页，双击手改标题，新建对话要求在右侧加订单页。核对 `179-tools.json` 中夹带内容、覆盖隐藏色块、主智能体直接写入、分派后建框和协作者越权调整的拒绝结果。对照 `179-footer.png` 与 `179-orders.png`，分页先完成仍在列表下方。对照 `179-customer`、`179-undo` 和 `179-redo` 的截图与 JSON，核对原页、标题、隐藏元素、整轮撤销和重做，再只检查新对话生成的内容，核对页面、区域和文字 ID。
 - **接手续改。** 在没有负责人列的生成稿中手改标题，再用 `agent-handoff-live.e2e.spec.ts` 加列，核对各行、原数据和标题。对照 `crm-undo`、`crm-redo` 和 `crm-reopen`。重开后查询、查看别的图层、仅改原按钮。用 `agent.e2e.spec.ts` 检查停止和失败后迟到批次返回 401，查询和无净变化后还能撤销及两次重做，对照 `157-*`。

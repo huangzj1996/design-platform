@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
-import { ask, stop } from './agent-ui';
+import { ask, expandSubtasks, stop } from './agent-ui';
+import { readPublicTools } from './agent-live-evidence';
 import { expect, test } from './desktop';
 
 const mode = process.env.DESIGN_AI_VERIFY_SKILL;
@@ -21,7 +22,7 @@ test.use({
 interface Tool {
   type: string;
   name?: string;
-  tools?: { name: string }[];
+  tools?: { name: string; description?: string }[];
 }
 
 interface ModelRequest {
@@ -71,7 +72,11 @@ function inspect({ input, tools = [] }: ModelRequest, prompt: string) {
     input
       .filter((item) => item.role === role)
       .flatMap((item) => (item.content ?? []).map((part) => part.text ?? ''));
-  const names = [...tools, ...input.flatMap((item) => item.tools ?? [])]
+  const available = [...tools, ...input.flatMap((item) => item.tools ?? [])];
+  const wait = available
+    .flatMap((tool) => tool.tools ?? [])
+    .find((tool) => tool.name === 'receive_results');
+  const names = available
     .flatMap((tool) => {
       if (tool.type !== 'namespace') return tool.name ?? tool.type;
       return tool.tools!.map((member) =>
@@ -105,6 +110,9 @@ function inspect({ input, tools = [] }: ModelRequest, prompt: string) {
     design: receipt('design'),
     review: receipt('design-review'),
     tools: names,
+    waitLimit:
+      wait?.description?.includes('waitMs') &&
+      wait.description.includes('20000'),
   };
 }
 
@@ -300,6 +308,21 @@ test('真实 Codex 在创建、查询和局部修改时向模型提供设计与�
         await expect(page.getByTestId('agent-subtasks')).toContainText(
           '已完成 1/1',
         );
+        const turn = page.getByTestId('agent-turn').last();
+        await expandSubtasks(turn);
+        const records = await readPublicTools(turn);
+        expect(records).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              actor: '主智能体',
+              name: 'delegate_task\n成功',
+            }),
+            expect.objectContaining({
+              attempt: 1,
+              name: 'report_progress\n成功',
+            }),
+          ]),
+        );
       }
       if (capture) {
         expect(capture).toEqual({ inputImage: true, hasBounds: true });
@@ -314,6 +337,7 @@ test('真实 Codex 在创建、查询和局部修改时向模型提供设计与�
         ).toHaveAttribute('src', imageUrl!);
       }
       for (const receipt of round) {
+        if (!receipt.worker) expect(receipt.waitLimit).toBe(true);
         const guide = {
           explicit: mode === '1',
           listed: mode === '1',

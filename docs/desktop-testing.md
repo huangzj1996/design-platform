@@ -41,6 +41,32 @@
 | `pnpm test:desktop`                                       | 一次构建后运行以上两组 Playwright 测试                                       |
 | `pnpm test:driver`                                        | 构建并通过 electron-driver 的 MCP 接口验证拖拽、自动保存、截图和临时目录清理 |
 
+## M7 协作绘制与统一检查
+
+在独立工作树用 `pnpm build:driver` 构建。先用可控 Codex 和真实 Electron 核对分工、授权和时序，再按需运行线上模型。其余用例及证据名见 [M7 验收记录](acceptance/m7.md)。
+
+```powershell
+node .agents/skills/verify-desktop/scripts/run.mjs agent-page-frame.e2e.spec.ts agent-queue.e2e.spec.ts agent-parallel.e2e.spec.ts
+node .agents/skills/verify-desktop/scripts/run.mjs agent-review.e2e.spec.ts agent-stop.e2e.spec.ts
+```
+
+以下命令会使用本机 Codex 的登录状态及模型额度。只发送测试夹具和样稿副本。每次使用新目录，保持测试窗口可见。可用 `-g '订单'` 单测加页，或用 `-g '首页|改登录'` 单测两个对照。只复测纯色首页时，另设 `DESIGN_AI_SIMPLE_HOME=1` 并加 `-g 首页`，仍核对建框、协作者绘制、统一检查及整轮撤销重做。
+
+```powershell
+try {
+  $env:DESIGN_AI_LIVE_CODEX = '1'
+  $env:DESIGN_AI_EVIDENCE = Join-Path $PWD ('apps/desktop/out/m7/' + (Get-Date -Format yyyyMMdd-HHmmss))
+  pnpm exec playwright test -c apps/desktop/playwright.config.ts agent-collaboration-live.e2e.spec.ts --reporter=list
+  pnpm exec playwright test -c apps/desktop/playwright.config.ts agent-review-live.e2e.spec.ts -g 'crm|controls' --reporter=list
+} finally {
+  Remove-Item Env:DESIGN_AI_LIVE_CODEX, Env:DESIGN_AI_EVIDENCE, Env:DESIGN_AI_SIMPLE_HOME -ErrorAction SilentlyContinue
+}
+```
+
+在 `.request.json` 查看原文和配置。`.timeline.json` 记录窗口中人数、进度及主智能体工具变化，时间从发送前起算，单位为毫秒。`.tools.json` 按面板分组，先列主智能体，再列各次执行，不能用数组顺序推断跨任务的时间关系。对照批次版本、检查阶段、复查取景和可见结果。新增页和修复旧稿是独立的模型轮次。指南全文和实际 PNG 传输用下方 M5 回环对照验证。
+
+只保留脱敏的工具详情、独立窗口截图和可重开的设计稿。M7 新增用例输出的原生稿副本已移除根字段 `filePath`，M6 样本分享前仍要移除该字段。保留失败和未核实结果，勿复制测试账号配置、数据库、原始请求体或工具截图原图。
+
 ## M6 视觉检查与修复
 
 先运行 `pnpm build:driver`，再用隔离窗口逐项验收。

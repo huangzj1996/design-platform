@@ -169,7 +169,7 @@ export function registerCollaboration(server: McpServer, agent: AgentGrant) {
     'receive_results',
     {
       description:
-        '按子任务等待提交结果与公开汇报。排队或仍在执行时可继续等待。',
+        '按子任务等待提交结果与公开汇报。waitMs 可省略，也可指定 0 到 20000 毫秒。排队或仍在执行时可继续等待。',
       inputSchema: z.strictObject({
         subtaskId: z.string().min(1),
         waitMs: z.int().min(0).max(20000).optional(),
