@@ -41,6 +41,7 @@ export interface Collaboration {
   ): Record<string, unknown>;
   receive(subtaskId: string, waitMs?: number): Promise<Record<string, unknown>>;
   busy(): boolean;
+  allCompleted(): boolean;
 }
 
 export interface AgentTask {

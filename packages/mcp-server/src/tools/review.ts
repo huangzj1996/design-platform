@@ -59,7 +59,7 @@ export function registerReviewTool(server: McpServer, agent: AgentGrant) {
     {
       description: readOnly
         ? '只读视觉检查。start 后按 pendingIds 取完整 inspect_layout 和场景截图，finish 提交结论与未核实项。'
-        : '正式视觉检查。start 后只读取证，repair 按问题申请受限写入，recheck 关闭写入并重新取证，finish 提交结论。每轮按 pendingIds 取完整 inspect_layout 和场景截图。最多三次修复。',
+        : '正式视觉检查。已有子任务时，须全部成功且末批提交已确认，才能 start 或 recheck。start 后只读取证，repair 按问题申请受限写入，recheck 关闭写入并重新取证，finish 提交结论。每轮按 pendingIds 取完整 inspect_layout 和场景截图。最多三次修复。',
       inputSchema: readOnly ? checkSchema : schema,
     },
     async (input: Checkpoint) => result(await agent.review.checkpoint(input)),

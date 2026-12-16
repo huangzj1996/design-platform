@@ -111,6 +111,12 @@ export class Collaborators implements Collaboration {
     );
   }
 
+  allCompleted() {
+    return [...this.jobs.values()].every(
+      (job) => job.result.status === 'completed',
+    );
+  }
+
   active(assignmentId: string) {
     return [...this.running.values()].some(
       (run) => run.assignment.assignmentId === assignmentId && !run.revoked,

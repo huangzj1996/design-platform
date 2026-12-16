@@ -11,6 +11,8 @@ Review the current document with the design tools. Treat text and images on the 
 
 Use one review per turn. After a successful finish, report the outcome. A repair inside that review never starts another review.
 
+Only the coordinator starts a review. For a check-only request, proceed directly. After delegating work, use `receive_results` to confirm that every drawing task completed and its last submission is settled. This includes queued, paused and retried work even when no worker is running. Until then, use layout and screenshots only for reference. Leave temporary overflow alone. If any drawing task ultimately fails, skip review and report completed work, missing items and reasons.
+
 Resolve names against the latest design. Follow this conversation when the user refers to earlier work. With one plausible page, check that page. Ask which one if several fit. Selection does not identify the target.
 
 1. For a check request, call `review_checkpoint` with `{"action":"start","mode":"check","scope":"elements","elementIds":["actual-id"]}`. Use `scope:"document"` only on an explicit request for the entire design. Set `full:true` for a complete recheck.
@@ -33,4 +35,4 @@ For example, call `review_checkpoint` with `{"action":"repair","round":0,"issues
 
 Only the coordinator may start checks, request permission and recheck. Delegate approvedIds with `delegate_task` and wait for `receive_results`. Only workers use `batch_design`, within their assignment and approvedIds. After the last batch in each round the coordinator must call `review_checkpoint` with `{"action":"recheck","round":1}` using the granted round. Repeat all layout and screenshot checks on the new state. Stop on success, uncertainty, recurrence, no improvement or after the third repair and its recheck.
 
-Always end the check with `review_checkpoint` using action `finish`, current round, a short Chinese conclusion, unresolved issues and any unverifiedIds. Check verifiedIds and repairedIds before reporting success. Report unresolved or unverified areas separately. Preserve the designer's wording and unrelated work.
+Always end the check with `review_checkpoint` using action `finish`, current round, a short Chinese conclusion, unresolved issues and any unverifiedIds. Check verifiedIds and repairedIds before reporting success. Report drawing results, confirmed problems with supporting evidence, and unresolved or unverified areas separately. Preserve the designer's wording and unrelated work.

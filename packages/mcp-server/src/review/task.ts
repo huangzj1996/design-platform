@@ -85,6 +85,7 @@ export class TaskReview {
   private readonly claims = new Map<string, Set<string>>();
   private phase: Phase = { kind: 'design' };
   private readonly pages = new TaskBatches();
+  private pendingFrames = 0;
   private delegated = false;
   private queue = Promise.resolve();
   private readonly intent: ReturnType<typeof reviewIntent>;
@@ -135,7 +136,8 @@ export class TaskReview {
   }
 
   createPageFrame(plan: PageFrame) {
-    return this.serialize(async () => {
+    this.pendingFrames++;
+    const request = this.serialize(async () => {
       // Discovery can precede a concurrent delegation or checkpoint.
       const { document, revision } = await this.task.read();
       if (!this.active()) throw new Error('TASK_INACTIVE');
@@ -158,6 +160,9 @@ export class TaskReview {
       );
       if (result.success) this.needsCheck = true;
       return result;
+    });
+    return request.finally(() => {
+      this.pendingFrames--;
     });
   }
 
@@ -284,11 +289,21 @@ export class TaskReview {
     });
   }
 
+  private requireCompletion() {
+    if (this.task.collaboration && !this.task.collaboration.allCompleted())
+      throw new Error(
+        '子任务尚未全部成功提交，请核对结果。最终失败时跳过检查并报告缺项',
+      );
+  }
+
   checkpoint(input: Checkpoint) {
+    // Never let an early checkpoint wait behind an unacknowledged batch.
+    if (this.pendingFrames) throw new Error('请等待建框提交结果');
+    this.requireCompletion();
     return this.serialize(async () => {
       const { action, round } = input;
-      if (this.task.collaboration?.busy())
-        throw new Error('请等待所有协作者完成提交');
+      // A delegation already queued at admission may now have started.
+      this.requireCompletion();
       const state = this.phase;
       if (
         state.kind === 'done' ||
@@ -511,6 +526,10 @@ export class TaskReview {
       )
         uncertain.add(id);
     }
+    for (const { elementId, relatedIds } of issues) {
+      if (relatedIds?.some((id) => missing(state, id) || uncertain.has(id)))
+        uncertain.add(elementId);
+    }
     const verifiedIds = [];
     for (const id of pending) {
       const reason =
@@ -528,13 +547,15 @@ export class TaskReview {
     const repairedIds = verifiedIds.filter(
       (id) => this.modified.has(id) && !this.outstanding.has(id),
     );
+    const verified = new Set(verifiedIds);
+    const confirmed = issues.filter((i) => verified.has(i.elementId));
     const lines = [
       '视觉检查已核实 ' +
         verifiedIds.length +
         ' 项，修复 ' +
         state.round +
         ' 轮。',
-      ...issues.map(
+      ...confirmed.map(
         (i) =>
           label(scene, i.elementId) +
           ' ' +
@@ -558,7 +579,7 @@ export class TaskReview {
       verifiedIds,
       repairedIds,
       unverified,
-      issues,
+      issues: confirmed,
       conclusion,
     };
   }

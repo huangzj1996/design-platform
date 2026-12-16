@@ -3,9 +3,10 @@ EXTENDS Naturals, FiniteSets, Sequences
 
 CONSTANT ConfirmBeforePublish
 VARIABLES owners, grant, mode, phase, round, evidence, attempts, permit,
-          request, commits, doc, releasedDoc, undo, redo, delegated
+          request, commits, doc, releasedDoc, undo, redo, drawing
 
-review == <<phase, round, evidence, attempts, permit, delegated>>
+delegated == drawing # "none"
+review == <<phase, round, evidence, attempts, permit, drawing>>
 history == <<releasedDoc, undo, redo>>
 vars == <<owners, grant, mode, review, request, commits, doc, history>>
 Idle == [op |-> "idle", expected |-> 0]
@@ -16,7 +17,7 @@ Init ==
   /\ owners = {"turn"} /\ grant = TRUE
   /\ mode \in {"only", "check", "repair"}
   /\ phase = "design" /\ round = 0 /\ permit = 0
-  /\ delegated = FALSE
+  /\ drawing = "none"
   /\ evidence = FALSE /\ attempts = {}
   /\ request = Idle /\ commits = 0
   /\ doc = 0 /\ releasedDoc = 0 /\ undo = <<>> /\ redo = <<>>
@@ -29,14 +30,14 @@ Active == "turn" \in owners /\ grant
 Batches == {"tracked", "fresh", "mixed", "frame"}
 RoundActions == {"repair", "recheck", "finish"}
 Allowed(op) ==
-  CASE op = "start" -> phase = "design"
+  CASE op = "start" -> phase = "design" /\ drawing \in {"none", "completed"}
     [] op = "frame" -> mode # "only" /\ phase = "design" /\ ~delegated
     [] op = "repair" -> phase = "checking" /\ mode = "repair" /\ round < 3
                           /\ evidence /\ doc \notin attempts
     [] op = "recheck" -> phase = "repair"
     [] op = "finish" -> phase = "checking"
     [] OTHER -> /\ mode # "only"
-                /\ ((phase = "design" /\ delegated) \/ (permit > 0 /\ op # "mixed"))
+                /\ ((phase = "design" /\ drawing = "running") \/ (permit > 0 /\ op # "mixed"))
                 /\ (op # "tracked" \/ commits = 0)
 
 Request ==
@@ -51,14 +52,25 @@ Request ==
 \* First successful drawing delegation permanently closes the page-frame tool.
 Delegate ==
   /\ Active /\ pending = "idle" /\ mode # "only"
-  /\ phase = "design" /\ ~delegated /\ delegated' = TRUE
+  /\ phase = "design" /\ drawing \in {"none", "completed"} /\ drawing' = "running"
+  /\ UNCHANGED <<owners, grant, mode, phase, round, evidence, attempts, permit,
+                 request, commits, doc, history>>
+
+\* Aggregate outstanding drawing work. Waiting covers a queued, paused or
+\* retryable task even when all slots are free. Settling awaits an IPC reply.
+Progress ==
+  /\ Active /\ pending = "idle" /\ phase = "design"
+  /\ CASE drawing = "waiting" -> drawing' \in {"running", "failed"}
+       [] drawing \in {"running", "settling"} ->
+            drawing' \in {"running", "waiting", "completed", "failed"}
+       [] OTHER -> FALSE
   /\ UNCHANGED <<owners, grant, mode, phase, round, evidence, attempts, permit,
                  request, commits, doc, history>>
 
 GatherEvidence ==
   /\ Active /\ phase = "checking" /\ ~evidence
   /\ evidence' = TRUE
-  /\ UNCHANGED <<owners, grant, mode, phase, round, attempts, permit, delegated,
+  /\ UNCHANGED <<owners, grant, mode, phase, round, attempts, permit, drawing,
                  request, commits, doc, history>>
 
 Checkpoint ==
@@ -70,7 +82,7 @@ Checkpoint ==
        [] OTHER ->
             /\ phase' = IF pending = "finish" THEN "done" ELSE "checking"
             /\ permit' = 0 /\ UNCHANGED <<round, attempts>>
-  /\ UNCHANGED <<owners, grant, mode, commits, doc, history, delegated>>
+  /\ UNCHANGED <<owners, grant, mode, commits, doc, history, drawing>>
 
 \* Deliver a previously approved batch. The renderer still owns the lock
 \* between main-process revocation and delivery of the task outcome.
@@ -80,7 +92,8 @@ Publish ==
   /\ doc' = (doc + 1) % 4
   /\ commits' = IF pending = "tracked" THEN commits + 1 ELSE commits
   /\ request' = Idle
-  /\ UNCHANGED <<owners, grant, mode, review, history>>
+  /\ drawing' = IF phase = "design" /\ pending # "frame" THEN "settling" ELSE drawing
+  /\ UNCHANGED <<owners, grant, mode, phase, round, evidence, attempts, permit, history>>
 
 DropLateReply ==
   /\ ~Active /\ pending # "idle"
@@ -115,7 +128,7 @@ Redo ==
   /\ UNCHANGED <<owners, grant, mode, review, request, commits, releasedDoc>>
 
 Next ==
-  \/ Request \/ Delegate \/ GatherEvidence \/ Checkpoint \/ Publish \/ DropLateReply
+  \/ Request \/ Delegate \/ Progress \/ GatherEvidence \/ Checkpoint \/ Publish \/ DropLateReply
   \/ Revoke \/ Release \/ TakeOver \/ Undo \/ Redo
   \/ ("successor" \in owners /\ pending = "idle" /\ UNCHANGED vars)
 
@@ -129,6 +142,7 @@ PhaseSafety ==
   /\ IF phase = "repair" THEN permit = round /\ round > 0 ELSE permit = 0
   /\ (mode # "repair" => round = 0)
   /\ (phase = "design" => round = 0)
+  /\ (phase # "design" => drawing \in {"none", "completed"})
   /\ (evidence => phase = "checking")
 
 OneUndoGroup ==
@@ -142,7 +156,7 @@ AuthorizedWrites ==
        /\ grant /\ mode # "only" /\ pending \in Batches
        /\ (phase = "design" \/ (phase = "repair" /\ pending # "mixed"))
        /\ (pending = "frame" => phase = "design" /\ ~delegated)
-       /\ (phase = "design" /\ pending # "frame" => delegated)
+       /\ (phase = "design" /\ pending # "frame" => drawing = "running")
      ]_vars
 
 PhaseChanges ==

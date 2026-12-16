@@ -1,5 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
+import { TASK_RESPONSE } from '../../src/electron-preload/tasks';
 import { test, type Round } from './agent-client';
 import { evidence, stop } from './agent-ui';
 import { expect } from './desktop';
@@ -42,7 +43,7 @@ const poll = async (
 ) => (await run.read('receive_results', { subtaskId, waitMs })) as Ticket;
 
 test('两人处理八页，第二人仍在执行时第一人依次接手第三至第八页', async ({
-  desktop: { page },
+  desktop: { page, app },
   agent,
 }, info) => {
   await page.getByTestId('home-create').click();
@@ -64,6 +65,8 @@ test('两人处理八页，第二人仍在执行时第一人依次接手第三�
   const tasks = page.getByTestId('agent-subtask');
   await expect(tasks.filter({ hasText: '排队中' })).toHaveCount(6);
   await expect(tasks.filter({ hasText: '执行中' })).toHaveCount(2);
+  const start = { action: 'start', mode: 'repair' };
+  expect((await run.call('review_checkpoint', start)).isError).toBe(true);
   await evidence(page, '181-queued');
   await summary.click();
   const log: unknown[] = [...waiting];
@@ -102,10 +105,46 @@ test('两人处理八页，第二人仍在执行时第一人依次接手第三�
     };
   }
   expect(attempts.size).toBe(8);
-  expect((await second.worker.batch('page', [insert(2)])).revision).toBe(8);
-  second.worker.finish('已完成页面2');
+  // Hold the actual editor response after publish, even as Codex exits.
+  const win = await app.browserWindow(page);
+  const gate = await win.evaluateHandle(({ webContents }, channel) => {
+    const { ipc } = webContents;
+    const listeners = ipc.listeners(channel);
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    ipc.removeAllListeners(channel);
+    ipc.once(channel, (...args: unknown[]) => {
+      entered.resolve();
+      void release.promise.then(() => {
+        for (const listener of listeners) ipc.on(channel, listener);
+        ipc.emit(channel, ...args);
+      });
+    });
+    return { waiting: entered.promise, release: release.resolve };
+  }, TASK_RESPONSE);
+  const pending = second.worker.batch('page', [insert(2)]);
+  try {
+    await gate.evaluate((gate) => gate.waiting);
+    second.worker.finish('已完成页面2');
+    await expect.poll(second.worker.status).toBe(401);
+    expect((await poll(run, second)).status).toBe('running');
+    const blocked = await run.call('review_checkpoint', start);
+    expect(blocked.isError).toBe(true);
+    expect(blocked.content).toMatchObject([
+      { text: expect.stringContaining('提交') },
+    ]);
+    log.push({ blocked: blocked.content });
+    await expect(summary).toContainText('7/8');
+    await evidence(page, '188-pending');
+  } finally {
+    await gate.evaluate((gate) => gate.release());
+  }
+  expect((await pending).revision).toBe(8);
   const last = await poll(run, second, 10000);
   expect(last.status).toBe('completed');
+  const review = await run.read('review_checkpoint', start);
+  expect(review).toMatchObject({ phase: 'check', revision: 8 });
+  log.push({ review });
   const state = await run.read();
   expect(state).toMatchObject({
     revision: 8,
@@ -237,6 +276,16 @@ test('排队期间原页面删除且 ID 已复用，拒绝过期任务后仍可�
   expect((await fresh.batch('page', [insert(5)])).revision).toBe(4);
   fresh.finish('独立页面完成');
   expect((await poll(run, ready, 10000)).status).toBe('completed');
+  const checkpoint = await run.call('review_checkpoint', {
+    action: 'start',
+    mode: 'repair',
+  });
+  expect(checkpoint.isError).toBe(true);
+  expect(await run.read()).toMatchObject({
+    revision: 4,
+    topLevelElements: [{ name: '页面3' }, { name: '页面5' }],
+  });
+  await evidence(page, '188-failed');
   await stop(page).click();
 });
 

@@ -110,6 +110,7 @@ async function coordinator(options?: Parameters<typeof agentTask>[1]) {
       delegate: () => ({ subtaskId: 'one' }),
       receive: async () => ({ status: 'completed' }),
       busy: () => false,
+      allCompleted: () => true,
     },
   });
   const client = await connectClient(
@@ -198,6 +199,29 @@ it('排在分派之后的并发建框即使已经通过工具发现，也不能�
     error: { code: 'OUT_OF_EDIT_SCOPE' },
   });
   expect(editor.getSnapshot().revision).toBe(1);
+});
+
+it('建框提交结果未定时的检查请求不排队生效，收到结果后可重新申请', async () => {
+  const entered = deferred();
+  const release = deferred();
+  const { frame, call, activity } = await coordinator({
+    async beforePublish() {
+      entered.resolve();
+      await release.promise;
+    },
+  });
+  const first = frame(plan);
+  await entered.promise;
+  const check = () => call('review_checkpoint', { action: 'start' });
+  const early = check();
+  await vi.waitFor(() => expect(activity()).toBe(2));
+  release.resolve();
+  expect((await first).structuredContent).toMatchObject({ success: true });
+  expect((await early).isError).toBe(true);
+  expect((await check()).structuredContent).toMatchObject({
+    phase: 'check',
+    revision: 1,
+  });
 });
 
 it.each(['delegate_task', 'review_checkpoint'])(

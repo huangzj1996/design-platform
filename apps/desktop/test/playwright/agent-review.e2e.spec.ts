@@ -443,10 +443,12 @@ test('三页一处资源缺失，独立修复两页，跳过第三页和依赖�
   ).toMatchObject({
     repairedIds: [ids.button0, ids.button1],
     unverified: [{ elementId: ids.page2 }, { elementId: ids.button2 }],
+    issues: [],
   });
   await end(page, run);
   await expect(note(page)).toContainText('复查确认 2 项');
   await expect(note(page)).toContainText('截图资源不完整');
+  await expect(note(page)).not.toContainText('购买按钮底部越界');
   await evidence(page, '170-partial');
   const after = await save(page, projectDir);
   expect(
@@ -462,6 +464,190 @@ test('三页一处资源缺失，独立修复两页，跳过第三页和依赖�
   await expect(note(page)).toContainText('截图资源不完整');
   expect(await save(page, projectDir)).toEqual(after);
 });
+
+for (const clipped of [false, true]) {
+  const label = clipped ? '最终仍裁剪' : '最终恢复';
+  test(
+    '列表绘制期间分页暂时越界，全部提交后统一检查，' + label,
+    async ({ desktop: { page, projectDir }, agent }, info) => {
+      await page.getByTestId('home-create').click();
+      const run = await agent.start(page, '新增订单页，保留页面高度，检查分页');
+      const { references: ids } = (await run.read('create_page_frame', {
+        batchId: 'plan',
+        page: {
+          ref: 'orders',
+          name: '订单',
+          x: 0,
+          y: 0,
+          width: 300,
+          height: 180,
+          layout: 'vertical',
+        },
+        regions: [
+          { ref: 'list', name: '列表', width: 300, height: 136, padding: 16 },
+          {
+            ref: 'pager',
+            name: '分页',
+            width: 300,
+            height: 44,
+            padding: [12, 24],
+          },
+        ],
+      })) as { references: Record<string, string> };
+      await run.batch('style', [
+        {
+          type: 'update',
+          id: ids.orders,
+          properties: { clip: true, fill: fill('#FFFFFF') },
+        },
+      ]);
+      await run.settle();
+      const assignment = (id: string, task: string) => ({
+        task,
+        brief: '保持页面高度 180',
+        context: '列表下方显示分页',
+        scope: { frameIds: [id], elementIds: [id] },
+      });
+      const list = await run.delegate(assignment(ids.list, '绘制列表'));
+      const pager = await run.delegate(assignment(ids.pager, '绘制分页'));
+      const draw = (id: string, color: string, content: string) => [
+        { type: 'update', id, properties: { fill: fill(color) } },
+        {
+          type: 'insert',
+          parentId: id,
+          element: {
+            type: 'text',
+            name: content,
+            fill: fill('#183531'),
+            textStyle: { content, fontSize: 15 },
+          },
+        },
+      ];
+      await pager.worker.batch(
+        'pager',
+        draw(ids.pager, '#BCE9DE', '上一页       1    2    3       下一页'),
+      );
+      pager.worker.finish('已绘制分页');
+      expect(
+        await run.read('receive_results', { subtaskId: pager.subtaskId }),
+      ).toMatchObject({ status: 'completed' });
+      const resize = (height: number) => ({
+        type: 'update',
+        id: ids.list,
+        properties: { height },
+      });
+      await list.worker.batch('list', [
+        ...draw(
+          ids.list,
+          '#EBF3FA',
+          '订单编号                    状态\n\nQH-108                    已发货\n\nQH-109                    配送中',
+        ),
+        resize(156),
+      ]);
+      const preview = (await list.worker.read('inspect_layout')) as {
+        version: string;
+        findings: LayoutFinding[];
+      };
+      const tentative = issue(preview.findings, ids.pager, '分页');
+      expect(tentative.evidence).toContain('超出画框 20');
+      expect(
+        await list.worker.read('get_screenshot', { region }),
+      ).toMatchObject({ version: preview.version, incomplete: false });
+      await expect(list.worker.call(checkpoint, start)).rejects.toThrow(
+        /not found/,
+      );
+      await expect(
+        list.worker.call(checkpoint, request(0, tentative)),
+      ).rejects.toThrow(/not found/);
+      const early = await run.call(checkpoint, start);
+      const premature = await run.call(checkpoint, request(0, tentative));
+      expect(early.isError).toBe(true);
+      expect(premature.isError).toBe(true);
+      const name = clipped ? '188-clipped' : '188-restored';
+      await evidence(page, name + '-drawing');
+      if (!clipped) await list.worker.batch('fit', [resize(136)]);
+      list.worker.finish('已绘制列表');
+      expect(
+        await run.read('receive_results', { subtaskId: list.subtaskId }),
+      ).toMatchObject({ status: 'completed' });
+      const check = await run.read(checkpoint, start);
+      expect(check).toMatchObject({
+        phase: 'check',
+        revision: clipped ? 4 : 5,
+        round: 0,
+        pendingIds: expect.arrayContaining([ids.orders, ids.list, ids.pager]),
+      });
+      await expect(page.getByTestId('agent-running-count')).toHaveCount(0);
+      expect(
+        (await run.call('delegate_task', assignment(ids.orders, '加高页面')))
+          .isError,
+      ).toBe(true);
+      await expect(
+        list.worker.batch('late', [resize(200)]),
+      ).rejects.toMatchObject({ data: { status: 401 } });
+      expect((await run.call(checkpoint, request(0, tentative))).isError).toBe(
+        true,
+      );
+      const findings = await inspect(run);
+      if (clipped)
+        expect(findings).toContainEqual(
+          expect.objectContaining({ type: 'clipping', elementId: ids.pager }),
+        );
+      else expect(findings).toEqual([]);
+      const issues = clipped ? [issue(findings, ids.pager, '分页')] : [];
+      const report = await run.read(checkpoint, {
+        action: 'finish',
+        round: 0,
+        issues,
+        conclusion: '已核对列表和分页，保留页面高度。',
+      });
+      expect(report).toMatchObject({
+        round: 0,
+        issues,
+        unverified: [],
+        repairedIds: [],
+      });
+      expect(
+        (await run.call('delegate_task', assignment(ids.orders, '继续绘制')))
+          .isError,
+      ).toBe(true);
+      await run.finish('已新增订单页并绘制列表和分页。');
+      await expect(stop(page)).toBeHidden();
+      if (clipped)
+        await expect(note(page)).toContainText('底边位于 200，超出画框 20');
+      else await expect(note(page)).not.toContainText('越界');
+      const saved = await save(page, projectDir);
+      expect(saved.children).toMatchObject([
+        {
+          id: ids.orders,
+          height: 180,
+          clip: true,
+          children: [
+            { id: ids.list, height: clipped ? 156 : 136 },
+            { id: ids.pager, height: 44 },
+          ],
+        },
+      ]);
+      await evidence(page, name);
+      await writeFile(
+        info.outputPath(name + '.json'),
+        JSON.stringify(
+          {
+            preview,
+            early: early.content,
+            premature: premature.content,
+            check,
+            findings,
+            report,
+            children: saved.children,
+          },
+          null,
+          2,
+        ),
+      );
+    },
+  );
+}
 
 test('十页只重查变动的卡片、被推移的分页和上次缺图的页面，完整重查覆盖全部十页', async ({
   desktop: { page },

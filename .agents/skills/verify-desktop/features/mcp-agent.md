@@ -24,6 +24,7 @@
 - `mcp-read` 分页、截图、资源警告与日志脱敏。
 - `mcp-inspect` 查询可见布局的潜在异常，截取有遮挡和裁剪的区域，按版本复核。
 - `agent-review` 指定对象只读检查、按证据申请修复、复查、停止及接手。
+- `agent-review-ready` 全部绘制子任务成功且末批回执确认后，主智能体统一检查组合结果。
 - `agent-coordinator-check` 主智能体独立检查，切换稿件和对话后仍在原对话报告，停止即撤权。
 - `agent-origins` 创建来源、跨对话混合、旧 ID 复用、增量检查和完整重查。
 
@@ -71,6 +72,7 @@ Preconditions:
 - **布局与区域截图。** 用 `inspect-layout.e2e.spec.ts`、`mcp-region.visual.spec.ts` 和 `mcp-screenshot.visual.spec.ts` 核对 CRM 分页文字底边 1048.3、手机规格宽 56 且换成八行。对照 `162-overlay`、`162-button` 和分段截图中的像素、警告和版本。重开后预览释放。用 `packages/mcp-server/test/inspect.test.ts` 再测未打开文件在同一版本号下内容变化时拒绝旧游标。
 - **主智能体只读检查。** 运行 `node .agents/skills/verify-desktop/scripts/run.mjs agent-review.e2e.spec.ts -g '主智能体只检查|指定按钮只读'`。创建订单页后发送「只检查订单页」，新建对话并切换到另一稿。核对本轮只有一个 Codex 进程，主智能体不能建框、绘制、分派、申请修复或跨稿读取，外部客户端不能调用内部检查与分派工具。返回原对话，对照 `176-review.json` 和 `176-review.png` 确认按钮越界 20 像素。再检查当前对话生成的内容并停止，核对 `176-stopped.png`、旧凭据返回 401、磁盘内容不变且一次撤销移除原页面。
 - **检查与修复。** 用 `agent-review.e2e.spec.ts` 对照 `164-check`、`164-unverified` 和只读前后的实际 JSON。连续三轮复查后拒绝第四轮和旧批次写入。用 `169-stopped` 验证停止后立即撤销。用 `170-partial` 对照缺失资源页未改、其余两页已修复，重开后仍能读到结果。
+- **绘制完成后统一检查。** 运行 `node .agents/skills/verify-desktop/scripts/run.mjs agent-queue.e2e.spec.ts agent-review.e2e.spec.ts -g '两人处理八页|ID 已复用|列表绘制期间|三页一处资源缺失'`。对照 `188-pending.png`、`181-jobs.json`，两人画八页，末批已显示但回执未到时仍为 7/8，拒绝检查，收到回执后才检查版本 8。对照 `188-failed.png`，排队任务失败后保留已绘页面并拒绝检查。对照 `188-restored` 和 `188-clipped` 的截图与 JSON，列表绘制时分页越界不能申请修复，最终正常时画框保持 180 高，仍被裁剪时重新取证并报告越界 20。对照 `170-partial.png`，缺图的按钮只列为未核实，独立修复仍保留。
 - **来源和增量。** 用 `agent-save.e2e.spec.ts` 在首次保存导入稿前后各创建一个卡片，重开核对两个卡片均归原对话，导入标题保持无归属。用 `agent-origins.e2e.spec.ts` 在新对话复制、替换和重用旧 ID，核对跨十轮、停止、撤销、重做及改名重开后的待查对象。用 `agent-review-handoff.e2e.spec.ts` 核对手改标题后加列、分页推移、限定范围和跨页遮挡。用 `agent-review.e2e.spec.ts` 对比 `172-incremental`、`172-full`，十页中变动及上次缺图的页面补查，其余八页复用。另用 `agent-review-live.e2e.spec.ts` 复查 M5 原稿和正常构图，按[桌面测试指南](../../../../docs/desktop-testing.md)单独运行真实模型。
 - **补测重试。** `pnpm exec vitest run packages/mcp-server/test/batches.test.ts` 验证丢失响应后只创建一次、失败后换批次成功、重发原失败批次仍返回原诊断和版本。改动分页时，另在取到游标后修改设计稿再续读，记录续读版本、失败原因与有无额外写入，不能用连续翻页代替。
 
