@@ -89,6 +89,7 @@ test('按轮授权，后台查询不串稿，停止 A 后 B 继续提交，重�
   const tools = (await a.client.listTools()).tools;
   expect(tools.map((tool) => tool.name).sort()).toEqual([
     'batch_get',
+    'create_page_frame',
     'delegate_task',
     'get_editor_state',
     'get_schema',

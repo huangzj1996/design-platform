@@ -113,6 +113,7 @@ const builtins = [
 ];
 const designTools = [
   'batch_get',
+  'create_page_frame',
   'delegate_task',
   'get_editor_state',
   'get_schema',

@@ -3,9 +3,9 @@ EXTENDS Naturals, FiniteSets, Sequences
 
 CONSTANT ConfirmBeforePublish
 VARIABLES owners, grant, mode, phase, round, evidence, attempts, permit,
-          request, commits, doc, releasedDoc, undo, redo
+          request, commits, doc, releasedDoc, undo, redo, delegated
 
-review == <<phase, round, evidence, attempts, permit>>
+review == <<phase, round, evidence, attempts, permit, delegated>>
 history == <<releasedDoc, undo, redo>>
 vars == <<owners, grant, mode, review, request, commits, doc, history>>
 Idle == [op |-> "idle", expected |-> 0]
@@ -16,6 +16,7 @@ Init ==
   /\ owners = {"turn"} /\ grant = TRUE
   /\ mode \in {"only", "check", "repair"}
   /\ phase = "design" /\ round = 0 /\ permit = 0
+  /\ delegated = FALSE
   /\ evidence = FALSE /\ attempts = {}
   /\ request = Idle /\ commits = 0
   /\ doc = 0 /\ releasedDoc = 0 /\ undo = <<>> /\ redo = <<>>
@@ -25,16 +26,17 @@ Active == "turn" \in owners /\ grant
 \* TaskReview.serialize processes one request at a time. An approved batch
 \* awaits IPC delivery. A checkpoint awaits the result of task.read().
 \* "tracked" denotes one arbitrary batchId. All other IDs are fresh.
-Batches == {"tracked", "fresh", "mixed"}
+Batches == {"tracked", "fresh", "mixed", "frame"}
 RoundActions == {"repair", "recheck", "finish"}
 Allowed(op) ==
   CASE op = "start" -> phase = "design"
+    [] op = "frame" -> mode # "only" /\ phase = "design" /\ ~delegated
     [] op = "repair" -> phase = "checking" /\ mode = "repair" /\ round < 3
                           /\ evidence /\ doc \notin attempts
     [] op = "recheck" -> phase = "repair"
     [] op = "finish" -> phase = "checking"
     [] OTHER -> /\ mode # "only"
-                /\ (phase = "design" \/ (permit > 0 /\ op # "mixed"))
+                /\ ((phase = "design" /\ delegated) \/ (permit > 0 /\ op # "mixed"))
                 /\ (op # "tracked" \/ commits = 0)
 
 Request ==
@@ -46,10 +48,17 @@ Request ==
             /\ request' = [op |-> op, expected |-> expected]
   /\ UNCHANGED <<owners, grant, mode, review, commits, doc, history>>
 
+\* First successful drawing delegation permanently closes the page-frame tool.
+Delegate ==
+  /\ Active /\ pending = "idle" /\ mode # "only"
+  /\ phase = "design" /\ ~delegated /\ delegated' = TRUE
+  /\ UNCHANGED <<owners, grant, mode, phase, round, evidence, attempts, permit,
+                 request, commits, doc, history>>
+
 GatherEvidence ==
   /\ Active /\ phase = "checking" /\ ~evidence
   /\ evidence' = TRUE
-  /\ UNCHANGED <<owners, grant, mode, phase, round, attempts, permit,
+  /\ UNCHANGED <<owners, grant, mode, phase, round, attempts, permit, delegated,
                  request, commits, doc, history>>
 
 Checkpoint ==
@@ -61,7 +70,7 @@ Checkpoint ==
        [] OTHER ->
             /\ phase' = IF pending = "finish" THEN "done" ELSE "checking"
             /\ permit' = 0 /\ UNCHANGED <<round, attempts>>
-  /\ UNCHANGED <<owners, grant, mode, commits, doc, history>>
+  /\ UNCHANGED <<owners, grant, mode, commits, doc, history, delegated>>
 
 \* Deliver a previously approved batch. The renderer still owns the lock
 \* between main-process revocation and delivery of the task outcome.
@@ -106,7 +115,7 @@ Redo ==
   /\ UNCHANGED <<owners, grant, mode, review, request, commits, releasedDoc>>
 
 Next ==
-  \/ Request \/ GatherEvidence \/ Checkpoint \/ Publish \/ DropLateReply
+  \/ Request \/ Delegate \/ GatherEvidence \/ Checkpoint \/ Publish \/ DropLateReply
   \/ Revoke \/ Release \/ TakeOver \/ Undo \/ Redo
   \/ ("successor" \in owners /\ pending = "idle" /\ UNCHANGED vars)
 
@@ -132,10 +141,13 @@ AuthorizedWrites ==
   [][("turn" \in owners /\ doc # doc') =>
        /\ grant /\ mode # "only" /\ pending \in Batches
        /\ (phase = "design" \/ (phase = "repair" /\ pending # "mixed"))
+       /\ (pending = "frame" => phase = "design" /\ ~delegated)
+       /\ (phase = "design" /\ pending # "frame" => delegated)
      ]_vars
 
 PhaseChanges ==
   [][ /\ (~grant => UNCHANGED review)
+      /\ (delegated => delegated')
       /\ (phase # "design" => phase' # "design")
       /\ (phase = "done" => phase' = "done")
       /\ (phase' # phase /\ pending \in RoundActions => request.expected = round)

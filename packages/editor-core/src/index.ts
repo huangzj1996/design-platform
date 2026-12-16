@@ -45,6 +45,7 @@ export {
 } from './document/move';
 export type { ElementTransform } from './document/transform';
 export {
+  canvasObstacle,
   inspectLayout,
   type InspectedElement,
   type LayoutFinding,

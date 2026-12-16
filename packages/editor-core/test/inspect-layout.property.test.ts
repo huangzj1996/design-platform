@@ -1,7 +1,7 @@
 import type { DesignElement } from '@design-ai/design-schema';
 import fc from 'fast-check';
 import { expect, it } from 'vitest';
-import { inspectLayout } from '../src';
+import { canvasObstacle, inspectLayout } from '../src';
 
 const fill = [{ type: 'color' as const, color: '#0055cc' }];
 const frame = {
@@ -15,6 +15,45 @@ const tile = { type: 'rectangle', width: 20, height: 20, fill } as const;
 function inspect(...children: DesignElement[]) {
   return inspectLayout({ version: 2, variables: {}, children });
 }
+
+it('新增页面避开旋转后伸出父框的子元素，隐藏不释放空间，相切仍可放置', () => {
+  const offset = fc.integer({ min: -500, max: 500 });
+  fc.assert(
+    fc.property(
+      offset,
+      offset,
+      fc.boolean(),
+      fc.nat(100),
+      (x, y, enabled, gap) => {
+        const document = {
+          version: 2 as const,
+          variables: {},
+          children: [
+            {
+              ...frame,
+              id: 'parent',
+              x,
+              y,
+              rotation: 90,
+              enabled,
+              children: [{ ...tile, id: 'child', x: 100 + gap, y: 40 }],
+            },
+          ],
+        };
+        const touching = {
+          x: x + 60,
+          y: y + 100 + gap,
+          width: 200,
+          height: 100,
+        };
+        expect(canvasObstacle(document, touching)).toBeUndefined();
+        expect(canvasObstacle(document, { ...touching, x: x + 59 })).toBe(
+          'child',
+        );
+      },
+    ),
+  );
+});
 
 it('越过画框边界不等同于裁剪，零宽描边仍有记录，隐藏子树退出布局', () => {
   const { elements, findings } = inspect({

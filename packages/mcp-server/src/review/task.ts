@@ -5,6 +5,8 @@ import {
 } from '@design-ai/design-tools';
 import { findElementLocation } from '@design-ai/editor-core';
 import type { Delegation } from '../tools/collaboration';
+import { checkPageSpace, pageBatch, type PageFrame } from '../tools/page-frame';
+import { TaskBatches } from '../tasks/batches';
 import type { AgentTask, AgentGrant, IssueWorker } from '../auth/agents';
 import type { Checkpoint, ReviewIssue } from '../tools/review';
 import { documentVersion } from '../tools/version';
@@ -80,6 +82,8 @@ function affectsLayout(operations: unknown[]) {
 
 export class TaskReview {
   private phase: Phase = { kind: 'design' };
+  private readonly pages = new TaskBatches();
+  private delegated = false;
   private queue = Promise.resolve();
   private readonly intent: ReturnType<typeof reviewIntent>;
   private needsCheck = false;
@@ -124,6 +128,37 @@ export class TaskReview {
     return this.queue;
   }
 
+  get canFrame() {
+    return this.phase.kind === 'design' && !this.readOnly && !this.delegated;
+  }
+
+  createPageFrame(plan: PageFrame) {
+    return this.serialize(async () => {
+      // Discovery can precede a concurrent delegation or checkpoint.
+      const { document, revision } = await this.task.read();
+      if (!this.active()) throw new Error('TASK_INACTIVE');
+      if (!this.canFrame) {
+        return designOperationFailure(revision, {
+          code: 'OUT_OF_EDIT_SCOPE',
+          message: '已结束建框，请将调整分派给协作者',
+        });
+      }
+      const batch = pageBatch(plan);
+      const result = await this.pages.submit(
+        {
+          ...this.task.session,
+          revision,
+          submit: async (operations) =>
+            checkPageSpace(document, revision, batch) ??
+            this.task.session.submit(operations),
+        },
+        batch,
+      );
+      if (result.success) this.needsCheck = true;
+      return result;
+    });
+  }
+
   delegate(input: Delegation, issue: IssueWorker) {
     return this.serialize(async () => {
       const { scope } = input;
@@ -150,7 +185,9 @@ export class TaskReview {
         if (findElementLocation(document, id)?.element.type !== 'frame')
           throw new Error('请指定有效的区域画框');
       }
-      return collaboration.delegate(input, issue);
+      const ticket = collaboration.delegate(input, issue);
+      this.delegated = true;
+      return ticket;
     });
   }
 

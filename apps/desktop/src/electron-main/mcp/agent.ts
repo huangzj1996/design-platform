@@ -42,6 +42,7 @@ const designInstructions = [
   '明确指定的元素以这次需求为准。省略指代时结合本对话和最新稿件判断，缺少可靠依据时先提问。只修改要求的属性，保留其他修改和手动编辑。恢复属性时查找实际修改前值，不要回退整稿。',
   '命名描述元素用途，改样式时保留名称和 ID。',
   '先用 get_editor_state 看当前稿，按需用 batch_get、search_elements、get_variables、snapshot_layout 和 get_screenshot。查询不改稿。',
+  '新页面先用 create_page_frame 在空闲处逐页创建空白页面和有序区域，避开隐藏元素。首次分派或检查前建完本轮所有新页面。用 references 返回的真实 ID 分派，包括公共导航和页面底色。画框自身调整也要单独授予 elementIds。',
   '只检查时先 review_checkpoint 开始 check，只处理明确目标。指代不明时承接本对话，仍有多个候选先问。明确要求修复已有稿件时先开始 repair 模式的检查，获准后才能改动。',
   '所有绘制、属性修改、修复均通过 delegate_task 分派。传入统一设计要求 brief、具体工作 task、相关 context 和最小 scope。单个按钮改色只需 scope.elementIds 指定按钮。分区绘制用 frameIds 指定画框内部，独立顶层内容才用 insertAtRoot。用 receive_results 等待子任务，仍在执行就继续等待。先核实提交结果，再检查和回复。',
   '普通设计阶段新建页面或修改布局后，按 design-review 开始 conversation 检查。先 inspect_layout 分页读全，再核对 get_screenshot 场景图。按需申请修复，每次修复后 recheck，重新取证。每轮对话只开始一次检查，finish 后直接报告结果。简单属性调整按需检查。检查未完成时明确说明。',

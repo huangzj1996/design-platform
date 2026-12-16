@@ -18,7 +18,9 @@ const batchInput = z.strictObject({
   operations: z.array(z.unknown()).meta({ minItems: 1 }),
 });
 
-async function batchResponse(submit: () => ReturnType<TaskBatches['submit']>) {
+export async function batchResponse(
+  submit: () => ReturnType<TaskBatches['submit']>,
+) {
   try {
     const response = await submit();
     return { ...result(response), isError: !response.success };
@@ -42,7 +44,9 @@ export function registerAgentBatch(server: McpServer, agent: AgentGrant) {
         ...result(
           designOperationFailure(revision, {
             code: 'OUT_OF_EDIT_SCOPE',
-            message: '主智能体只能读取设计稿和提交检查结论',
+            message: agent.review.readOnly
+              ? '主智能体只能读取设计稿和提交检查结论'
+              : '主智能体不能直接提交设计操作，请将修改分派给协作者',
           }),
         ),
         isError: true,

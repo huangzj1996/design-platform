@@ -2,6 +2,7 @@ import { elementIdSchema } from '@design-ai/design-schema';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { AgentGrant } from '../auth/agents';
+import { registerPageFrame } from './page-frame';
 import { result } from './result';
 
 const text = z.string().trim().min(1).max(8000);
@@ -24,6 +25,7 @@ export function registerCollaboration(server: McpServer, agent: AgentGrant) {
   const { collaboration } = agent.task;
   if (agent.role !== 'coordinator' || agent.review.readOnly || !collaboration)
     return;
+  if (agent.review.canFrame) registerPageFrame(server, agent);
   server.registerTool(
     'delegate_task',
     {

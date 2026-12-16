@@ -1,4 +1,5 @@
 import {
+  layoutAllDesignElements,
   layoutDesignDocument,
   measureText,
   MIN_POLYGON_SIDES,
@@ -128,6 +129,57 @@ function textMetrics(node: LayoutNode, variables: DesignVariables) {
           ? dy
           : 0,
   };
+}
+
+/** Reserve the current canvas positions as well as those of the full authored tree. */
+export function canvasObstacle(document: DesignDocument, area: LayoutBox) {
+  const { variables } = document;
+  let hasHidden = false;
+  function occupied(roots: LayoutNode[]) {
+    const stack = [{ nodes: roots, parent: new Matrix() }];
+    for (let group = stack.pop(); group; group = stack.pop()) {
+      for (const node of group.nodes) {
+        const { element, box, children } = node;
+        if (element.enabled === false) hasHidden = true;
+        const transform = elementTransform(
+          box,
+          elementOrientation(element, variables),
+          group.parent,
+        );
+        const border = rectangle(transform, box.width, box.height);
+        const text = textMetrics(node, variables);
+        if (
+          text &&
+          (text.required.width > box.width ||
+            text.required.height > box.height) &&
+          !resolveVariableValue(element.clip, variables)
+        ) {
+          border.push(
+            ...rectangle(
+              transform,
+              text.required.width,
+              text.required.height,
+              text.x,
+              text.y,
+            ),
+          );
+        }
+        const b = bounds(border);
+        if (
+          b.x < area.x + area.width &&
+          area.x < b.x + b.width &&
+          b.y < area.y + area.height &&
+          area.y < b.y + b.height
+        )
+          return element.id;
+        if (children.length) stack.push({ nodes: children, parent: transform });
+      }
+    }
+  }
+  const obstacle = occupied(layoutAllDesignElements(document).roots);
+  if (obstacle || !hasHidden) return obstacle;
+  // Hiding a sibling can move elements in an auto layout.
+  return occupied(layoutDesignDocument(document).roots);
 }
 
 function overflow(border: Polygon, frame: Frame) {
