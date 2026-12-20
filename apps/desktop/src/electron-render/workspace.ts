@@ -542,13 +542,7 @@ export function applyRenameDesignFileResult(
   if (result.status === 'renamed') {
     return renameWorkspaceFile(workspace, result.previousPath, result.filePath);
   }
-  if (result.status === 'failed') {
-    return showHomeWithDiagnostics(
-      workspace,
-      result.errors,
-      '无法重命名设计稿',
-    );
-  }
+  // The rename form displays its own error so the user can edit and retry.
   return workspace;
 }
 

@@ -424,9 +424,9 @@ describe('session restore', () => {
 
     expect(container.querySelector('[data-testid="home"]')).not.toBeNull();
     expect(activeTab().textContent).toContain('主页');
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-      'file_read_error',
-    );
+    expect(
+      container.querySelector('[data-sonner-toast] details')?.textContent,
+    ).toContain('file_read_error');
     expect(tabLabels()).toHaveLength(3);
     expect(openAtCalls).toEqual([missingPath]);
   });
@@ -444,9 +444,9 @@ describe('session restore', () => {
     await renderApp();
 
     expect(container.querySelector('[data-testid="home"]')).not.toBeNull();
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-      'invalid_json',
-    );
+    expect(
+      container.querySelector('[data-sonner-toast] details')?.textContent,
+    ).toContain('invalid_json');
     expect(openAtCalls).toEqual([brokenPath]);
   });
 
@@ -474,9 +474,9 @@ describe('session restore', () => {
 
     expect(container.querySelector('[data-testid="home"]')).not.toBeNull();
     expect(activeTab().textContent).toContain('主页');
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-      'file_read_error',
-    );
+    expect(
+      container.querySelector('[data-sonner-toast] details')?.textContent,
+    ).toContain('file_read_error');
     expect(openAtCalls).toEqual([existingPath, missingPath]);
   });
 

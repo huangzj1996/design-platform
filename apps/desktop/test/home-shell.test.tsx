@@ -537,8 +537,8 @@ describe('home shell and project tabs', () => {
 
     expect(container.querySelector('[data-testid="home"]')).not.toBeNull();
     expect(tabLabels()).toHaveLength(1);
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-      'invalid_json',
-    );
+    expect(
+      container.querySelector('[data-sonner-toast] details')?.textContent,
+    ).toContain('invalid_json');
   });
 });

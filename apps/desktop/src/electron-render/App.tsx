@@ -4,7 +4,6 @@ import {
   layoutDesignDocument,
   variableReferenceName,
   type DesignDocument,
-  type Diagnostic,
   type LayoutNode,
 } from '@design-ai/design-schema';
 import {
@@ -41,6 +40,7 @@ import {
   type Ref,
 } from 'react';
 import { flushSync } from 'react-dom';
+import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import type {
   AppSession,
@@ -100,6 +100,11 @@ import {
   type PendingAction,
 } from './editor-state';
 import { Home } from './Home';
+import {
+  DiagnosticList,
+  HomeErrorNotice,
+  SaveErrorNotice,
+} from './FileNotices';
 import { elementLabel } from './element-labels';
 import { errorMessage } from './error-message';
 import type { LayerDropPlacement } from './layer-drop';
@@ -144,7 +149,6 @@ import {
   setPendingActionForActive,
   showHome,
   showHomeOpenError,
-  showHomeWithDiagnostics,
   updateProjectState,
   workspaceToSession,
   type WorkspaceState,
@@ -303,20 +307,6 @@ function subscribeThroughBridge(listener: () => void): () => void {
 
 function confirmThroughBridge(): void {
   window.designAi?.confirmClose();
-}
-
-function DiagnosticList({ diagnostics }: { diagnostics: Diagnostic[] }) {
-  return (
-    <ul>
-      {diagnostics.map((diagnostic, index) => (
-        <li key={`${diagnostic.code}-${diagnostic.path}-${index}`}>
-          <code className="diagnostic-code">{diagnostic.code}</code>
-          <code className="diagnostic-path">{diagnostic.path}</code>
-          <span className="diagnostic-message">{diagnostic.message}</span>
-        </li>
-      ))}
-    </ul>
-  );
 }
 
 /** Describes the save state shown next to the current document name. */
@@ -1086,16 +1076,15 @@ function AppContent({
     Result extends RenameDesignFileResult | DeleteDesignFileResult,
   >(
     filePath: string,
-    title: string,
     operation: () => Promise<Result>,
     applyResult: (workspace: WorkspaceState, result: Result) => WorkspaceState,
     source: 'home' | 'mcp' = 'home',
-  ): Promise<boolean> => {
+  ): Promise<Result | undefined> => {
     if (
       managingRef.current ||
       (source === 'home' && workspaceRef.current.activeTabId !== HOME_TAB_ID)
     ) {
-      return false;
+      return;
     }
     managingRef.current = true;
     setManaging(true);
@@ -1110,22 +1099,7 @@ function AppContent({
         flushSync(() => setWorkspace((latest) => applyResult(latest, result)));
         return result;
       };
-      const result = await (queue ? queue.enqueue(apply) : apply());
-      return (
-        result.status === 'renamed' ||
-        result.status === 'deleted' ||
-        result.status === 'missing'
-      );
-    } catch (error) {
-      if (source === 'mcp') throw error;
-      setWorkspace((latest) =>
-        showHomeWithDiagnostics(
-          latest,
-          [createDiagnostic('file_write_error', '$', errorMessage(error))],
-          title,
-        ),
-      );
-      return false;
+      return await (queue ? queue.enqueue(apply) : apply());
     } finally {
       managingRef.current = false;
       setManaging(false);
@@ -1150,7 +1124,6 @@ function AppContent({
         throw new Error('编辑器会话已失效');
       const renamed = await manageFile(
         previousPath,
-        '无法重命名设计稿',
         async () => {
           await commit();
           return { status: 'renamed' as const, previousPath, filePath };
@@ -1171,18 +1144,29 @@ function AppContent({
   const handleRenameRecord = (filePath: string, newName: string) =>
     manageFile(
       filePath,
-      '无法重命名设计稿',
       () => renameDesignFile({ filePath, newName }),
       applyRenameDesignFileResult,
     );
 
-  const handleDeleteRecord = (filePath: string) =>
-    manageFile(
-      filePath,
-      '无法删除设计稿',
-      () => deleteDesignFile(filePath),
-      applyDeleteDesignFileResult,
-    );
+  const handleDeleteRecord = async (filePath: string) => {
+    try {
+      await manageFile(
+        filePath,
+        () => deleteDesignFile(filePath),
+        applyDeleteDesignFileResult,
+      );
+    } catch (error) {
+      setWorkspace((latest) =>
+        applyDeleteDesignFileResult(latest, {
+          status: 'failed',
+          filePath,
+          errors: [
+            createDiagnostic('file_write_error', '$', errorMessage(error)),
+          ],
+        }),
+      );
+    }
+  };
 
   const handleCloseRequest = async () => {
     if (closingWindowRef.current) return;
@@ -1493,12 +1477,6 @@ function AppContent({
   };
 
   const showingHome = workspace.activeTabId === HOME_TAB_ID;
-  const diagnostics = showingHome
-    ? workspace.homeDiagnostics
-    : editorState.diagnostics;
-  const diagnosticsTitle = showingHome
-    ? workspace.homeDiagnosticsTitle
-    : editorState.diagnosticsTitle;
 
   const tabBar = (
     <TabBar
@@ -1587,15 +1565,19 @@ function AppContent({
           </section>
         )}
 
-        {diagnostics.length > 0 ? (
+        {!showingHome && editorState.diagnostics.length > 0 ? (
           <section className="diagnostics" role="alert" aria-live="polite">
-            <h2>{diagnosticsTitle}</h2>
-            <DiagnosticList diagnostics={diagnostics} />
+            <h2>{editorState.diagnosticsTitle}</h2>
+            <DiagnosticList diagnostics={editorState.diagnostics} />
           </section>
         ) : null}
 
         {showingHome ? (
           <>
+            <HomeErrorNotice
+              title={workspace.homeDiagnosticsTitle}
+              errors={workspace.homeDiagnostics}
+            />
             <header
               data-testid="window-chrome"
               className="relative flex h-[63px] shrink-0 items-center justify-center bg-[#F6F6F6] px-3 md:px-24"
@@ -1624,33 +1606,14 @@ function AppContent({
         ) : (
           <>
             {editorState.saveStatus === 'error' ? (
-              <section
-                className="diagnostics save-error"
-                role="alert"
-                aria-live="assertive"
-                data-testid="save-error"
-              >
-                <h2>保存失败</h2>
-                <DiagnosticList diagnostics={editorState.saveErrors} />
-                <p className="save-error-hint">
-                  最近一次成功保存的文件保持不变，当前编辑仍在编辑器中。
-                </p>
-                <div className="flex gap-2">
-                  <button type="button" onClick={handleRetry}>
-                    重试保存
-                  </button>
-                  {editorState.pendingAction?.type === 'close' ? (
-                    <>
-                      <button type="button" onClick={handleDiscardClose}>
-                        放弃修改并关闭
-                      </button>
-                      <button type="button" onClick={handleCancelClose}>
-                        取消关闭
-                      </button>
-                    </>
-                  ) : null}
-                </div>
-              </section>
+              <SaveErrorNotice
+                key={workspace.activeTabId}
+                errors={editorState.saveErrors}
+                closing={editorState.pendingAction?.type === 'close'}
+                onRetry={handleRetry}
+                onCancel={handleCancelClose}
+                onDiscard={handleDiscardClose}
+              />
             ) : null}
 
             {editorState.warnings.length > 0 ? (
@@ -1735,6 +1698,7 @@ function AppContent({
           </>
         )}
       </div>
+      <Toaster />
     </PropertyDraftContext.Provider>
   );
 }

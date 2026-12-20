@@ -14,7 +14,11 @@ import { Button } from '@/components/ui/button';
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import type { SessionProject } from '../electron-preload/contract';
+import type {
+  RenameDesignFileResult,
+  SessionProject,
+} from '../electron-preload/contract';
+import { fileErrorSummary } from './file-error-summary';
 import {
   formatOpenedAt,
   sortRecords,
@@ -33,8 +37,11 @@ export interface HomeProps {
   onOpen: () => void;
   onCreate: () => void;
   onOpenRecord: (filePath: string) => void;
-  onRenameRecord: (filePath: string, newName: string) => Promise<boolean>;
-  onDeleteRecord: (filePath: string) => Promise<boolean>;
+  onRenameRecord: (
+    filePath: string,
+    newName: string,
+  ) => Promise<RenameDesignFileResult | undefined>;
+  onDeleteRecord: (filePath: string) => Promise<void>;
 }
 
 interface CategoryTabProps {
@@ -348,11 +355,16 @@ function RecordCard({
     submittingRef.current = true;
     setSubmitError(null);
     try {
-      if (await onRenameRecord(record.filePath, newName.trim())) {
+      const result = await onRenameRecord(record.filePath, newName.trim());
+      if (result?.status === 'renamed') {
         setRenaming(false);
-      } else {
-        setSubmitError('重命名失败，请检查文件名或目标是否已存在。');
+      } else if (result?.status === 'failed') {
+        setSubmitError(
+          `无法重命名设计稿。${fileErrorSummary(result.errors[0])}`,
+        );
       }
+    } catch {
+      setSubmitError('无法重命名设计稿。请检查文件名和文件位置后重试。');
     } finally {
       submittingRef.current = false;
     }
@@ -494,12 +506,12 @@ function RecordCard({
               修改文件名，原有目录和扩展名保持不变。
             </p>
             <FieldGroup className="mt-4 gap-4">
-              <Field data-disabled={busy}>
+              <Field data-disabled={busy} data-invalid={dialogError !== null}>
                 <FieldLabel htmlFor={nameInputId}>文件名</FieldLabel>
                 <Input
                   id={nameInputId}
                   aria-label="文件名"
-                  aria-invalid={nameError === null ? undefined : true}
+                  aria-invalid={dialogError === null ? undefined : true}
                   value={newName}
                   disabled={busy}
                   autoFocus

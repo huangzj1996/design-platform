@@ -459,7 +459,8 @@ describe('home file records', () => {
     );
     expect(
       container.querySelector('[data-testid="rename-error"]')?.textContent,
-    ).toContain('重命名失败');
+    ).toContain('该文件名已被使用');
+    expect(container.querySelector('[data-sonner-toast]')).toBeNull();
     expect(container.querySelector('[role="dialog"]')).not.toBeNull();
     expect(container.querySelector('[aria-label="文件名"]')).not.toBeNull();
     expect(container.querySelector('[role="tablist"]')?.textContent).toContain(
@@ -551,7 +552,8 @@ describe('home file records', () => {
     );
     expect(
       container.querySelector('[data-testid="rename-error"]')?.textContent,
-    ).toContain('重命名失败');
+    ).toContain('文件名不能包含路径、保留名称或无效字符');
+    expect(container.querySelector('[data-sonner-toast]')).toBeNull();
     expect(container.querySelector('[role="dialog"]')).not.toBeNull();
     expect(cardPaths()).toEqual([oldPath]);
     expect(container.querySelector('[role="tablist"]')?.textContent).toContain(
@@ -687,9 +689,10 @@ describe('home file records', () => {
     await clickLabel('删除 保留稿.json');
     expect(deleteCalls).toEqual([filePath, filePath]);
     expect(saveCalls).toHaveLength(savesBeforeDelete);
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-      '回收站不可用',
-    );
+    const notice = within(container).getByRole('region', { name: /通知/ });
+    expect(notice.textContent).toContain('无法删除设计稿');
+    expect(notice.textContent).toContain('回收站不可用');
+    expect(container.querySelector('.diagnostics')).toBeNull();
     expect(cardPaths()).toEqual([filePath]);
     expect(container.querySelectorAll('[role="tab"]')).toHaveLength(2);
     await expect(readFile(filePath, 'utf8')).resolves.toContain('旧标题');
@@ -724,7 +727,7 @@ describe('home file records', () => {
 
     expect(deleteCalls).toEqual([oldPath]);
     expect(saveCalls).toHaveLength(savesBeforeDelete);
-    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container.querySelector('[data-sonner-toast]')).toBeNull();
     expect(cardPaths()).toEqual([]);
     expect(container.querySelectorAll('[role="tab"]')).toHaveLength(1);
     await restartApp();
@@ -768,7 +771,7 @@ describe('home file records', () => {
 
     expect(deleteCalls).toEqual([missingPath]);
     expect(saveCalls).toHaveLength(savesBeforeDelete);
-    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container.querySelector('[data-sonner-toast]')).toBeNull();
     expect(cardPaths()).toEqual([otherPath]);
     expect(
       container.querySelector('[role="tablist"]')?.textContent,
@@ -823,10 +826,16 @@ describe('home file records', () => {
 
     expect(deleteCalls).toEqual([filePath]);
     expect(saveCalls).toHaveLength(savesBeforeDelete);
-    const notice = within(container).getByRole('alert');
+    const notice = within(container).getByRole('region', { name: /通知/ });
     expect(notice.textContent).toContain('无法删除设计稿');
-    expect(notice.textContent).toContain('EACCES');
-    expect(notice.textContent).toContain(filePath);
+    expect(notice.textContent).toContain(
+      '无法访问该文件，请检查文件权限后重试。',
+    );
+    const details = notice.querySelector('details');
+    expect(details?.open).toBe(false);
+    expect(details?.textContent).toContain('EACCES');
+    expect(details?.textContent).toContain(filePath);
+    expect(container.querySelector('.diagnostics')).toBeNull();
     expect(cardPaths()).toEqual(expect.arrayContaining([filePath, otherPath]));
     expect(container.querySelector('[role="tablist"]')?.textContent).toContain(
       '受保护.json',

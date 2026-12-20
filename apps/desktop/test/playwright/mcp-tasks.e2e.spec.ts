@@ -493,7 +493,7 @@ test('项目目录为目录联接时桌面新建的设计稿沿用同一个 MCP 
 
 test('后台关闭保存失败时已释放编辑锁，重试并重开只保留已提交内容', async ({
   desktop: { page, projectDir },
-}) => {
+}, testInfo) => {
   const { owner, documentId, settings, close } = await setup(page);
   try {
     await settings.getByRole('button', { name: '关闭设置' }).click();
@@ -515,6 +515,26 @@ test('后台关闭保存失败时已释放编辑锁，重试并重开只保留�
     await expect(page.getByRole('heading', { name: '保存失败' })).toBeVisible();
     await rmdir(target);
     await rename(target + '.bak', target);
+    const notice = page.locator('[data-sonner-toast]').filter({
+      has: page.getByRole('heading', { name: '保存失败' }),
+    });
+    await expect(notice).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.save-error')).toHaveCount(0);
+    const retry = notice.getByRole('button', { name: '重试保存' });
+    await expect(retry).toBeVisible();
+    await page.getByTestId('zoom-in').click();
+    await expect(page.getByTestId('zoom-percentage')).not.toHaveText('100%');
+    await page.getByTestId('zoom-out').click();
+    await expect(page.getByTestId('zoom-percentage')).toHaveText('100%');
+    await expect(notice).toHaveAttribute('data-dismissible', 'false');
+    await expect(
+      notice.getByRole('button', { name: '放弃修改并关闭' }),
+    ).toHaveCount(0);
+    await page.screenshot({
+      path: testInfo.outputPath('save-retry.png'),
+      animations: 'disabled',
+      mask: [page.getByRole('region').locator('code:visible')],
+    });
     const state = async () =>
       (await owner('get_editor_state', { documentId })).structuredContent;
     expect(await state()).toMatchObject({
@@ -522,8 +542,9 @@ test('后台关闭保存失败时已释放编辑锁，重试并重开只保留�
       task: { status: 'idle' },
       topLevelElements: [{ name: '保留' }],
     });
-    await page.getByRole('button', { name: '重试保存' }).click();
+    await retry.click();
     await expect(tab).toHaveCount(0);
+    await expect(notice).toHaveCount(0);
     expect((await begin()).isError).toBeFalsy();
     expect(
       (await owner('batch_design', cardBatch(taskId, '迟到')))
@@ -540,7 +561,7 @@ test('后台关闭保存失败时已释放编辑锁，重试并重开只保留�
 
 test('退出时同时停止前后台任务，保存失败后可重试并写入两份设计稿', async ({
   desktop: { page, app, projectDir },
-}) => {
+}, testInfo) => {
   const { owner, documentId, directoryId, settings, close } = await setup(page);
   try {
     const second = (
@@ -569,18 +590,40 @@ test('退出时同时停止前后台任务，保存失败后可重试并写入�
     await mkdir(target);
     const win = await app.browserWindow(page);
     await win.evaluate((win) => win.close());
-    await expect(page.getByRole('button', { name: '取消关闭' })).toBeVisible();
-    await rmdir(target);
-    await rename(target + '.bak', target);
+    const notice = page.locator('[data-sonner-toast]').filter({
+      has: page.getByRole('heading', { name: '保存失败' }),
+    });
+    const cancel = notice.getByRole('button', { name: '取消关闭' });
+    const discard = notice.getByRole('button', { name: '放弃修改并关闭' });
+    const retry = notice.getByRole('button', { name: '重试保存' });
+    try {
+      await expect(cancel).toBeVisible();
+      await expect(discard).toBeVisible();
+      await expect(retry).toBeVisible();
+      await expect(notice).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('.save-error')).toHaveCount(0);
+      await page.screenshot({
+        path: testInfo.outputPath('save-on-exit.png'),
+        animations: 'disabled',
+        mask: [page.getByRole('region').locator('code:visible')],
+      });
+      await cancel.click();
+      await expect(cancel).toHaveCount(0);
+      await expect(discard).toHaveCount(0);
+      await expect(retry).toBeVisible();
+      await win.evaluate((win) => win.close());
+      await expect(cancel).toBeVisible();
+      await expect(discard).toBeVisible();
+    } finally {
+      await rmdir(target);
+      await rename(target + '.bak', target);
+    }
     for (const taskId of [firstTask, secondTask]) {
       expect((await owner('heartbeat_task', { taskId })).content).toMatchObject(
         [{ text: 'TASK_INACTIVE' }],
       );
     }
-    await Promise.all([
-      page.waitForEvent('close'),
-      page.getByRole('button', { name: '重试保存' }).click(),
-    ]);
+    await Promise.all([page.waitForEvent('close'), retry.click()]);
     for (const [file, name] of [
       ['登录.json', '前台'],
       ['首页.json', '后台'],

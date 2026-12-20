@@ -103,7 +103,19 @@ test('原稿经桌面和 MCP 改名后继续原对话，副本有独立历史', 
     await page.getByRole('button', { name: '更多操作 原稿.json' }).click();
     await page.getByRole('menuitem', { name: '重命名 原稿.json' }).click();
     const dialog = page.getByRole('dialog');
+    await dialog.getByRole('textbox').fill('登录?');
+    await dialog.getByRole('button', { name: '保存' }).click();
+    await expect(dialog.getByRole('alert')).toContainText('文件名不能包含');
+    await expect(dialog.getByRole('textbox')).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    await expect(page.locator('[data-sonner-toast], .diagnostics')).toHaveCount(
+      0,
+    );
+    await evidence(page, 'rename-error');
     await dialog.getByRole('textbox').fill('登录');
+    await expect(dialog.getByRole('alert')).toHaveCount(0);
     await dialog.getByRole('button', { name: '保存' }).click();
     await recent(page, '登录').click();
     await expect(prompt(page)).toHaveValue('这条草稿跟随原稿');
@@ -224,11 +236,26 @@ test('取消、删除失败和外部失联保留两稿记录，成功删除后�
     await remove('cancel', 0);
     await retained();
     await remove('fail', 1);
-    await expect(page.getByRole('alert')).toContainText('回收站不可用');
+    const deleteError = page
+      .locator('[data-sonner-toast]')
+      .filter({ hasText: '无法删除设计稿' });
+    await expect(deleteError).toBeVisible();
+    await expect(deleteError).toBeInViewport({ ratio: 1 });
+    await expect(deleteError).toContainText('回收站不可用');
+    await evidence(page, '145-delete-error');
+    await deleteError.getByRole('button', { name: '关闭提示' }).click();
+    await expect(deleteError).toBeHidden();
     await retained();
     await rename(file, file + '.offline');
     await recent(page, '登录').click();
-    await expect(page.getByRole('alert')).toContainText('无法打开设计稿');
+    const openError = page
+      .locator('[data-sonner-toast]')
+      .filter({ hasText: '无法打开设计稿' });
+    await expect(openError).toBeVisible();
+    await expect(openError).toBeInViewport({ ratio: 1 });
+    await evidence(page, '145-open-error');
+    await openError.getByRole('button', { name: '关闭提示' }).click();
+    await expect(openError).toBeHidden();
     await page.getByRole('button', { name: '更多操作 登录.json' }).click();
     await page.getByRole('menuitem', { name: '删除 登录.json' }).click();
     await expect(recent(page, '登录')).toHaveCount(0);

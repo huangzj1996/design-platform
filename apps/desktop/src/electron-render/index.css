@@ -185,8 +185,7 @@ body {
   gap: 6px;
 }
 
-.button-row button,
-.save-error button {
+.button-row button {
   border: 1px solid #d0d7de;
   border-radius: 6px;
   padding: 4px 10px;
@@ -207,11 +206,6 @@ body {
   font: inherit;
   font-size: 13px;
   cursor: pointer;
-}
-
-.save-error-hint {
-  margin: 8px 0;
-  font-size: 13px;
 }
 
 .canvas {

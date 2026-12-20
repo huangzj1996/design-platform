@@ -1977,9 +1977,30 @@ describe('desktop editing workflow', () => {
     await requestClose();
 
     expect(confirmCloseCalls).toBe(0);
-    expect(buttonByText('重试保存')).toBeDefined();
-    expect(buttonByText('放弃修改并关闭')).toBeDefined();
-    await clickButton('取消关闭');
+    const notice = control('save-error');
+    expect(notice.closest('[data-sonner-toast]')).not.toBeNull();
+    expect(
+      within(notice).getByRole('button', { name: '重试保存' }),
+    ).toBeDefined();
+    expect(
+      within(notice).getByRole('button', { name: '放弃修改并关闭' }),
+    ).toBeDefined();
+    await clickButton('重试保存');
+    expect(confirmCloseCalls).toBe(0);
+    expect(
+      container.querySelectorAll('[data-testid="save-error"]'),
+    ).toHaveLength(1);
+    await click(
+      within(control('save-error')).getByRole('button', {
+        name: /^取消关闭$/,
+      }),
+    );
+    const remaining = within(control('save-error'));
+    expect(remaining.getByRole('button', { name: '重试保存' })).toBeDefined();
+    expect(remaining.queryByRole('button', { name: '取消关闭' })).toBeNull();
+    expect(
+      remaining.queryByRole('button', { name: '放弃修改并关闭' }),
+    ).toBeNull();
 
     const resumed = await startLocalTask(taskRef, {
       taskId: 'resumed',
