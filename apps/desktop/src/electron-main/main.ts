@@ -372,8 +372,13 @@ const registerDesignFileHandlers = (
           return confirmation.response === TRASH_CONFIRMATION_RESPONSE;
         },
       );
-      if (result.status === 'deleted') {
-        saver.deleted(result.filePath, documentId);
+      if (result.status === 'deleted' || result.status === 'missing') {
+        // Drop stale path mappings in both cases. Only trashing the original
+        // file authorizes deleting its local conversations.
+        saver.deleted(
+          result.filePath,
+          result.status === 'deleted' ? documentId : undefined,
+        );
         await documentDeleted(result.filePath);
       }
       return result;

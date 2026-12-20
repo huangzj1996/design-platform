@@ -92,7 +92,7 @@ describe('home records', () => {
     ]);
   });
 
-  it('keeps dirty V2 on cancel/failure and drops it only after deletion', () => {
+  it('keeps dirty V2 on cancel/failure and drops it for a trashed or missing file', () => {
     const openedAt = '2026-11-22T10:00:00.000Z';
     const filePath = '/design/dirty.json';
     const documentWithTitle = (content: string): DesignDocument => ({
@@ -150,12 +150,12 @@ describe('home records', () => {
       textStyle: { content: '未保存 V2' },
     });
 
-    const removed = applyDeleteDesignFileResult(workspace, {
-      status: 'deleted',
-      filePath,
-    });
-    expect(removed.projects).toEqual([]);
-    expect(removed.recent).toEqual([]);
-    expect(removed.activeTabId).toBe('home');
+    for (const status of ['deleted', 'missing'] as const) {
+      const removed = applyDeleteDesignFileResult(failed, { status, filePath });
+      expect(removed.projects).toEqual([]);
+      expect(removed.recent).toEqual([]);
+      expect(removed.activeTabId).toBe('home');
+      expect(removed.homeDiagnostics).toEqual([]);
+    }
   });
 });

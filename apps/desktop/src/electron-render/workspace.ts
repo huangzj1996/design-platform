@@ -552,7 +552,7 @@ export function applyRenameDesignFileResult(
   return workspace;
 }
 
-/** A trashed file disappears from both open tabs and the home records. */
+/** Remove the old path from both sources of home records without saving. */
 export function removeWorkspaceFile(
   workspace: WorkspaceState,
   filePath: string,
@@ -571,15 +571,14 @@ export function removeWorkspaceFile(
 }
 
 /**
- * Applies one delete result. Cancel and failure keep every open project and
- * its dirty editor state; only a successful trash removes the home record and
- * all matching tabs.
+ * A missing file and a trashed file both discard the matching tabs and their
+ * unsaved edits. Cancel and failure keep every open project intact.
  */
 export function applyDeleteDesignFileResult(
   workspace: WorkspaceState,
   result: DeleteDesignFileResult,
 ): WorkspaceState {
-  if (result.status === 'deleted') {
+  if (result.status === 'deleted' || result.status === 'missing') {
     return removeWorkspaceFile(workspace, result.filePath);
   }
   if (result.status === 'failed') {

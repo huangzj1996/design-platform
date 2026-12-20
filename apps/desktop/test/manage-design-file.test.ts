@@ -179,18 +179,59 @@ describe('design file actions', () => {
     );
   });
 
-  it('does not confirm or trash a file that is already missing', async () => {
+  it('reports an already missing file without confirmation or trashing', async () => {
     await rm(originalPath);
     const confirm = vi.fn().mockResolvedValue(true);
     const trashItem = vi.fn().mockResolvedValue(undefined);
 
+    for (const filePath of [
+      originalPath,
+      path.join(directory, '外部移动.pen'),
+    ]) {
+      expect(await trashDesignFile(filePath, trashItem, confirm)).toEqual({
+        status: 'missing',
+        filePath,
+      });
+    }
     expect(
-      await trashDesignFile(originalPath, trashItem, confirm),
+      await renameDesignFile({ filePath: originalPath, newName: '新稿' }),
     ).toMatchObject({
       status: 'failed',
     });
     expect(confirm).not.toHaveBeenCalled();
     expect(trashItem).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid paths even when the target does not exist', async () => {
+    const confirm = vi.fn();
+    const trashItem = vi.fn();
+    for (const filePath of [
+      'relative.json',
+      path.join(directory, 'missing.txt'),
+    ]) {
+      expect(await trashDesignFile(filePath, trashItem, confirm)).toMatchObject(
+        {
+          status: 'failed',
+        },
+      );
+    }
+    expect(confirm).not.toHaveBeenCalled();
+    expect(trashItem).not.toHaveBeenCalled();
+  });
+
+  it('still reports ENOENT from the trash operation as a failure', async () => {
+    const trashItem = vi
+      .fn()
+      .mockRejectedValue(
+        Object.assign(new Error('trash unavailable'), { code: 'ENOENT' }),
+      );
+    expect(
+      await trashDesignFile(originalPath, trashItem, async () => true),
+    ).toMatchObject({
+      status: 'failed',
+    });
+    expect(trashItem).toHaveBeenCalledExactlyOnceWith(originalPath);
+    await expect(readFile(originalPath, 'utf8')).resolves.toBe(contents);
   });
 
   it('never trashes or renames a directory even when its name ends in json', async () => {

@@ -138,9 +138,11 @@ test('撤销目录写入权保留已发布的批次，拒绝准备中、排队�
   }
 });
 
-test('删除后由 MCP 在同一路径重建设计稿，写入相同内容并关闭后仍可重开', async ({
-  desktop: { page, app, projectDir },
-}) => {
+async function verifyRecreation(
+  page: Page,
+  projectDir: string,
+  prepareDeletion: (file: string) => Promise<string>,
+) {
   const { owner, documentId, directoryId, settings, close } = await setup(page);
   try {
     await settings.getByRole('button', { name: '关闭设置' }).click();
@@ -163,6 +165,31 @@ test('删除后由 MCP 在同一路径重建设计稿，写入相同内容并关
     };
     await writeAndClose(documentId);
 
+    const original = await readFile(file);
+    const originalLocation = await prepareDeletion(file);
+    await page.getByRole('button', { name: '更多操作 登录.json' }).click();
+    await page.getByRole('menuitem', { name: '删除 登录.json' }).click();
+    await expect(page.getByTestId('home-empty')).toBeVisible();
+    const recreated = (
+      await owner('create_document', { directoryId, name: '登录' })
+    ).structuredContent as { documentId: string };
+    expect(recreated.documentId).not.toBe(documentId);
+    await writeAndClose(recreated.documentId);
+    expect(await readFile(originalLocation)).toEqual(original);
+    expect(await readFile(file)).toEqual(original);
+    await page.getByTestId('home-project').click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await page.getByTestId('sidebar-tab-layers').click();
+    await expect(page.getByText('登录卡片', { exact: true })).toBeVisible();
+  } finally {
+    await close();
+  }
+}
+
+test('删除后由 MCP 在同一路径重建设计稿，写入相同内容并关闭后仍可重开', async ({
+  desktop: { page, app, projectDir },
+}) => {
+  await verifyRecreation(page, projectDir, async (file) => {
     // Keep the trashed file inside the temporary project.
     await app.evaluate(({ dialog, shell }) => {
       dialog.showMessageBox = async () => ({
@@ -174,18 +201,49 @@ test('删除后由 MCP 在同一路径重建设计稿，写入相同内容并关
           .getBuiltinModule('node:fs/promises')
           .rename(target, target + '.trashed');
     });
+    return file + '.trashed';
+  });
+});
+
+test('外部移走设计稿后从主页删除记录，MCP 在同一路径重建并保存相同内容', async ({
+  desktop: { page, projectDir },
+}) => {
+  await verifyRecreation(page, projectDir, async (file) => {
+    const moved = path.join(projectDir, '已移走.json');
+    await rename(file, moved);
+    return moved;
+  });
+});
+
+test('主页删除失联记录时丢弃后台未保存的修改，停止写入且不重建原文件', async ({
+  desktop: { page, projectDir },
+}, info) => {
+  const { owner, documentId, settings, close } = await setup(page);
+  try {
+    await settings.getByRole('button', { name: '关闭设置' }).click();
+    const file = path.join(projectDir, '登录.json');
+    const moved = path.join(projectDir, '移动后.json');
+    const before = await readFile(file);
+    const { taskId } = (
+      await owner('begin_task', { documentId, scope: 'document' })
+    ).structuredContent as { taskId: string };
     await page.getByRole('button', { name: '更多操作 登录.json' }).click();
+    expect(
+      (await owner('batch_design', cardBatch(taskId, '未保存')))
+        .structuredContent,
+    ).toMatchObject({ success: true });
+    await expect(page.getByTestId('tab-unsaved')).toBeVisible();
+    await rename(file, moved);
     await page.getByRole('menuitem', { name: '删除 登录.json' }).click();
     await expect(page.getByTestId('home-empty')).toBeVisible();
-    const recreated = (
-      await owner('create_document', { directoryId, name: '登录' })
-    ).structuredContent as { documentId: string };
-    expect(recreated.documentId).not.toBe(documentId);
-    await writeAndClose(recreated.documentId);
-    await page.getByTestId('home-project').click();
-    await expect(tab).toHaveAttribute('aria-selected', 'true');
-    await page.getByTestId('sidebar-tab-layers').click();
-    await expect(page.getByText('登录卡片', { exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: /登录.json/ })).toHaveCount(0);
+    expect(
+      (await owner('batch_design', cardBatch(taskId, '迟到')))
+        .structuredContent,
+    ).toMatchObject({ error: { code: 'TASK_INACTIVE' } });
+    await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readFile(moved)).toEqual(before);
+    await page.screenshot({ path: info.outputPath('discarded.png') });
   } finally {
     await close();
   }

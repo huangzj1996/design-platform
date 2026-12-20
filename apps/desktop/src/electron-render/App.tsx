@@ -1111,7 +1111,11 @@ function AppContent({
         return result;
       };
       const result = await (queue ? queue.enqueue(apply) : apply());
-      return result.status === 'renamed' || result.status === 'deleted';
+      return (
+        result.status === 'renamed' ||
+        result.status === 'deleted' ||
+        result.status === 'missing'
+      );
     } catch (error) {
       if (source === 'mcp') throw error;
       setWorkspace((latest) =>

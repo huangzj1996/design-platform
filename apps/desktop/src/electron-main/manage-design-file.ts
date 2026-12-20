@@ -25,8 +25,7 @@ function failure(filePath: unknown, operation: string, error: unknown) {
   };
 }
 
-/** Restricts file actions to regular design files, never a directory or link. */
-async function validateDesignFile(filePath: unknown): Promise<string> {
+function validateDesignPath(filePath: unknown): string {
   if (
     typeof filePath !== 'string' ||
     !path.isAbsolute(filePath) ||
@@ -34,11 +33,16 @@ async function validateDesignFile(filePath: unknown): Promise<string> {
   ) {
     throw new Error('无效的设计稿路径');
   }
+  return filePath;
+}
+
+/** Restricts file actions to regular design files, never a directory or link. */
+async function designFileStats(filePath: string) {
   const stats = await lstat(filePath);
   if (!stats.isFile()) {
     throw new Error('只能操作设计稿文件');
   }
-  return filePath;
+  return stats;
 }
 
 function renameTarget(filePath: string, newName: unknown): string {
@@ -75,7 +79,8 @@ export async function renameDesignFile(
   const request = input as { filePath?: unknown; newName?: unknown } | null;
   const originalPath = request?.filePath;
   try {
-    const previousPath = await validateDesignFile(originalPath);
+    const previousPath = validateDesignPath(originalPath);
+    await designFileStats(previousPath);
     const filePath = renameTarget(previousPath, request?.newName);
     await renameExclusively(previousPath, filePath, dependencies);
     return { status: 'renamed', previousPath, filePath };
@@ -95,12 +100,21 @@ export async function trashDesignFile(
   confirm: (filePath: string) => Promise<boolean>,
 ): Promise<DeleteDesignFileResult> {
   try {
-    const validated = await validateDesignFile(filePath);
-    const beforeConfirmation = await lstat(validated);
+    const validated = validateDesignPath(filePath);
+    // Only an initially missing file can be removed without confirmation.
+    const beforeConfirmation = await designFileStats(validated).catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return undefined;
+        throw error;
+      },
+    );
+    if (!beforeConfirmation) {
+      return { status: 'missing', filePath: validated };
+    }
     if (!(await confirm(validated))) {
       return { status: 'cancelled' };
     }
-    const afterConfirmation = await lstat(validated);
+    const afterConfirmation = await designFileStats(validated);
     if (
       beforeConfirmation.dev !== afterConfirmation.dev ||
       beforeConfirmation.ino !== afterConfirmation.ino ||

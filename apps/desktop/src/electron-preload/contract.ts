@@ -140,6 +140,8 @@ export type RenameDesignFileResult =
 
 export type DeleteDesignFileResult =
   | { status: 'deleted'; filePath: string }
+  /** The original path was already absent. Only remove the workspace entry. */
+  | { status: 'missing'; filePath: string }
   | { status: 'cancelled' }
   | { status: 'failed'; filePath: string; errors: Diagnostic[] };
 

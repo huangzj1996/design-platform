@@ -215,8 +215,8 @@ test('取消、删除失败和外部失联保留两稿记录，成功删除后�
             '设计稿将移到系统回收站。此稿的对话记录和草稿将永久删除，恢复文件也无法找回。',
         });
     };
-    const retained = async () => {
-      await recent(page, '登录').click();
+    const retained = async (entry = recent(page, '登录')) => {
+      await entry.click();
       await expect(record(page)).toContainText('删除前的独有回复');
       await expect(prompt(page)).toHaveValue('原稿未发出的草稿');
       await closeFile(page, '登录');
@@ -229,8 +229,20 @@ test('取消、删除失败和外部失联保留两稿记录，成功删除后�
     await rename(file, file + '.offline');
     await recent(page, '登录').click();
     await expect(page.getByRole('alert')).toContainText('无法打开设计稿');
+    await page.getByRole('button', { name: '更多操作 登录.json' }).click();
+    await page.getByRole('menuitem', { name: '删除 登录.json' }).click();
+    await expect(recent(page, '登录')).toHaveCount(0);
+    await expect(recent(page, '账户')).toBeVisible();
+    expect(await trash.jsonValue()).toMatchObject({ attempts: 1 });
+    await evidence(page, '145-record-removed');
     await rename(file + '.offline', file);
-    await retained();
+    await app.evaluate(({ dialog }, restored) => {
+      dialog.showOpenDialog = async () => ({
+        canceled: false,
+        filePaths: [restored],
+      });
+    }, file);
+    await retained(page.getByTestId('home-open'));
 
     await remove('delete', 2);
     await expect(recent(page, '登录')).toHaveCount(0);

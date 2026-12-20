@@ -3,6 +3,7 @@
 import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { within } from '@testing-library/react';
 import { act, createRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
@@ -694,7 +695,47 @@ describe('home file records', () => {
     await expect(readFile(filePath, 'utf8')).resolves.toContain('旧标题');
   });
 
-  it('reports a missing file and keeps its record, tab and other designs', async () => {
+  it('discards unsaved edits when removing the old record of a moved file', async () => {
+    const oldPath = await writeJson('原稿.json', frameWithText);
+    const movedPath = path.join(directory, '移动后.json');
+    const bytes = await readFile(oldPath);
+    const taskRef = createRef<StartLocalTask>();
+    await seedOpenRecord(oldPath);
+    await renderApp({ taskRef });
+    await clickCard(oldPath);
+    const task = await startLocalTask(taskRef, {
+      taskId: 'remove-moved-file',
+      targets: 'document',
+    });
+    await clickButton('主页');
+    await rename(oldPath, movedPath);
+    await act(async () =>
+      task.submit({
+        operations: [
+          { type: 'update', id: 'title', properties: { name: '未保存' } },
+        ],
+      }),
+    );
+    expect(within(container).getByTestId('tab-unsaved')).toBeTruthy();
+    const savesBeforeDelete = saveCalls.length;
+
+    await openFileMenu('原稿.json');
+    await clickLabel('删除 原稿.json');
+
+    expect(deleteCalls).toEqual([oldPath]);
+    expect(saveCalls).toHaveLength(savesBeforeDelete);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(cardPaths()).toEqual([]);
+    expect(container.querySelectorAll('[role="tab"]')).toHaveLength(1);
+    await restartApp();
+    expect(cardPaths()).toEqual([]);
+    expect(container.querySelectorAll('[role="tab"]')).toHaveLength(1);
+    expect(saveCalls).toHaveLength(savesBeforeDelete);
+    await expect(readFile(oldPath)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readFile(movedPath)).resolves.toEqual(bytes);
+  });
+
+  it('removes an externally deleted file from both views and preserves other designs after restart', async () => {
     const missingPath = await writeJson('缺失稿.json', frameWithText);
     const otherPath = await writeJson('另一稿.json', {
       version: 2,
@@ -727,22 +768,74 @@ describe('home file records', () => {
 
     expect(deleteCalls).toEqual([missingPath]);
     expect(saveCalls).toHaveLength(savesBeforeDelete);
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-      '无法删除设计稿',
-    );
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-      'ENOENT',
-    );
-    expect(cardPaths()).toEqual(
-      expect.arrayContaining([missingPath, otherPath]),
-    );
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(cardPaths()).toEqual([otherPath]);
+    expect(
+      container.querySelector('[role="tablist"]')?.textContent,
+    ).not.toContain('缺失稿.json');
     expect(container.querySelector('[role="tablist"]')?.textContent).toContain(
-      '缺失稿.json',
+      '另一稿.json',
+    );
+    await clickButton('文件');
+    await clickLabel('列表视图');
+    expect(cardPaths()).toEqual([otherPath]);
+    expect(await sessionStore.load()).toEqual({
+      activeTab: HOME_SESSION_TAB,
+      projects: [{ filePath: otherPath, openedAt }],
+      recent: [{ filePath: otherPath, openedAt }],
+    });
+    await restartApp();
+    expect(cardPaths()).toEqual([otherPath]);
+    expect(container.querySelectorAll('[role="tab"]')).toHaveLength(2);
+    await expect(readFile(missingPath)).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    await expect(readFile(otherPath, 'utf8')).resolves.toContain('另一份标题');
+  });
+
+  it('reports a permission error and keeps the record, tab and other designs', async () => {
+    const filePath = await writeJson('受保护.json', frameWithText);
+    const otherPath = await writeJson('另一稿.json', frameWithText);
+    const records = [filePath, otherPath].map((filePath) => ({
+      filePath,
+      openedAt: '2026-11-22T10:30:00.000Z',
+    }));
+    await sessionStore.save({
+      activeTab: HOME_SESSION_TAB,
+      projects: records,
+      recent: records,
+    });
+    deleteDesignFile = (target) => {
+      deleteCalls.push(target);
+      return trashDesignFile(
+        target,
+        async (file) => {
+          throw new Error(`EACCES: permission denied, trash '${file}'`);
+        },
+        async () => true,
+      );
+    };
+    await renderApp();
+    const savesBeforeDelete = saveCalls.length;
+
+    await openFileMenu('受保护.json');
+    await clickLabel('删除 受保护.json');
+
+    expect(deleteCalls).toEqual([filePath]);
+    expect(saveCalls).toHaveLength(savesBeforeDelete);
+    const notice = within(container).getByRole('alert');
+    expect(notice.textContent).toContain('无法删除设计稿');
+    expect(notice.textContent).toContain('EACCES');
+    expect(notice.textContent).toContain(filePath);
+    expect(cardPaths()).toEqual(expect.arrayContaining([filePath, otherPath]));
+    expect(container.querySelector('[role="tablist"]')?.textContent).toContain(
+      '受保护.json',
     );
     expect(container.querySelector('[role="tablist"]')?.textContent).toContain(
       '另一稿.json',
     );
-    await expect(readFile(otherPath, 'utf8')).resolves.toContain('另一份标题');
+    await expect(readFile(filePath, 'utf8')).resolves.toContain('旧标题');
+    await expect(readFile(otherPath, 'utf8')).resolves.toContain('旧标题');
   });
 
   it('sends only one delete request when the action is fired twice', async () => {
